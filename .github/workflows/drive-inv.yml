@@ -1,11 +1,6 @@
-name: Inventário das pastas antigas do Drive
+name: Inventário das pastas antigas do Drive (só manual: roda até terminar a separação e para)
 on:
-  schedule:
-    - cron: '17 9 * * *'   # 1 vez por dia (6h17); cada rodada continua de onde a anterior parou. Era de hora em hora e estourou a cota gratuita do Firestore em 28/11
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['tools/drive-inv.mjs', '.github/workflows/drive-inv.yml']
 permissions:
   contents: read
 concurrency:
