@@ -24,6 +24,8 @@ function folhaParse(pages) {
       out.push(cur); continue;
     }
     if (!cur) continue;
+    { const t = it.map(i => i.s).join(' '); const m = /DEMITIDO EM\s*(\d{2})\/(\d{2})\/(\d{4})(?:\s*-\s*MOTIVO\s*(\d+)\s*-\s*(.+))?/i.exec(t);
+      if (m) { cur.demData = m[3] + '-' + m[2] + '-' + m[1]; if (m[5]) { cur.demMotivoCod = m[4]; cur.demMotivo = m[5].replace(/\s+/g, ' ').trim(); } continue; } }
     if (it[0] && it[0].s === 'Vínculo:') { cur.vinculo = it[1] ? it[1].s : ''; cur.horasMes = brn(val(it, 'Horas Mês:')); continue; }
     if (it[0] && it[0].s === 'Cargo:') { const m = /^(\d+)\s+(.+)$/.exec(it[1] ? it[1].s : ''); cur.cargo = m ? m[2].trim() : (it[1] ? it[1].s : ''); cur.cbo = val(it, 'C.B.O:') || ''; cur.salario = brn(val(it, 'Salário:')); continue; }
     if (it[0] && it[0].s === 'ND:') { cur.proventos = brn(val(it, 'Proventos:')); cur.descontos = brn(val(it, 'Descontos:')); cur.liquido = brn(val(it, 'Líquido:')); continue; }

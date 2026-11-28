@@ -98,31 +98,46 @@ function filtroPes(L) {
 /* desligamentos tirados da folha importada (situação "Demitido" no extrato do mês): só para quem vê a folha.
    Junta com o cadastro: quem já está desligado no cadastro conta uma vez; quem só aparece na folha entra com a data da folha. */
 const isoBR = v => { const m = str(v).match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? m[3] + '-' + m[2] + '-' + m[1] : /^\d{4}-\d{2}-\d{2}/.test(str(v)) ? str(v).slice(0, 10) : ''; };
+/* motivo do extrato ("DEMITIDO EM dd/mm/aaaa - MOTIVO 12-Término do contrato de experiência") → tipo usado no módulo Desligamento */
+function tipoFolha(cod, t) {
+  const n = str(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/falec|obito/.test(n)) return 'Falecimento'; if (/aposent/.test(n)) return 'Aposentadoria'; if (/acordo|484/.test(n)) return 'Acordo entre as partes';
+  if (/com justa causa|por justa causa/.test(n) || (/justa causa/.test(n) && !/sem justa/.test(n))) return 'Dispensa por justa causa';
+  if (/pelo empregador/.test(n)) return 'Dispensa sem justa causa';
+  if (/pedido|pelo empregado\b/.test(n)) return 'Pedido de demissão';
+  if (/termino do contrato de experiencia/.test(n)) return 'Término do contrato de experiência';
+  if (/estagio|prazo determinado|termino/.test(n)) return 'Término de contrato por prazo determinado';
+  if (/sem justa causa|pelo empregador|dispensa/.test(n)) return 'Dispensa sem justa causa';
+  return t ? 'Outro' : '';
+}
 function folhaDeslig() {
-  if (!(typeof podeFolha === 'function' && podeFolha()) || !(D.folha || []).length) return { extra: [], diverg: [] };
+  if (!(typeof podeFolha === 'function' && podeFolha()) || !(D.folha || []).length) return { extra: [], diverg: [], enr: {} };
   const P = {};
   D.folha.filter(x => /demit|rescis|deslig/i.test(str(x.situacao))).sort((a, b) => str(a.comp).localeCompare(str(b.comp))).forEach(x => {
     const k = x.funcionarioId || str(x.cpf).replace(/\D/g, '') || x.cod; if (P[k]) return;
-    const dt = isoBR(x.situacao) || isoBR(x.obs) || (str(x.comp).slice(0, 7) + '-28');
-    P[k] = { x, dt };
+    const ob = str(x.obs); const dm = ob.match(/DEMITIDO EM\s*(\d{2}\/\d{2}\/\d{4})/i);
+    const dt = x.demData || (dm && isoBR(dm[1])) || isoBR(x.situacao) || isoBR(ob) || (str(x.comp).slice(0, 7) + '-28');
+    const mm = ob.match(/MOTIVO\s*(\d+)\s*-\s*(.+?)(?=\s{2,}|\s+DEMITIDO|$)/i); const motivo = x.demMotivo || (mm ? mm[2].trim() : '');
+    P[k] = { x, dt, motivo, tipo: tipoFolha(x.demMotivoCod || (mm ? mm[1] : ''), motivo) };
   });
-  const extra = [], diverg = [];
-  Object.values(P).forEach(({ x, dt }) => {
+  const extra = [], diverg = [], enr = {};
+  Object.values(P).forEach(({ x, dt, motivo, tipo }) => {
     const f = x.funcionarioId ? D.func.find(q => q.id === x.funcionarioId) : D.func.find(q => str(q.cpf).replace(/\D/g, '') && str(q.cpf).replace(/\D/g, '') === str(x.cpf).replace(/\D/g, ''));
-    if (f && f.ativo === false && f.demissao) return;                    // já contado pelo cadastro
-    if (f && f.ativo === false) { extra.push(Object.assign({}, f, { demissao: dt, origemFolha: true })); return; }
-    const o = Object.assign({}, f || {}, { id: f ? f.id : 'folha_' + x.cod, nome: (f && f.nome) || x.nome, funcao: (f && f.funcao) || x.cargo, admissao: (f && f.admissao) || isoBR(x.adm), demissao: dt, origemFolha: true, ativo: false });
+    const mt = { demissaoTipo: (f && f.demissaoTipo) || tipo, demissaoMotivo: (f && f.demissaoMotivo) || motivo, motivoFolha: motivo };
+    if (f && f.ativo === false && f.demissao) { enr[f.id] = mt; return; }   // já contado pelo cadastro: só completa tipo/motivo
+    if (f && f.ativo === false) { extra.push(Object.assign({}, f, mt, { demissao: dt, origemFolha: true })); return; }
+    const o = Object.assign({}, f || {}, mt, { id: f ? f.id : 'folha_' + x.cod, nome: (f && f.nome) || x.nome, funcao: (f && f.funcao) || x.cargo, admissao: (f && f.admissao) || isoBR(x.adm), demissao: dt, origemFolha: true, ativo: false });
     if (f && f.ativo !== false) diverg.push(o);
     extra.push(o);
   });
-  return { extra, diverg };
+  return { extra, diverg, enr };
 }
 function tPes() {
   const F0 = pessoas(); const F = filtroPes(F0); const n = F.length;
   const idades = F.map(f => anosEntre(f.nascimento)).filter(v => v != null && v > 14 && v < 90);
   const casas = F.map(f => anosEntre(f.admissao)).filter(v => v != null && v >= 0);
   const af = F.filter(f => f.situacao === 'Afastado').length, fe = F.filter(f => f.situacao === 'Férias').length;
-  const FDL = folhaDeslig(); const DS0 = desligados(); const DS = filtroPes(DS0.filter(f => !FDL.extra.some(e => e.id === f.id)).concat(FDL.extra)), DSd = DS.filter(f => f.demissao), semDem = DS.length - DSd.length, nFolha = DSd.filter(f => f.origemFolha).length;
+  const FDL = folhaDeslig(); const DS0 = desligados().map(f => FDL.enr[f.id] ? Object.assign({}, f, FDL.enr[f.id]) : f); const DS = filtroPes(DS0.filter(f => !FDL.extra.some(e => e.id === f.id)).concat(FDL.extra)), DSd = DS.filter(f => f.demissao), semDem = DS.length - DSd.length, nFolha = DSd.filter(f => f.origemFolha).length;
   const M12 = meses(12); const adm = M12.map(m => F.concat(DS).filter(f => str(f.admissao).slice(0, 7) === m).length); const dem = M12.map(m => DSd.filter(f => str(f.demissao).slice(0, 7) === m).length);
   const adm12 = adm.reduce((a, b) => a + b, 0), dem12 = dem.reduce((a, b) => a + b, 0), mesAt = M12[11];
   if (!V.dm || !M12.includes(V.dm)) V.dm = dem[11] ? mesAt : (M12.slice().reverse().find((m, i) => dem[11 - i]) || mesAt);
