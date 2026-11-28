@@ -34,7 +34,11 @@ async function carregar() {
   const C = [['func', 'funcionarios'], ['tt', 'trein_tipos'], ['tr', 'treinamentos'], ['ext', 'trein_ext'], ['areas', 'areas'], ['pad', 'padroes'], ['preg', 'padrao_reg'], ['cursos', 'cursos'], ['mat', 'matriculas'], ['ferr', 'ferramentas'], ['caut', 'cautelas'], ['ent', 'entregas'], ['est', 'estoques'], ['epis', 'epis']];
   try {
     if (podeFolha()) C.push(['folha', 'folha']);
-    const R = await Promise.all(C.map(([, c]) => db.collection(c).get().then(s => s.docs.map(d => Object.assign({}, d.data(), { id: d.id })), () => [])));
+    /* economia de leituras: entregas sem as linhas das fichas antigas (ids hist_…) e folha só dos últimos 13 meses */
+    const m13 = (() => { const d = new Date(); d.setMonth(d.getMonth() - 13); return d.toISOString().slice(0, 7); })();
+    const ler = c => c === 'entregas' ? Promise.all([db.collection(c).where('__name__', '<', 'hist_').get(), db.collection(c).where('__name__', '>=', 'hist`').get()]).then(([a, b]) => ({ docs: a.docs.concat(b.docs) }))
+      : c === 'folha' ? db.collection(c).where('comp', '>=', m13).get() : db.collection(c).get();
+    const R = await Promise.all(C.map(([, c]) => ler(c).then(s => s.docs.map(d => Object.assign({}, d.data(), { id: d.id })), () => [])));
     C.forEach(([k], i) => D[k] = R[i]);
     if (podeFolha()) { try { const b = await db.doc('config/beneficios').get(); D.benef = b.exists ? b.data() : null; } catch (e) { D.benef = null; } }
     $('#ind-at').textContent = 'Atualizado ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });

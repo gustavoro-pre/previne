@@ -401,7 +401,7 @@ function renderUsers() {
   window.addEventListener('fb-users', renderUsers);
   /* aviso de de acordo pendente: certificados em que o usuário é instrutor, RT ou TST e ainda não deu o de acordo */
   const F = window.__FB || {};
-  if (temModulo(F.perfil, 'treinamentos')) db.collection('treinamentos').onSnapshot(q => {
+  if (temModulo(F.perfil, 'treinamentos')) db.collection('treinamentos').where('termino', '>=', new Date(Date.now() - 180 * 864e5).toISOString().slice(0, 10)).onSnapshot(q => { // só os recentes: o de acordo é dado logo após o curso
     const nr = v => str(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' '), eu = nr(F.nome), k = eu.replace(/[^a-z0-9]+/g, '_');
     PEND = eu ? q.docs.map(x => x.data()).filter(r => [r.instrutor, r.rt, r.tst].some(n => nr(n) === eu) && !((r.aprov || {})[k])).length : 0;
     PENDS.cert = new Array(PEND).fill(1); renderMods();

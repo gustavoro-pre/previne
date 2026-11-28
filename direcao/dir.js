@@ -1,6 +1,9 @@
 /* Painel mensal da direção (ISO 9001/14001/45001, análise crítica): pessoas, segurança, EPI e contrato do mês escolhido.
    Tudo calculado dos dados do portal; o botão "PDF do painel" (rel.js) imprime com o cabeçalho padrão. Valores em R$ da medição só para Administrador. */
 "use strict";
+/* entregas sem as linhas das fichas antigas (ids hist_…): duas faixas de id, para não ler ~1.700 registros históricos à toa */
+const entregasAtuais = async db => { const [a, b] = await Promise.all([db.collection('entregas').where('__name__', '<', 'hist_').get(), db.collection('entregas').where('__name__', '>=', 'hist`').get()]); return a.docs.concat(b.docs); };
+
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const str = v => v == null ? '' : String(v); const num = v => +v || 0;
@@ -58,7 +61,7 @@ async function carregarMed() { try { const q = await db.collection('med_mes').wh
 (async () => {
   db = await claude.use('db'); const F = window.__FB || {}; ADMIN = F.papelGeral === 'admin';
   if (!['admin', 'gestao', 'gerente'].includes(F.papelGeral) && !['admin', 'gestao', 'gerente'].includes(F.papel)) { $('#body').innerHTML = '<div class="card">Painel só para Administrador, Gestão e Gerente.</div>'; return; }
-  const pega = async (c, k) => { try { const q = await db.collection(c).get(); D[k] = q.docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) { D[k] = []; } };
+  const pega = async (c, k) => { try { const q = c === 'entregas' ? { docs: await entregasAtuais(db) } : await db.collection(c).get(); D[k] = q.docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) { D[k] = []; } };
   await Promise.all([pega('funcionarios', 'func'), pega('trein_tipos', 'tt'), pega('treinamentos', 'tr'), pega('trein_ext', 'ext'), pega('ocorrencias', 'oc'), pega('entregas', 'ent'), pega('admissoes', 'adm'), carregarMed()]);
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; render();
 })();

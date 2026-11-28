@@ -72,6 +72,7 @@ function iniciar(fid) {
 function ver(fid) {
   V.ver = fid;
   const d = D.ds[fid] || {}; const f = funcBy(fid); const E = d.etapas = d.etapas || {}; const ca = cautAbertas(fid);
+  if (!D.entOk) D.entOk = {}; if (!D.entOk[fid]) { D.entOk[fid] = 1; db.collection('entregas').where('funcionarioId', '==', fid).get().then(q => { D.ent = D.ent.filter(x => x.funcionarioId !== fid).concat(q.docs.map(d => d.data())); render(); }).catch(() => {}); }
   const ents = D.ent.filter(x => x.funcionarioId === fid).sort((a, b) => str(b.data).localeCompare(str(a.data))).slice(0, 12);
   const inp = 'width:100%;padding:8px;border:1px solid #cfd4dc;border-radius:8px;margin:2px 0 8px'; const ent = d.entrevista || {};
   sheet(`<div class="top"><h2>${esc(d.nome || f.nome)}</h2><button class="btn sm ghost" id="m-x" type="button">Fechar</button></div>
@@ -117,6 +118,6 @@ let tb; document.addEventListener('input', e => { if (e.target.id === 'busca') {
   db.collection('funcionarios').onSnapshot(s => { D.func = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); render(); }, () => toast('Sem permissão para ver os funcionários.', 'bad'));
   db.collection('desligamentos').onSnapshot(s => { D.ds = {}; s.docs.forEach(d => D.ds[d.id] = Object.assign({}, d.data(), { fid: d.id })); reabre(); }, () => {});
   db.collection('cautelas').where('status', '==', 'aberta').onSnapshot(s => { D.caut = s.docs.map(d => d.data()); render(); }, () => {});
-  try { const q = await db.collection('entregas').get(); D.ent = q.docs.map(d => d.data()); } catch (e) {}
+  D.ent = [];
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; render();
 })();

@@ -2,6 +2,9 @@
    Saída prevista = consumo médio dos últimos 6 meses (entregas) × meses do horizonte (ou as trocas que vencem no período, pela próxima troca de cada entrega, o que for maior)
    + kits das admissões em andamento ainda não separados (epi_separacao). Comprar = saída prevista + estoque mínimo − estoque total. */
 "use strict";
+/* entregas sem as linhas das fichas antigas (ids hist_…): duas faixas de id, para não ler ~1.700 registros históricos à toa */
+const entregasAtuais = async db => { const [a, b] = await Promise.all([db.collection('entregas').where('__name__', '<', 'hist_').get(), db.collection('entregas').where('__name__', '>=', 'hist`').get()]); return a.docs.concat(b.docs); };
+
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const str = v => v == null ? '' : String(v); const num = v => +v || 0;
@@ -49,7 +52,7 @@ function render() {
 }
 (async () => {
   db = await claude.use('db');
-  const pega = async (c, k) => { try { const q = await db.collection(c).get(); D[k] = q.docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) { D[k] = []; } };
+  const pega = async (c, k) => { try { const q = c === 'entregas' ? { docs: await entregasAtuais(db) } : await db.collection(c).get(); D[k] = q.docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) { D[k] = []; } };
   await Promise.all([pega('epis', 'epis'), pega('entregas', 'ent'), pega('kits', 'kits'), pega('funcionarios', 'func'), pega('epi_separacao', 'sep')]);
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; render();
 })();

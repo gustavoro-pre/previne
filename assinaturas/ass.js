@@ -38,7 +38,7 @@ async function carregar() {
   const jobs = [];
   // certificados: de acordo do instrutor / RT / TST
   if (tem('treinamentos')) jobs.push((async () => {
-    const T = await get('treinamentos'); if (T) {
+    let T = null; try { T = (await db.collection('treinamentos').where('termino', '>=', new Date(Date.now() - 180 * 864e5).toISOString().slice(0, 10)).get()).docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) {} if (T) {
       const P = T.filter(r => [r.instrutor, r.rt, r.tst].some(n => nr(n) === EU) && !((r.aprov || {})[k]));
       if (P.length) mim.push({ tipo: 'cert', titulo: P.length + (P.length === 1 ? ' certificado aguardando' : ' certificados aguardando') + ' o seu de acordo', det: [...new Set(P.map(r => str(r.tipoNome)))].slice(0, 4).join(', ') + (P.length > 1 ? ' · ' + P.slice(0, 3).map(r => str(r.nome).split(' ')[0]).join(', ') + (P.length > 3 ? '…' : '') : ' · ' + str(P[0].nome)), em: P.map(r => str(r.termino || r.inicio)).sort().pop(), href: '../treinamentos/#aprov', n: P.length });
     }
@@ -111,5 +111,5 @@ document.addEventListener('click', e => { const t = e.target.closest('#seg [data
   if (!['mim', 'env', 'hist'].includes(V.tab)) V.tab = 'mim';
   render(); const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok';
   await carregar();
-  setInterval(() => { if (document.visibilityState === 'visible') carregar(); }, 60000);
+  setInterval(() => { if (document.visibilityState === 'visible') carregar(); }, 300000);
 })();
