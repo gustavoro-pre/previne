@@ -67,7 +67,7 @@ if (novosAut.length) {
 }
 await estAutRef.set({ ids: pendAut.map(d => d.id) });
 // documentos (novos ou novas revisões) aguardando aprovação: vai para o aprovador indicado
-const docsP = (await db.collection('docs').get()).docs.filter(d => { const p = d.data().pend; return p && !p.recusa && p.aprovador; });
+const docsP = (await db.collection('docs').where('pend.aprovador', '>', '').get()).docs.filter(d => { const p = d.data().pend; return p && !p.recusa && p.aprovador; }); // só os pendentes (antes lia todos a cada 5 min)
 const estDocRef = db.doc('push_estado/docs'); const estDoc = new Set(((await estDocRef.get()).data() || {}).ids || []);
 for (const d of docsP) {
   const p = d.data().pend, kid = d.id + ':' + p.rev + ':' + p.em; if (estDoc.has(kid)) continue;

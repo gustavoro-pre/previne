@@ -1,7 +1,7 @@
 name: Inventário das pastas antigas do Drive
 on:
   schedule:
-    - cron: '7 * * * *'   # de hora em hora, o dia todo; cada rodada continua de onde a anterior parou (uma por vez)
+    - cron: '17 9 * * *'   # 1 vez por dia (6h17); cada rodada continua de onde a anterior parou. Era de hora em hora e estourou a cota gratuita do Firestore em 28/11
   workflow_dispatch:
   push:
     branches: [main]
@@ -24,6 +24,12 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-por libreoffice-writer-nogui libreoffice-calc-nogui >/dev/null
+      - name: Lista do que já foi lido (cache)
+        uses: actions/cache/restore@v4
+        with:
+          path: tools/inv-feitos.json
+          key: inv-feitos-${{ github.run_id }}
+          restore-keys: inv-feitos-
       - name: Ler as pastas e montar o inventário
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
@@ -33,3 +39,9 @@ jobs:
           npm init -y >/dev/null
           npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
           node drive-inv.mjs
+      - name: Guardar a lista do que já foi lido
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: tools/inv-feitos.json
+          key: inv-feitos-${{ github.run_id }}

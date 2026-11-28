@@ -204,12 +204,18 @@ console.log('Itens compartilhados (pastas e arquivos):', R.length, '· pessoas n
 if (!R.length) { console.log('Nada compartilhado com a conta de serviço ainda.'); console.log('::notice title=Inventario::nada compartilhado ainda'); process.exit(0); }
 
 const ja = new Map(); // id -> mod já processado
-(await db.collection('drive_inv').select('mod', 'v').get()).forEach(d => ja.set(d.id, d.data()));
+/* Lista do que já foi lido: fica num arquivo guardado pelo cache do GitHub (inv-feitos.json), para NÃO ler o drive_inv inteiro
+   do Firestore a cada rodada (31 mil leituras por rodada estouraram a cota diária gratuita em 28/11). Só lê do Firestore se o arquivo não existir. */
+const CACHE = process.env.INV_CACHE || 'inv-feitos.json';
+if (fs.existsSync(CACHE)) { const o = JSON.parse(fs.readFileSync(CACHE, 'utf8')); Object.entries(o).forEach(([k, v]) => ja.set(k, v)); console.log('Lista de já lidos (cache):', ja.size); }
+else { (await db.collection('drive_inv').select('mod', 'v').get()).forEach(d => ja.set(d.id, d.data())); console.log('Lista de já lidos (Firestore):', ja.size); }
+const salvaCache = () => { try { fs.writeFileSync(CACHE, JSON.stringify(Object.fromEntries(ja))); } catch (e) { console.log('cache não salvo'); } };
+process.on('exit', salvaCache);
 const VERSAO = 1;
 
 const cont = { arquivos: 0, novos: 0, pulados: 0, cpf: 0, nome: 0, pasta: 0, sem: 0, ocr: 0 };
 let lote = db.batch(), nLote = 0;
-const gravar = async (id, o) => { lote.set(db.doc('drive_inv/' + id), o, { merge: true }); if (++nLote >= 200) { const l = lote; lote = db.batch(); nLote = 0; await l.commit(); } };
+const gravar = async (id, o) => { ja.set(id, { mod: o.mod, v: o.v }); lote.set(db.doc('drive_inv/' + id), o, { merge: true }); if (++nLote >= 200) { const l = lote; lote = db.batch(); nLote = 0; await l.commit(); } };
 
 const pilha = R.filter(r => r.mimeType === 'application/vnd.google-apps.folder' || !r.mimeType).map(r => ({ id: r.id, caminho: [r.name], pessoaPasta: pareceNomeDePessoa(r.name) }));
 const soltos = R.filter(r => r.mimeType && r.mimeType !== 'application/vnd.google-apps.folder');
