@@ -13,6 +13,8 @@ const db = admin.firestore(); db.settings({ ignoreUndefinedProperties: true });
 const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive.readonly'] });
 const drive = google.drive({ version: 'v3', auth });
 const REFAZER = process.env.REFAZER === 'sim';
+google.options({ timeout: 90000 }); // nenhum download pode travar a rodada
+const limite = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('tempo')), ms))]);
 
 const norm = v => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
 const MESES = { JANEIRO: 1, FEVEREIRO: 2, MARCO: 3, ABRIL: 4, MAIO: 5, JUNHO: 6, JULHO: 7, AGOSTO: 8, SETEMBRO: 9, OUTUBRO: 10, NOVEMBRO: 11, DEZEMBRO: 12 };
@@ -125,10 +127,10 @@ for (const f of arqs) {
     let rows = [];
     if (f.mimeType === 'application/vnd.google-apps.spreadsheet') {
       const r = await drive.files.export({ fileId: f.id, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, { responseType: 'arraybuffer' });
-      const wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(r.data)); wb.worksheets[0].eachRow({ includeEmpty: true }, row => rows.push(row.values.slice(1)));
+      const wb = new ExcelJS.Workbook(); await limite(wb.xlsx.load(Buffer.from(r.data)), 120000); wb.worksheets[0].eachRow({ includeEmpty: true }, row => rows.push(row.values.slice(1)));
     } else {
       const r = await drive.files.get({ fileId: f.id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' });
-      const wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(r.data)); wb.worksheets[0].eachRow({ includeEmpty: true }, row => rows.push(row.values.slice(1)));
+      const wb = new ExcelJS.Workbook(); await limite(wb.xlsx.load(Buffer.from(r.data)), 120000); wb.worksheets[0].eachRow({ includeEmpty: true }, row => rows.push(row.values.slice(1)));
     }
     const o = ler(rows, f.name);
     if (!o.pedido) cont.semPedido++; if (!o.comp) cont.semComp++;
@@ -148,8 +150,8 @@ for (const f of hhs) {
     const r = f.mimeType === 'application/vnd.google-apps.spreadsheet'
       ? await drive.files.export({ fileId: f.id, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, { responseType: 'arraybuffer' })
       : await drive.files.get({ fileId: f.id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' });
-    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(r.data));
-    const o = lerHH(wb, f.name); if (!o.valor && !o.horas) contH.semValor++;
+    const wb = new ExcelJS.Workbook(); await limite(wb.xlsx.load(Buffer.from(r.data)), 120000);
+    const o = await limite(Promise.resolve().then(() => lerHH(wb, f.name)), 120000); if (!o.valor && !o.horas) contH.semValor++;
     lote.set(db.doc('hh_import/' + f.id), Object.assign(o, { arquivo: f.name, link: 'https://drive.google.com/file/d/' + f.id + '/view', mod: f.modifiedTime, rev: revDe(f.name), lidoEm: new Date().toISOString() }));
     if (++n >= 300) await flush(); feitos[f.id] = f.modifiedTime; contH.lidos++;
   } catch (e) { contH.erros++; feitos[f.id] = f.modifiedTime; }
