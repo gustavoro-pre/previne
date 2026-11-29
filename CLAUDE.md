@@ -139,7 +139,9 @@ Notificações no celular: `.github/workflows/push.yml` (a cada 5 min, 6h–20h)
 - Painel inventario/ (Arquivos do Drive): só contagens, lê config/inventario_estado (hist das rodadas → previsão de término) e config/roleta_imp. drive-inv continua sozinho (workflow dispara a próxima rodada) até terminar.
 - Duplicados por md5 (principal = com dono, depois caminho mais curto; os outros 'duplicado' → 'pode_excluir' quando o conteúdo está no destino). Tipos novos: ROLETA, PONTO, MEDICAO, LISTA FUNCIONARIOS.
 - roleta-drive.yml (seg–sex 06h17): pasta ROLETA - ARCELOR + drive_inv tipo ROLETA → med_mes (precisa compartilhar a pasta com a conta de serviço).
-- Arquivos do PC do Gustavo: subir para o Drive (Google Drive para computador) numa pasta compartilhada com a conta de serviço; mesma leitura, sem tokens.
+- inventario.gs (colado no Apps Script da previneime em 29/11 pelo navegador; gatilhos copiar 15 min, mapa 2 h, backup 2h): lê cache/drivelista (não o drive_inv); cópia prioriza ativos/admissão; Mapa geral ganhou a aba "O que apagar / copiar" (resumo por pasta, coluna Decisão do Gustavo). Blaze ativado em 29/11 (orçamento R$ 50, só alerta).
+- Roletas importadas 29/11: 42 arquivos, 104.765 pessoa-dia, 2.235 dias com desconto.
+- Arquivos do PC do Gustavo (pasta "PC PREVINE"): subir para o Drive (Google Drive para computador) numa pasta compartilhada com a conta de serviço; mesma leitura, sem tokens.
 - Acordo individual de banco de horas (minuta para análise): https://claude.ai/artifact/LavuAzNNsJtEsm2iddqf1d
 
 ## Lista de implementação (27/11 noite)
