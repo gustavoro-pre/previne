@@ -334,7 +334,7 @@ async function publicar(nome, lista) {
 }
 await publicar('drivelista', L); await publicar('drivesal', LS);
 /* histórico das rodadas (para o painel estimar quando a leitura e a cópia terminam) */
-const estRef = db.doc('config/inventario_estado'); const ant = (await estRef.get()).data() || {};
+const estRef = db.doc('config/inventario_estado'); let ant = {}; try { ant = (await estRef.get()).data() || {}; } catch (e) { console.log('Sem leitura do estado (cota?)'); }
 const hist = (ant.hist || []).concat([{ em: new Date().toISOString(), min: +((Date.now() - T0) / 6e4).toFixed(1), novos: cont.novos, vistos: cont.arquivos,
   pastasVistas: vistas.size, pastasPendentes: pilha.length, pode: tot.sit.pode_excluir || 0, aguarda: tot.sit.aguarda_copia || 0, destino: dest.size }]).slice(-40);
 await estRef.set({ lista: tot, destinoArquivos: dest.size, hist }, { merge: true });

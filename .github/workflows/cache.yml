@@ -1,7 +1,7 @@
 name: Cache diário do banco (economia de leituras)
 on:
   schedule:
-    - cron: '23 7 * * *'   # 4h23 (Brasília), logo depois de a cota do Firestore zerar
+    - cron: '23 8 * * *'   # 4h23 (Brasília), logo depois de a cota do Firestore zerar
   workflow_dispatch:
 permissions:
   contents: read
