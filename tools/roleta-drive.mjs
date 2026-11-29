@@ -6,7 +6,6 @@ import admin from 'firebase-admin';
 import { google } from 'googleapis';
 import ExcelJS from 'exceljs';
 import fs from 'node:fs';
-import vm from 'node:vm';
 
 const sa = JSON.parse(process.env.FIREBASE_SA || '{}');
 if (!sa.project_id) { console.log('Segredo FIREBASE_SA não configurado.'); process.exit(0); }
@@ -20,8 +19,8 @@ const REFAZER = process.env.REFAZER === 'sim';
 // núcleo da tela (sem DOM)
 const src = fs.readFileSync(new URL('../alocacao/med.js', import.meta.url), 'utf8');
 const i = src.indexOf('const MEDC'); const j = src.indexOf('})();', i) + 5;
-const ctx = { TextDecoder, Uint8Array, console }; vm.createContext(ctx); vm.runInContext(src.slice(i, j).replace('const MEDC', 'this.MEDC'), ctx);
-const MEDC = ctx.MEDC;
+// roda no mesmo contexto do Node (datas do ExcelJS precisam passar no 'instanceof Date')
+const MEDC = new Function(src.slice(i, j) + '\nreturn MEDC;')();
 
 async function filhos(id) {
   const out = []; let pageToken;
