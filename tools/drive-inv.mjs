@@ -318,7 +318,13 @@ async function publicar(nome, lista) {
   await db.doc(`cache/${nome}`).set({ em: admin.firestore.Timestamp.now(), partes: n, docs: lista.length, bytes: gz.length, versao: Date.now() });
 }
 await publicar('drivelista', L); await publicar('drivesal', LS);
-await db.doc('config/inventario_estado').set({ lista: tot, destinoArquivos: dest.size }, { merge: true });
+/* histórico das rodadas (para o painel estimar quando a leitura e a cópia terminam) */
+const estRef = db.doc('config/inventario_estado'); const ant = (await estRef.get()).data() || {};
+const hist = (ant.hist || []).concat([{ em: new Date().toISOString(), min: +((Date.now() - T0) / 6e4).toFixed(1), novos: cont.novos, vistos: cont.arquivos,
+  pastasVistas: vistas.size, pastasPendentes: pilha.length, pode: tot.sit.pode_excluir || 0, aguarda: tot.sit.aguarda_copia || 0, destino: dest.size }]).slice(-40);
+await estRef.set({ lista: tot, destinoArquivos: dest.size, hist }, { merge: true });
+// continua sozinho até terminar (o workflow dispara a próxima rodada); para se a rodada não leu nada novo
+if (pilha.length && cont.novos > 0) fs.writeFileSync('continuar', '1');
 console.log(`::notice title=Lista interna::arquivos ${tot.arquivos} · leitura ${JSON.stringify(tot.via)} · situacao ${JSON.stringify(tot.sit)} · copias no destino ${dest.size}`);
 await db.doc('config/inventario_estado').set({ ultima: new Date().toISOString(), completo: !pilha.length, pastasPendentes: pilha.length, cont }, { merge: true });
 console.log(`::notice title=Inventario::itens raiz ${R.length} · arquivos vistos ${cont.arquivos} · processados agora ${cont.novos} · ja feitos ${cont.pulados} · por CPF ${cont.cpf} · por nome ${cont.nome} · pasta sem cadastro ${cont.pasta} · sem identificacao ${cont.sem} · OCR ${cont.ocr} · erros ${cont.erros || 0} · pastas pendentes ${pilha.length}`);

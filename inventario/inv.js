@@ -20,6 +20,28 @@ function barra(obj, rot) {
     <div class="leg">${it.map(x => `<span style="--c:${x.c}">${esc(x.t)}: <b>${n0(x.v)}</b> (${Math.round(x.v / tot * 100)}%)</span>`).join('')}</div>`;
 }
 
+/* estimativas a partir do histórico das rodadas (config/inventario_estado.hist) */
+const durTxt = min => { min = Math.max(0, Math.round(min)); if (min < 60) return min + ' min'; const h = min / 60; return h < 48 ? (Math.round(h * 10) / 10).toLocaleString('pt-BR') + ' h' : Math.round(h / 24 * 10) / 10 + ' dias'; };
+const quandoMin = min => quando(new Date(Date.now() + min * 6e4).toISOString());
+function estLeitura(e) {
+  if (e.completo) return { ok: true, txt: 'Leitura concluída.' };
+  const H = (e.hist || []).filter(h => h.novos > 0 && h.min > 0); const u = (e.hist || []).slice(-1)[0];
+  if (!H.length || !u) return { txt: 'Sem base ainda: a estimativa aparece depois da primeira rodada completa com o registro novo.' };
+  const ritmo = H.reduce((a, h) => a + h.novos, 0) / H.reduce((a, h) => a + h.min, 0); // arquivos novos por minuto
+  const porPasta = u.pastasVistas ? u.vistos / u.pastasVistas : 0; const falta = Math.round((u.pastasPendentes || 0) * porPasta);
+  if (!falta) return { txt: 'Faltam ' + n0(u.pastasPendentes) + ' pastas; ainda sem como estimar o tamanho delas.' };
+  const min = falta / ritmo;
+  return { txt: `Faltam cerca de <b>${n0(falta)}</b> arquivos (${n0(u.pastasPendentes)} pastas, média de ${Math.round(porPasta)} arquivos por pasta). Ritmo: ${n0(Math.round(ritmo * 60))} arquivos/h. Tempo estimado: <b>${durTxt(min)}</b> → termina por volta de <b>${quandoMin(min)}</b>. As rodadas continuam sozinhas até terminar.` };
+}
+function estCopia(e, sit) {
+  const aguarda = sit.aguarda_copia || 0; if (!aguarda) return { txt: (sit.pode_excluir ? 'Todas as cópias identificadas estão conferidas.' : 'Nada aguardando cópia.') };
+  const H = (e.hist || []).filter(h => h.pode != null); if (H.length < 2) return { txt: `<b>${n0(aguarda)}</b> arquivos aguardando cópia. A estimativa aparece depois de duas rodadas.` };
+  const a = H[0], b = H[H.length - 1]; const horas = (Date.parse(b.em) - Date.parse(a.em)) / 36e5; const ganho = b.pode - a.pode;
+  if (horas <= 0 || ganho <= 0) return { txt: `<b>${n0(aguarda)}</b> arquivos aguardando cópia e a cópia não andou entre as rodadas. Ela é feita pelo script do Google (inventario.gs): falta colar e ligar no Apps Script.` };
+  const ritmo = ganho / horas; const min = aguarda / ritmo * 60;
+  return { txt: `<b>${n0(aguarda)}</b> arquivos aguardando cópia. Ritmo: ${n0(Math.round(ritmo))} cópias conferidas/h. Tempo estimado: <b>${durTxt(min)}</b> → por volta de <b>${quandoMin(min)}</b>.` };
+}
+
 function render() {
   const e = INV || {}; const c = e.cont || {}; const L = e.lista || {}; const sit = L.sit || {};
   const total = L.arquivos || c.arquivos || 0; const pode = sit.pode_excluir || 0;
@@ -28,6 +50,10 @@ function render() {
   $('#body').innerHTML = `
     <div class="cardx"><h3>${e.completo ? 'Varredura completa' : 'Varredura em andamento'}</h3>
       <p class="cs" style="margin:0">Última rodada: <b>${quando(e.ultima)}</b> · pastas que faltam: <b>${n0(e.pastasPendentes)}</b>${e.completo ? '' : ' (continua na próxima rodada)'}</p></div>
+    <div class="cardx"><h3>Previsão de término</h3>
+      <p style="margin:4px 0"><b>Leitura:</b> ${estLeitura(e).txt}</p>
+      <p style="margin:4px 0"><b>Cópia:</b> ${estCopia(e, sit).txt}</p>
+      <p class="cs" style="margin:6px 0 0">Estimativa pelo ritmo das últimas rodadas; muda conforme o tamanho das pastas que faltam (vídeos e PDFs escaneados demoram mais).</p></div>
     <div class="kp">
       <div><b>${n0(total)}</b><span>arquivos no registro</span></div>
       <div><b>${n0(c.novos)}</b><span>lidos na última rodada</span></div>

@@ -3,6 +3,7 @@ on:
   workflow_dispatch: {}
 permissions:
   contents: read
+  actions: write
 concurrency:
   group: drive-inv
   cancel-in-progress: false
@@ -43,3 +44,9 @@ jobs:
         with:
           path: tools/inv-feitos.json
           key: inv-feitos-${{ github.run_id }}
+      - name: Continuar se ainda faltam pastas
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f tools/continuar ]; then gh workflow run drive-inv.yml --ref main -R ${{ github.repository }}; echo "próxima rodada disparada"; else echo "leitura terminada (ou nada novo): não continua"; fi
