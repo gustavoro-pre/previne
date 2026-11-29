@@ -70,6 +70,32 @@ function ler(rows, nome) {
   return o;
 }
 
+/* Planilhas de HH (medição por horas): resumo por mês — horas e valor somados das colunas que parecem horas/valor, mês pela coluna de data
+   (ou pelo nome do arquivo). Não guarda nomes nem linhas: só os totais. */
+function dataDe(v) { if (v instanceof Date) return v.toISOString().slice(0, 10); const m = String(v ?? '').match(/(\d{1,2})\/(\d{1,2})\/(20\d\d)/); return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : ''; }
+function lerHH(wb, nome) {
+  const meses = {}; let horas = 0, valor = 0, linhas = 0; const contr = new Set(); const abas = [];
+  for (const ws of wb.worksheets) {
+    const R = []; ws.eachRow({ includeEmpty: false }, row => { if (R.length < 60000) R.push(row.values.slice(1).map(cel)); });
+    let hi = -1;
+    for (let i = 0; i < Math.min(R.length, 40); i++) { const n = R[i].map(norm); const txt = n.filter(x => x && isNaN(+x)).length;
+      if (txt >= 3 && n.some(x => /^(HH|HORAS?|TRAB|HN$|QTD|QUANTIDADE|TOTAL HORAS)/.test(x)) && n.some(x => /^(DATA|VALOR|TOTAL|NOME|PN)/.test(x))) { hi = i; break; } }
+    if (hi < 0) continue;
+    const H = R[hi].map(norm); const ix = rx => H.findIndex(x => rx.test(x));
+    const cD = ix(/^DATA$|^DATA /), cH = ix(/^HH$|^HH |^TRAB ?TOTAL|^TOTAL (DE )?HORAS|^HORAS|^HN$|^QTD|^QUANTIDADE/), cV = ix(/^VALOR|^TOTAL ?\$|^TOTAL R|^TOTAL$/), cC = ix(/CONTRATO|PEDIDO/);
+    if (cH < 0 && cV < 0) continue; abas.push(ws.name);
+    for (let i = hi + 1; i < R.length; i++) { const r = R[i]; if (r.some(x => norm(x) === 'TOTAL' || /^TOTAL GERAL/.test(norm(x)))) continue;
+      const h = cH >= 0 ? numero(r[cH]) : 0, v = cV >= 0 ? numero(r[cV]) : 0; if (!h && !v) continue;
+      const d = cD >= 0 ? dataDe(r[cD]) : ''; const m = d ? d.slice(0, 7) : (compDoNome(nome) || '?');
+      const t = meses[m] = meses[m] || { h: 0, v: 0, n: 0 }; t.h += h; t.v += v; t.n++; horas += h; valor += v; linhas++;
+      if (cC >= 0) { const c = String(r[cC] ?? '').replace(/\D/g, ''); if (c.length >= 8) contr.add(c); } }
+  }
+  Object.values(meses).forEach(t => { t.h = +t.h.toFixed(2); t.v = +t.v.toFixed(2); });
+  const princ = Object.entries(meses).sort((a, b) => b[1].n - a[1].n)[0];
+  const nc = (String(nome).match(/\b(57\d{8}|44\d{8})\b/) || [])[1]; if (nc) contr.add(nc);
+  return { meses, comp: princ ? princ[0] : compDoNome(nome), horas: +horas.toFixed(2), valor: +valor.toFixed(2), linhas, contratos: [...contr], abas };
+}
+
 /* boletins visíveis para a conta de serviço (pastas compartilhadas, inclusive a do PC) */
 const arqs = []; let pageToken;
 do {
@@ -79,6 +105,14 @@ do {
 } while (pageToken);
 console.log('Boletins visíveis:', arqs.length);
 
+/* planilhas de HH visíveis (exceto boletins e os relatórios de HHT de segurança) */
+const hhs = []; pageToken = undefined;
+do {
+  const r = await drive.files.list({ q: "(name contains 'HH' or name contains 'Medição' or name contains 'MEDIÇÃO' or name contains 'Medicao' or name contains 'MEDICAO') and not name contains 'Boletim' and trashed = false and (mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' or mimeType = 'application/vnd.google-apps.spreadsheet')",
+    pageSize: 1000, pageToken, fields: 'nextPageToken, files(id, name, mimeType, modifiedTime, size)', supportsAllDrives: true, includeItemsFromAllDrives: true });
+  hhs.push(...(r.data.files || []).filter(f => !/\bHHT\b/i.test(f.name))); pageToken = r.data.nextPageToken;
+} while (pageToken);
+console.log('Planilhas de HH/medição visíveis:', hhs.length);
 const estRef = db.doc('config/bm_import'); const est = (await estRef.get()).data() || {}; const feitos = REFAZER ? {} : (est.feitos || {});
 const cont = { arquivos: arqs.length, lidos: 0, erros: 0, semPedido: 0, semComp: 0 };
 let lote = db.batch(), n = 0; const flush = async () => { if (n) { await lote.commit(); lote = db.batch(); n = 0; } };
@@ -105,6 +139,30 @@ for (const f of arqs) {
   } catch (e) { cont.erros++; }
 }
 await flush();
+const contH = { arquivos: hhs.length, lidos: 0, erros: 0, semValor: 0 };
+for (const f of hhs) {
+  if (feitos[f.id] === f.modifiedTime) continue;
+  if (Date.now() - T0 > 300 * 6e4) { parou = true; break; }
+  if (contH.lidos && contH.lidos % 50 === 0) { await flush(); await estRef.set({ feitos, ultima: new Date().toISOString() }, { merge: true }); }
+  try {
+    const r = f.mimeType === 'application/vnd.google-apps.spreadsheet'
+      ? await drive.files.export({ fileId: f.id, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, { responseType: 'arraybuffer' })
+      : await drive.files.get({ fileId: f.id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' });
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(r.data));
+    const o = lerHH(wb, f.name); if (!o.valor && !o.horas) contH.semValor++;
+    lote.set(db.doc('hh_import/' + f.id), Object.assign(o, { arquivo: f.name, link: 'https://drive.google.com/file/d/' + f.id + '/view', mod: f.modifiedTime, rev: revDe(f.name), lidoEm: new Date().toISOString() }));
+    if (++n >= 300) await flush(); feitos[f.id] = f.modifiedTime; contH.lidos++;
+  } catch (e) { contH.erros++; feitos[f.id] = f.modifiedTime; }
+}
+await flush();
+/* HH: a mais recente de cada mês (por contrato quando houver) */
+const H = (await db.collection('hh_import').select('comp', 'contratos', 'mod', 'rev', 'atual', 'valor', 'horas').get()).docs.map(d => Object.assign({ id: d.id }, d.data()));
+const gH = {}; H.filter(x => x.valor || x.horas).forEach(x => { const k = (x.comp || '?') + '|' + ((x.contratos || [])[0] || ''); (gH[k] = gH[k] || []).push(x); });
+const visH = new Set(hhs.map(f => f.id));
+for (const g of Object.values(gH)) { const top = g.filter(x => visH.has(x.id)).sort((a, b) => (b.rev - a.rev) || String(b.mod).localeCompare(String(a.mod)))[0];
+  for (const x of g) { const at = !!top && x.id === top.id; if (x.atual !== at) { lote.update(db.doc('hh_import/' + x.id), { atual: at, versoes: g.length }); if (++n >= 300) await flush(); } } }
+await flush();
+console.log(`::notice title=Planilhas de HH::arquivos ${contH.arquivos} · lidos agora ${contH.lidos} · erros ${contH.erros} · sem horas/valor ${contH.semValor} · meses/contratos ${Object.keys(gH).length}`);
 
 /* revisões: dentro da mesma chave, a atual é a de maior revisão (empate: a modificada por último) */
 const todos = (await db.collection('bm_import').select('chave', 'rev', 'mod', 'atual').get()).docs.map(d => Object.assign({ id: d.id }, d.data()));

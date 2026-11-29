@@ -14,7 +14,7 @@ let tt; const toast = (t, k) => { const e = $('#toast'); e.textContent = t; e.cl
 const sheet = h => { $('#sheet').innerHTML = h; $('#modal').hidden = false; $('#sheet').scrollTop = 0; };
 const fechar = () => { V.ver = ''; $('#modal').hidden = true; $('#sheet').innerHTML = ''; render(); };
 const kpi = (t, n, k) => `<div class="kpi ${k || ''}"><div class="n">${n}</div><div class="t">${t}</div></div>`;
-const D = { ped: [], imp: null }; const V = { tab: 'ped', busca: '', st: 'aberto', ver: '' }; let db = null, MEU = '';
+const D = { ped: [], imp: null, hh: null }; const V = { tab: 'ped', busca: '', st: 'aberto', ver: '' }; let db = null, MEU = '';
 const stBm = b => b.recebidoEm ? ['Recebido', 'b-ok'] : b.nf ? ['Faturado (NF ' + b.nf + ')', 'b-info'] : b.deAcordoEm ? ['De acordo · falta NF', 'b-warn'] : ['Aguardando de acordo', 'b-bad'];
 const vBm = (p, b) => num(b.valor) || (num(b.pct) && num(p.valor) ? num(p.valor) * num(b.pct) / 100 : 0);
 function tot(p) { const B = p.bms || []; const med = B.reduce((a, b) => a + vBm(p, b), 0), fat = B.filter(b => b.nf).reduce((a, b) => a + vBm(p, b), 0), rec = B.filter(b => b.recebidoEm).reduce((a, b) => a + vBm(p, b), 0), ac = B.filter(b => b.deAcordoEm).reduce((a, b) => a + vBm(p, b), 0);
@@ -30,6 +30,7 @@ function render() {
     <input id="busca" placeholder="Buscar pedido, cliente, BM, BRO ou NF" value="${esc(V.busca)}" style="flex:1;min-width:180px;padding:8px;border:1px solid #cfd4dc;border-radius:8px">${V.tab === 'ped' ? '<button class="btn sm primary" id="np" type="button">+ Pedido</button>' : ''}<button class="btn sm ghost" id="exp" type="button">Exportar</button></div>`;
   const head = `<div class="kpis">${kpi('Contratado', brl(contr))}${kpi('Medido', brl(S('med')))}${kpi('Saldo a medir', brl(S('saldo')))}${kpi('Faturado', brl(S('fat')))}${kpi('A faturar (com de acordo)', brl(S('ac') - S('fat')), S('ac') - S('fat') > 0 ? 'warn' : '')}${kpi('Aguardando de acordo', B.filter(x => !x.b.deAcordoEm).length, B.some(x => !x.b.deAcordoEm) ? 'warn' : '')}</div>`;
   if (V.tab === 'imp') { renderImp(); return; }
+  if (V.tab === 'hh') { renderHH(); return; }
   if (V.tab === 'ped') {
     $('#body').innerHTML = head + `<div class="card"><div class="ct">Pedidos</div>${filtros}</div><div class="card">${P.map((p, i) => { const t = T[i];
       return `<button data-ped="${esc(p.id)}" type="button" style="display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 0;cursor:pointer">
@@ -89,6 +90,22 @@ function edBm(p, i) {
     if (!d.pct && !d.valor) return toast('Informe o % ou o valor do BM.', 'bad'); const t = tot(p); const novo = vBm(p, d) - (i >= 0 ? vBm(p, b) : 0); if (num(p.valor) && t.med + novo > num(p.valor) * 1.0001 && !confirm('Com este BM o medido passa do valor do pedido. Salvar mesmo assim?')) return;
     if (i >= 0) B[i] = d; else B.push(d); salva(B); };
   const del = $('#b-del'); if (del) del.onclick = () => { if (confirm('Excluir o BM ' + (b.numero || '') + '?')) { B.splice(i, 1); salva(B); } };
+}
+/* ---------- Planilhas de HH do Drive (hh_import): totais por mês; a mais recente de cada mês/contrato é a que vale ---------- */
+async function carregarHH() { try { const q = await db.collection('hh_import').get(); D.hh = q.docs.map(d => Object.assign({}, d.data(), { id: d.id })).filter(x => x.valor || x.horas); } catch (e) { D.hh = []; toast('Sem permissão (publique as regras).', 'bad'); } render(); }
+function renderHH() {
+  if (!D.hh) { $('#body').innerHTML = '<div class="card">Carregando planilhas de HH…</div>'; carregarHH(); return; }
+  const todas = !!V.hhTodas; const L = D.hh.filter(x => todas || x.atual).sort((a, b) => str(b.comp).localeCompare(str(a.comp)) || str(b.mod).localeCompare(str(a.mod)));
+  const nh = v => (+v || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+  $('#body').innerHTML = `<div class="card"><div class="ct">Planilhas de HH encontradas no Drive</div>
+    <p class="cs" style="margin:4px 0 8px">Totais de horas e valor lidos de cada planilha (só os totais, sem nomes). Quando há mais de uma planilha do mesmo mês e contrato, vale a mais recente (maior revisão, depois a última alterada).</p>
+    <label style="font-size:14px"><input type="checkbox" id="hh-todas" ${todas ? 'checked' : ''}> Mostrar também as versões antigas</label> <button class="btn sm ghost" id="hh-rec" type="button">Recarregar</button></div>
+    <div class="card" style="overflow:auto"><table class="tb" style="font-size:13px"><thead><tr><th style="text-align:left">Mês</th><th style="text-align:left">Contrato</th><th style="text-align:right">Horas</th><th style="text-align:right">Valor</th><th style="text-align:left">Planilha</th><th style="text-align:left">Alterada em</th></tr></thead><tbody>
+    ${L.map(x => `<tr style="${x.atual ? '' : 'color:var(--muted)'}"><td>${esc(x.comp || '?')}</td><td>${esc((x.contratos || []).join(', ') || '—')}</td><td style="text-align:right">${nh(x.horas)}</td><td style="text-align:right">${brl(x.valor)}</td>
+      <td><a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.arquivo)}</a>${x.versoes > 1 ? `<br><span class="cs">${x.atual ? 'mais recente de ' + x.versoes + ' versões' : 'versão antiga'}</span>` : ''}${Object.keys(x.meses || {}).length > 1 ? `<br><span class="cs">meses: ${Object.keys(x.meses).sort().map(esc).join(', ')}</span>` : ''}</td><td>${fmtD(x.mod)}</td></tr>`).join('') || '<tr><td colspan="6" class="cs">Nenhuma planilha de HH lida ainda.</td></tr>'}
+    </tbody></table></div>`;
+  $('#hh-todas').onchange = e => { V.hhTodas = e.target.checked; render(); };
+  $('#hh-rec').onclick = () => { D.hh = null; render(); };
 }
 /* ---------- Boletins encontrados no Drive (bm_import, só a revisão mais nova) ---------- */
 async function carregarImp() { try { const q = await db.collection('bm_import').where('atual', '==', true).get(); D.imp = q.docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) { D.imp = []; toast('Sem permissão para os boletins (publique as regras).', 'bad'); } render(); }

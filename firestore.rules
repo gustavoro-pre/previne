@@ -105,6 +105,7 @@ service cloud.firestore {
     match /pedidos/{id}  { allow read, write: if tem(['admin', 'gestao', 'gerente']); }
     // boletins lidos do Drive (gravados pelo GitHub); o portal só marca o que foi lançado
     match /bm_import/{id} { allow read, update: if tem(['admin', 'gestao', 'gerente']); }
+    match /hh_import/{id} { allow read: if tem(['admin', 'gestao', 'gerente']); }
     match /legais/{id}   { allow read: if equipe(); allow write: if tem(['admin', 'gerente', 'gestao', 'tst']); }
     match /licencas/{id} { allow read: if equipe(); allow write: if tem(['admin', 'gerente', 'gestao', 'tst']); }
     match /apadrinhamento/{id} { allow read: if equipe(); allow write: if tem(['admin', 'gerente', 'gestao', 'tst', 'rh']); }
