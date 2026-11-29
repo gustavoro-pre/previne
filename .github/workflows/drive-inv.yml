@@ -1,6 +1,10 @@
 name: "Inventário das pastas antigas do Drive (só manual, roda até terminar a separação e para)"
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      so_publicar:
+        description: "Só juntar e publicar (sim/não)"
+        default: "não"
 permissions:
   contents: read
   actions: write
@@ -9,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   bloco:
+    if: ${{ github.event.inputs.so_publicar != 'sim' }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
@@ -65,34 +70,40 @@ jobs:
           node-version: '20'
       - uses: actions/cache/restore@v4
         with:
-          path: tools/b0.json
+          path: tools/inv-feitos.json
           key: inv-feitos-s0-${{ github.run_id }}
           restore-keys: inv-feitos-s0-
+      - run: if [ -f tools/inv-feitos.json ]; then mv tools/inv-feitos.json tools/b0.json; echo "bloco 0 ok"; else echo "bloco 0 sem cache"; fi
       - uses: actions/cache/restore@v4
         with:
-          path: tools/b1.json
+          path: tools/inv-feitos.json
           key: inv-feitos-s1-${{ github.run_id }}
           restore-keys: inv-feitos-s1-
+      - run: if [ -f tools/inv-feitos.json ]; then mv tools/inv-feitos.json tools/b1.json; echo "bloco 1 ok"; else echo "bloco 1 sem cache"; fi
       - uses: actions/cache/restore@v4
         with:
-          path: tools/b2.json
+          path: tools/inv-feitos.json
           key: inv-feitos-s2-${{ github.run_id }}
           restore-keys: inv-feitos-s2-
+      - run: if [ -f tools/inv-feitos.json ]; then mv tools/inv-feitos.json tools/b2.json; echo "bloco 2 ok"; else echo "bloco 2 sem cache"; fi
       - uses: actions/cache/restore@v4
         with:
-          path: tools/b3.json
+          path: tools/inv-feitos.json
           key: inv-feitos-s3-${{ github.run_id }}
           restore-keys: inv-feitos-s3-
+      - run: if [ -f tools/inv-feitos.json ]; then mv tools/inv-feitos.json tools/b3.json; echo "bloco 3 ok"; else echo "bloco 3 sem cache"; fi
       - uses: actions/cache/restore@v4
         with:
-          path: tools/b4.json
+          path: tools/inv-feitos.json
           key: inv-feitos-s4-${{ github.run_id }}
           restore-keys: inv-feitos-s4-
+      - run: if [ -f tools/inv-feitos.json ]; then mv tools/inv-feitos.json tools/b4.json; echo "bloco 4 ok"; else echo "bloco 4 sem cache"; fi
       - uses: actions/cache/restore@v4
         with:
-          path: tools/b5.json
+          path: tools/inv-feitos.json
           key: inv-feitos-s5-${{ github.run_id }}
           restore-keys: inv-feitos-s5-
+      - run: if [ -f tools/inv-feitos.json ]; then mv tools/inv-feitos.json tools/b5.json; echo "bloco 5 ok"; else echo "bloco 5 sem cache"; fi
       - name: Juntar os blocos e publicar a lista interna
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}

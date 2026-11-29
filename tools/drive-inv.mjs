@@ -278,7 +278,7 @@ async function emParalelo(itens, pz, n = 4) {
   let i = 0;
   await Promise.all(Array.from({ length: n }, async () => { while (i < itens.length && tempo()) { const f = itens[i++]; try { await processar(f, pz); } catch (e) { cont.erros = (cont.erros || 0) + 1; } } }));
 }
-if (MODO === 'publicar') pilha.length = 0;
+if (MODO === 'publicar') { pilha.length = 0; const n = [...ja.values()].filter(o => o.arquivo !== undefined).length; console.log('Lista juntada dos blocos:', n); if (n < 1000) { console.log('::error::Lista dos blocos vazia ou incompleta: não publico para não apagar a lista anterior.'); process.exit(1); } }
 else await emParalelo(soltos.filter(f => doBloco(f.id)), { caminho: ['(arquivos compartilhados soltos)'], pessoaPasta: '' });
 while (pilha.length && tempo()) {
   const pz = pilha.pop(); if (vistas.has(pz.id) || IGNORAR.has(pz.id)) continue; vistas.add(pz.id);
