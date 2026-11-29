@@ -128,7 +128,8 @@ const MEDC = (() => {
     const c = { pn: col(cab, 'PN', 'N Pessoal', 'Nº Pessoal', 'Matricula', 'Cadastro'), nome: col(cab, 'Nome', 'Nome do Funcionario', 'Empregado', 'Colaborador'),
       data: col(cab, 'Data', 'Data Apontamento', 'Data do Apontamento'), om: col(cab, 'N Documento', 'Nº Documento', 'N° Documento', 'OM', 'Ordem'),
       trab: col(cab, 'Trab Total', 'Trab.Total', 'Horas', 'Quantidade'), ini: col(cab, 'Hora Inicio', 'Hora Início', 'Inicio'), fim: col(cab, 'Hora Fim', 'Fim', 'Hora Termino'),
-      st: col(cab, 'Status'), val: col(cab, 'Total $', 'Total R$', 'Valor Total', 'Valor', 'Total'), contrato: col(cab, 'Contrato'), esp: col(cab, 'Especialidade') };
+      st: col(cab, 'Status'), val: col(cab, 'Total $', 'Total R$', 'Valor Total', 'Valor', 'Total'), contrato: col(cab, 'Contrato'), esp: col(cab, 'Especialidade'),
+      he1: col(cab, 'HE1'), he2: col(cab, 'HE2'), he3: col(cab, 'HE3'), adn: col(cab, 'ADN') };
     if (c.pn < 0 || c.data < 0) throw new Error('Não achei as colunas de PN/matrícula e data no acompanhamento.');
     const trabMin = c.trab >= 0 && /TRAB/.test(H[c.trab]);
     const out = {}; let n = 0, ignor = 0; const vistos = new Set();
@@ -141,7 +142,10 @@ const MEDC = (() => {
       const p = out[pn] = out[pn] || { nome: s(r[c.nome]).trim(), esp: c.esp >= 0 ? s(r[c.esp]).trim() : '', dias: {} };
       const x = p.dias[d] = p.dias[d] || { h: 0, hRep: 0, n: 0, nRep: 0, val: 0, valRep: 0, oms: {}, st: {} };
       x.st[st] = (x.st[st] || 0) + 1;
-      if (rep) { x.hRep += h; x.nRep++; x.valRep += v; } else { x.h += h; x.n++; x.val += v; if (om) x.oms[om] = +((x.oms[om] || 0) + h).toFixed(2); }
+      if (rep) { x.hRep += h; x.nRep++; x.valRep += v; } else { x.h += h; x.n++; x.val += v; if (om) x.oms[om] = +((x.oms[om] || 0) + h).toFixed(2);
+        // horas extras (HE1/HE2/HE3) e adicional noturno (ADN): no detalhe vêm em minutos; com vírgula, em horas
+        ['he1', 'he2', 'he3', 'adn'].forEach(k => { if (c[k] < 0) return; const raw = s(r[c[k]]).trim(); if (!raw || /^0([.,]0+)?$/.test(raw)) return;
+          const hh = duracaoH(raw, !/[.,:]/.test(raw)); if (hh > 0) x[k] = +((x[k] || 0) + hh).toFixed(2); }); }
       n++;
     }
     Object.values(out).forEach(p => Object.values(p.dias).forEach(x => ['h', 'hRep', 'val', 'valRep'].forEach(k => x[k] = +x[k].toFixed(2))));

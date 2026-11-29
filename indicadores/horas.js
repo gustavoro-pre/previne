@@ -41,8 +41,37 @@ function hzCards() {
   const a = hzResumo('abs', comp), aa = ant ? hzResumo('abs', ant) : null, e = hzResumo('he', comp), n = hzResumo('not', comp);
   const seta = (x, y) => y == null ? '' : x > y ? ' ▲' : x < y ? ' ▼' : '';
   el.innerHTML = `<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">${card('abs', hzPct(a.t) + (aa ? seta(a.t, aa.t) : ''), hh(a.h) + ' de falta · ' + a.pessoas.length + ' pessoas', a.t > 3 ? 'bad' : a.t > 1.5 ? 'warn' : 'ok')}${card('he', hh(e.h), brl(e.v) + ' · ' + e.pessoas.length + ' pessoas', 'warn')}${card('not', hh(n.h), brl(n.v) + ' de adicional · ' + n.pessoas.length + ' pessoas', 'info')}</div><div id="pes-hzd"></div>`;
+  el.insertAdjacentHTML('beforeend', `<p style="margin:6px 0 0"><button class="btn sm ${V.hzOpen === 'mxp' ? 'primary' : 'ghost'}" id="hz-mxp" type="button">Medido × pago: horas extras e noturno · ${mesNome(comp)}</button></p>`);
+  $('#hz-mxp').onclick = () => { V.hzOpen = V.hzOpen === 'mxp' ? '' : 'mxp'; V.hzComp = comp; hzCards(); if (V.hzOpen) $('#pes-hzd').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
   el.querySelectorAll('[data-hzk]').forEach(b => b.onclick = () => { V.hzOpen = V.hzOpen === b.dataset.hzk ? '' : b.dataset.hzk; V.hzComp = comp; hzCards(); if (V.hzOpen) $('#pes-hzd').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
-  if (V.hzOpen) hzDetalhe(V.hzOpen);
+  if (V.hzOpen === 'mxp') hzMxP(comp); else if (V.hzOpen) hzDetalhe(V.hzOpen); else { const d = $('#pes-hzd'); if (d) d.innerHTML = ''; }
+}
+
+/* Medido × pago: horas extras e adicional noturno medidos no portalRDO (Medição) × pagos no contracheque (folha) do mesmo mês.
+   Só para quem vê a folha. Liga a pessoa pelo cadastro (fid) ou pelo nome. */
+const MXP = {};
+async function hzMxP(comp) {
+  const el = $('#pes-hzd'); if (!el) return;
+  if (!MXP[comp]) { el.innerHTML = '<p class="note">Carregando a medição de ' + mesNome(comp) + '…</p>';
+    try { const q = await db.collection('med_mes').where('mes', '==', comp).get(); MXP[comp] = q.docs.map(d => d.data()); } catch (e) { el.innerHTML = '<p class="note">Sem acesso à medição.</p>'; return; } }
+  const nn = x => norm(x).replace(/[^a-z ]/g, '').replace(/\s+/g, ' ');
+  const F = doMes(comp); const porFid = {}, porNome = {}; F.forEach(x => { if (x.funcionarioId) porFid[x.funcionarioId] = x; porNome[nn(x.nome)] = x; });
+  const linhas = {};
+  MXP[comp].forEach(m => { let he = 0, adn = 0, hn = 0, dias = 0; Object.values(m.dias || {}).forEach(d => { const x = d.med; if (!x) return; dias++; he += num(x.he1) + num(x.he2) + num(x.he3); adn += num(x.adn); hn += num(x.h); });
+    if (!dias) return; const f = (m.fid && porFid[m.fid]) || porNome[nn(m.nome)];
+    const k = f ? f.id : 'pn' + m.pn; const L = linhas[k] = linhas[k] || { nome: f ? f.nome : m.nome, f, he: 0, adn: 0, h: 0, dias: 0 }; L.he += he; L.adn += adn; L.h += hn; L.dias += dias; });
+  F.forEach(x => { if (!Object.values(linhas).some(l => l.f === x) && (num((x.ag || {}).heh) || num((x.ag || {}).adNoth))) linhas['f' + x.id] = { nome: x.nome, f: x, he: 0, adn: 0, h: 0, dias: 0 }; });
+  const R = Object.values(linhas).map(l => { const ag = (l.f && l.f.ag) || {}; return Object.assign(l, { heP: num(ag.heh), adnP: num(ag.adNoth), dHe: num(ag.heh) - l.he, dAdn: num(ag.adNoth) - l.adn }); })
+    .filter(l => l.he || l.adn || l.heP || l.adnP).sort((a, b) => Math.abs(b.dHe) + Math.abs(b.dAdn) - Math.abs(a.dHe) - Math.abs(a.dAdn));
+  const T = k => R.reduce((a, l) => a + l[k], 0); const h1 = v => (Math.round(v * 10) / 10).toLocaleString('pt-BR');
+  const cor = d => Math.abs(d) >= 2 ? (d > 0 ? 'color:var(--bad);font-weight:700' : 'color:#b45309;font-weight:700') : '';
+  const sem = R.filter(l => !l.f).length;
+  el.innerHTML = `<div class="card"><div class="ct">Medido × pago · ${mesNome(comp)}</div>
+    <p class="note" style="margin:0 0 8px">Horas extras (HE1+HE2+HE3) e adicional noturno (ADN) apontados no portalRDO × pagos na folha do mesmo mês. Diferença = pago − medido. <b style="color:var(--bad)">Vermelho</b>: pagou 2 h ou mais acima do medido; <b style="color:#b45309">laranja</b>: mediu 2 h ou mais acima do pago. Se a folha fecha em outro período (ex.: 21 a 20), compare também com o mês ao lado.${sem ? ` ${sem} pessoa(s) da medição sem ligação com a folha (aparecem sem valores pagos).` : ''}</p>
+    <div class="kpis">${kpi('HE medidas', h1(T('he')) + ' h')}${kpi('HE pagas', h1(T('heP')) + ' h', T('heP') - T('he') >= 2 ? 'bad' : '')}${kpi('Noturno medido', h1(T('adn')) + ' h')}${kpi('Noturno pago', h1(T('adnP')) + ' h', T('adnP') - T('adn') >= 2 ? 'bad' : '')}</div>
+    <div class="tbwrap"><table class="tb"><thead><tr><th>Funcionário</th><th style="text-align:right">Dias medidos</th><th style="text-align:right">HE medida</th><th style="text-align:right">HE paga</th><th style="text-align:right">Dif.</th><th style="text-align:right">Not. medido</th><th style="text-align:right">Not. pago</th><th style="text-align:right">Dif.</th></tr></thead><tbody>
+    ${R.map(l => `<tr><td>${esc(l.nome)}${l.f ? '' : ' <span class="note">(sem folha)</span>'}</td><td style="text-align:right">${l.dias}</td><td style="text-align:right">${h1(l.he)}</td><td style="text-align:right">${h1(l.heP)}</td><td style="text-align:right;${cor(l.dHe)}">${h1(l.dHe)}</td><td style="text-align:right">${h1(l.adn)}</td><td style="text-align:right">${h1(l.adnP)}</td><td style="text-align:right;${cor(l.dAdn)}">${h1(l.dAdn)}</td></tr>`).join('') || '<tr><td colspan="8" class="note">Sem medição importada para este mês.</td></tr>'}
+    </tbody></table></div></div>`;
 }
 
 /* detalhe do indicador aberto */
