@@ -197,7 +197,7 @@ if (typeof module !== 'undefined') module.exports = MEDC;
 if (typeof window !== 'undefined') (() => {
   const M = { mes: (new Date().toISOString().slice(0, 7)), docs: null, carregando: false, sub: 'mapa', loc: '', grupo: '', busca: '', cfg: { tolMin: 30, almocoMin: 60, almIni: '11:00', almFim: '14:00', tolAlm: 60, tolFora: 15 }, mapa: {}, lista: {}, listaInfo: null, area: '' };
   window.MED = M;
-  const SUBS = { mapa: 'Mapa do mês', func: 'Por funcionário', om: 'Por OM', local: 'Por local', faltam: 'Faltam lançar', rep: 'Reprovados', prev: 'Previsto × realizado', div: 'Medido × ponto × roleta', desc: 'Descontos (saídas da usina)' };
+  const SUBS = { mapa: 'Mapa do mês', func: 'Por funcionário', om: 'Por OM', local: 'Por local', faltam: 'Faltam lançar', rep: 'Reprovados', prev: 'Previsto × realizado', div: 'Medido × ponto × roleta', desc: 'Descontos (saídas da usina)', seq: 'Sequência de OMs', troca: 'Trocas de unidade' };
   const COR = { ok: '#2e9e5b', menor: '#f08c00', nao: '#d93025', sempres: '#7b3fbf' };
   const ROT = { ok: 'Medido', menor: 'Medido a menor', nao: 'Não medido', sempres: 'Medido sem presença' };
   const h2 = h => (Math.round((+h || 0) * 100) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
@@ -302,7 +302,7 @@ if (typeof window !== 'undefined') (() => {
       ${kpi('Horas a medir', h2(r.falta))}${kpi('Reprovados', r.nRep + ' · ' + h2(r.hRep) + ' h')}${PODE ? kpi('Valor medido', brl(r.val)) : ''}
     </div>
     <div class="seg" id="med-sub" style="margin-top:12px">${Object.entries(SUBS).map(([k, t]) => `<button data-medsub="${k}" class="${M.sub === k ? 'on' : ''}">${t}</button>`).join('')}</div>
-    <div class="card" style="overflow:auto">${({ mapa: vMapa, func: vFunc, om: vOm, local: vLocal, faltam: vFaltam, rep: vRep, prev: vPrev, div: vDiv, desc: vDesc })[M.sub](L)}</div>`}`;
+    <div class="card" style="overflow:auto">${({ mapa: vMapa, func: vFunc, om: vOm, local: vLocal, faltam: vFaltam, rep: vRep, prev: vPrev, div: vDiv, desc: vDesc, seq: vSeq, troca: vTroca })[M.sub](L)}</div>`}`;
   }
   M.render = render;
 
@@ -321,6 +321,70 @@ if (typeof window !== 'undefined') (() => {
   const filtroTxt = () => `Mês ${M.mes}${M.loc ? ' · ' + (M.loc === 'RES' ? 'Resende' : 'Barra Mansa') : ''}${M.busca ? ' · busca: ' + M.busca : ''}`;
 
   const LOCN = { BM: 'Barra Mansa', RES: 'Resende' };
+
+  /* ---------- relatórios de período (vários meses): sequência de OMs e trocas de unidade ---------- */
+  const mesesEntre = (a, b) => { const out = []; let [y, m] = a.split('-').map(Number); const [yb, mb] = b.split('-').map(Number); while (y < yb || (y === yb && m <= mb)) { out.push(y + '-' + String(m).padStart(2, '0')); if (++m > 12) { m = 1; y++; } if (out.length > 24) break; } return out; };
+  const mesMenos = (mes, n) => { let [y, m] = mes.split('-').map(Number); m -= n; while (m < 1) { m += 12; y--; } return y + '-' + String(m).padStart(2, '0'); };
+  M.cacheMes = M.cacheMes || {};
+  function periodo() { if (!M.de) M.de = mesMenos(M.mes, 5); if (!M.ate) M.ate = M.mes; if (M.de > M.ate) M.de = M.ate; return mesesEntre(M.de, M.ate); }
+  async function carregarPer() {
+    const ms = periodo().filter(m => !M.cacheMes[m]); if (!ms.length || M.carPer) return; M.carPer = true;
+    try { for (const m of ms) { const q = await db.collection('med_mes').where('mes', '==', m).get(); M.cacheMes[m] = q.docs.map(d => d.data()); } } catch (e) { toast('Não foi possível carregar o período.', 'bad'); }
+    M.carPer = false; render();
+  }
+  /* pessoas do período: pn -> { nome, pn, dias: [{d, rol, med}] } (com o filtro de busca e local) */
+  function pessoasPer() {
+    const ms = periodo(); if (ms.some(m => !M.cacheMes[m])) return null;
+    const P = {}; const b = MEDC.nk(M.busca || '');
+    ms.forEach(m => M.cacheMes[m].forEach(x => { const p = P[x.pn] = P[x.pn] || { pn: x.pn, nome: x.nome || '', dias: [] }; if (!p.nome && x.nome) p.nome = x.nome;
+      Object.entries(x.dias || {}).forEach(([dd, d]) => { if (d && (d.rol || d.med)) p.dias.push({ d: m + '-' + dd, rol: d.rol, med: d.med }); }); }));
+    return Object.values(P).filter(p => !b || MEDC.nk(p.nome).includes(b) || String(p.pn).includes(M.busca)).map(p => { p.dias.sort((a, c) => a.d.localeCompare(c.d)); return p; })
+      .sort((a, c) => String(a.nome).localeCompare(String(c.nome), 'pt'));
+  }
+  const barraPer = () => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px"><span class="cs">Período:</span>
+    <input type="month" id="per-de" value="${esc(M.de)}" style="padding:6px;border:1px solid #cfd4dc;border-radius:8px"> a <input type="month" id="per-ate" value="${esc(M.ate)}" style="padding:6px;border:1px solid #cfd4dc;border-radius:8px">
+    <span class="cs">(a busca por nome/PN acima também filtra)</span></div>`;
+  const ligaPer = () => setTimeout(() => { const a = document.getElementById('per-de'), z = document.getElementById('per-ate');
+    if (a) a.onchange = () => { M.de = a.value; render(); }; if (z) z.onchange = () => { M.ate = z.value; render(); }; }, 0);
+  const omPrinc = med => { const e = Object.entries((med && med.oms) || {}); return e.length ? e.sort((a, b) => b[1] - a[1])[0][0] : ''; };
+
+  /* Sequência de OMs: por funcionário, em ordem, cada OM em que foi lançado (OM principal do dia = a de mais horas), com início, fim, dias e horas */
+  function vSeq() {
+    periodo(); const P = pessoasPer(); ligaPer();
+    if (!P) { carregarPer(); ULT = null; return barraPer() + '<p class="cs">Carregando os meses do período…</p>'; }
+    const rows = [];
+    P.forEach(p => { let seg = null, n = 0; const fecha = () => { if (seg) rows.push([p.nome, p.pn, ++n, seg.om, seg.ini, seg.fim, seg.dias, +seg.h.toFixed(2), seg.outras.size ? [...seg.outras].slice(0, 6).join(', ') : '']); };
+      p.dias.forEach(x => { const om = omPrinc(x.med); if (!om) return; const h = +x.med.h || 0;
+        if (!seg || seg.om !== om) { fecha(); seg = { om, ini: x.d, fim: x.d, dias: 0, h: 0, outras: new Set() }; }
+        seg.fim = x.d; seg.dias++; seg.h += h; Object.keys(x.med.oms || {}).forEach(o => { if (o !== om) seg.outras.add(o); }); });
+      fecha(); });
+    return barraPer() + `<p class="cs" style="margin:0 0 8px">Cada linha é um trecho seguido em que a OM principal do dia (a de mais horas lançadas) foi a mesma. Quando a OM muda, começa um novo trecho. Dias sem lançamento não quebram o trecho. "Outras OMs" são lançamentos menores nos mesmos dias.</p>`
+      + tab(`Sequência de OMs por funcionário · ${M.de} a ${M.ate}`, [{ t: 'Funcionário' }, { t: 'PN' }, { t: '#', tipo: 'n' }, { t: 'OM' }, { t: 'Início', tipo: 'data' }, { t: 'Fim', tipo: 'data' }, { t: 'Dias', tipo: 'n' }, { t: 'Horas', tipo: 'h' }, { t: 'Outras OMs no trecho' }], rows);
+  }
+
+  /* Trocas de unidade: quem fica a maior parte dos dias numa unidade (base) e vai poucos dias para a outra; diz se esses dias foram apontados
+     (indício de preventiva ou reparo geral na outra unidade) */
+  function vTroca() {
+    periodo(); const P = pessoasPer(); ligaPer();
+    if (!P) { carregarPer(); ULT = null; return barraPer() + '<p class="cs">Carregando os meses do período…</p>'; }
+    const MAXD = +(M.trocaMax || 10); const rows = []; let semAp = 0;
+    P.forEach(p => { const R = p.dias.filter(x => x.rol && x.rol.loc && !x.rol.so1); if (R.length < 10) return;
+      const c = {}; R.forEach(x => c[x.rol.loc] = (c[x.rol.loc] || 0) + 1); const base = Object.entries(c).sort((a, b) => b[1] - a[1])[0][0];
+      if (c[base] / R.length < 0.6) return; // sem base clara
+      let ep = null; const fecha = () => { if (ep && ep.dias <= MAXD) { const sit = ep.ap === 0 ? 'Sem apontamento' : ep.ap < ep.dias ? 'Apontado em parte' : 'Apontado';
+        if (ep.ap < ep.dias) semAp++; rows.push([p.nome, p.pn, LOCN[base] || base, LOCN[ep.loc] || ep.loc, ep.ini, ep.fim, ep.dias, ep.ap, +ep.hr.toFixed(2), +ep.hm.toFixed(2), [...ep.oms].slice(0, 6).join(', '), sit]); } ep = null; };
+      R.forEach(x => { if (x.rol.loc === base) { fecha(); return; }
+        if (!ep) ep = { loc: x.rol.loc, ini: x.d, fim: x.d, dias: 0, ap: 0, hr: 0, hm: 0, oms: new Set() };
+        ep.fim = x.d; ep.dias++; ep.hr += +x.rol.h || 0; const hm = x.med ? +x.med.h || 0 : 0; if (hm > 0) { ep.ap++; ep.hm += hm; Object.keys(x.med.oms || {}).forEach(o => ep.oms.add(o)); } });
+      fecha(); });
+    rows.sort((a, b) => String(b[4]).localeCompare(String(a[4])));
+    return barraPer() + `<p class="cs" style="margin:0 0 8px">Base = unidade onde a pessoa passou pelo menos 60% dos dias de roleta no período. Lista as idas para a outra unidade de até
+      <input type="number" id="troca-max" value="${MAXD}" min="1" max="60" style="width:56px;padding:4px;border:1px solid #cfd4dc;border-radius:6px"> dias seguidos de roleta, e se esses dias tiveram apontamento no portalRDO.
+      <b>${semAp}</b> ida(s) sem apontamento completo: candidatas a preventiva ou reparo geral não lançado.</p>`
+      + tab(`Trocas de unidade · ${M.de} a ${M.ate}`, [{ t: 'Funcionário' }, { t: 'PN' }, { t: 'Base' }, { t: 'Foi para' }, { t: 'Início', tipo: 'data' }, { t: 'Fim', tipo: 'data' }, { t: 'Dias', tipo: 'n' }, { t: 'Dias apontados', tipo: 'n' }, { t: 'Horas roleta', tipo: 'h' }, { t: 'Horas apontadas', tipo: 'h' }, { t: 'OMs apontadas' }, { t: 'Situação' }], rows,
+        { html: { 11: v => `<b style="color:${v === 'Apontado' ? '#2e9e5b' : v === 'Sem apontamento' ? '#d93025' : '#f08c00'}">${esc(v)}</b>` } });
+  }
+  document.addEventListener('change', e => { if (e.target && e.target.id === 'troca-max') { M.trocaMax = +e.target.value || 10; render(); } });
   function vMapa(L) {
     const nd = diasMes(M.mes); ULT = null;
     const cab = Array.from({ length: nd }, (_, i) => { const d = M.mes + '-' + String(i + 1).padStart(2, '0'); const w = dow(d); return `<th style="padding:2px;font-size:10px;font-weight:600;color:${w === 0 || w === 6 ? 'var(--bad)' : 'var(--muted)'}">${i + 1}</th>`; }).join('');
