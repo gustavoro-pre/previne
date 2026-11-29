@@ -67,7 +67,7 @@ const MEDC = (() => {
 
   /* ---- roleta: jornadas (acessos permitidos; quebra quando passa de 6 h sem acesso) ---- */
   /* Saídas da usina no meio da jornada (saída → entrada seguinte): na saída do almoço (janela almIni–almFim) tolera tolAlm minutos;
-     em qualquer outra saída tolera tolFora minutos. O que passar da tolerância é descontado das horas da roleta. */
+     em qualquer outra saída tolera tolFora minutos. O que passar é guardado em desc (lista do RH); não muda as horas da medição. */
   function saidas(j, R) {
     let fora = 0, desc = 0, n = 0, usouAlm = false; const L = [];
     for (let i = 0; i + 1 < j.length; i++) {
@@ -105,7 +105,7 @@ const MEDC = (() => {
       for (const j of J) {
         const d = j[0].d; const span = j[j.length - 1].t - j[0].t; const so1 = j.length === 1;
         const sa = saidas(j, R);
-        const liq = Math.max(0, span - (span >= 360 ? almocoMin : 0) - sa.desc);
+        const liq = Math.max(0, span - (span >= 360 ? almocoMin : 0)); // a medição NÃO usa o desconto das saídas (sa.desc é só para o RH descontar do funcionário)
         const conta = {}; j.forEach(a => { if (a.loc) conta[a.loc] = (conta[a.loc] || 0) + 1; });
         const loc = Object.keys(conta).sort((a, b) => conta[b] - conta[a])[0] || '';
         const x = dias[d]; const fim = j[j.length - 1].h + (j[j.length - 1].d !== d ? 1440 : 0);
@@ -404,7 +404,6 @@ if (typeof window !== 'undefined') (() => {
       if (r && !t && Object.keys(z.x.pto || {}).length === 0 && (M.docs || []).some(d => Object.values(d.dias || {}).some(x => x.pto))) q.push('roleta sem ponto');
       if (t && !r && (z.x.rol || {}).n !== undefined) q.push('ponto sem roleta');
       if ((z.x.rol || {}).so1) q.push('roleta com um acesso só');
-      if ((z.x.rol || {}).desc) q.push('saída da usina: descontado ' + z.x.rol.desc + ' min');
       if (m > Math.max(r, t) + tol && (r || t)) q.push('medido acima da presença');
       if (m > 0 && !r && !t) q.push('medido sem presença');
       if ((z.x.rol || {}).neg) q.push(z.x.rol.neg + ' acesso(s) negado(s)');
@@ -441,7 +440,7 @@ if (typeof window !== 'undefined') (() => {
       <p class="cs" style="margin:0 0 8px">PN ${esc(pn)} · ${fmtD(data)} (${DSEM[dow(data)]}) · ${s.st ? `<b style="color:${COR[s.st]}">${ROT[s.st]}</b>` : 'sem presença'}</p>
       ${(() => { const lp = linhas().find(q => q.pn === pn); const z = lp && lp.dias.find(q => q.dd === dd); if (!lp || !z) return '';
         return `<div class="card" style="display:flex;gap:16px;flex-wrap:wrap;${z.fora ? 'border:3px solid #eab308;background:#fefce8' : ''}"><div><div class="cs">OM do dia</div><b>${z.omD ? esc(z.omD) : '—'}</b></div><div><div class="cs">Local do dia</div><b>${LOCN[z.locVer] || '—'}</b> <span class="cs">${z.loc ? '(roleta)' : z.locPrev ? '(previsto)' : ''}</span></div><div><div class="cs">Base do funcionário</div><b>${LOCN[lp.loc] || '—'}</b>${lp.li && lp.li.area ? ' · ' + esc(lp.li.area) : ''}</div>${z.fora ? `<div style="color:#a16207;font-weight:700;align-self:center">${z.loc ? 'Trabalhou' : 'Previsto'} em unidade diferente da base</div>` : ''}</div>`; })()}
-      <div class="card"><div class="ct">Roleta</div>${r.e || r.h ? `${esc(r.e || '?')} → ${esc(r.s || '?')} · ${h2(r.h)} h líquidas · ${r.loc === 'BM' ? 'Barra Mansa' : r.loc === 'RES' ? 'Resende' : '—'} · ${r.n || 0} acesso(s)${r.neg ? ` · ${r.neg} negado(s)` : ''}${(r.sai || []).length ? `<br>Saídas da usina: ${r.sai.map(q => `${esc(q.s)}–${esc(q.e)} (${q.min} min${q.alm ? ', almoço' : ''}${q.desc ? `, <b style="color:var(--bad)">−${q.desc} min</b>` : ''})`).join(' · ')}${r.desc ? `<br><b style="color:var(--bad)">Descontado: ${r.desc} min</b> (passou de ${M.cfg.tolAlm} min no almoço / ${M.cfg.tolFora} min fora dele)` : ''}` : ''}` : 'Sem acesso registrado.'}</div>
+      <div class="card"><div class="ct">Roleta</div>${r.e || r.h ? `${esc(r.e || '?')} → ${esc(r.s || '?')} · ${h2(r.h)} h líquidas · ${r.loc === 'BM' ? 'Barra Mansa' : r.loc === 'RES' ? 'Resende' : '—'} · ${r.n || 0} acesso(s)${r.neg ? ` · ${r.neg} negado(s)` : ''}${(r.sai || []).length ? `<br>Saídas da usina: ${r.sai.map(q => `${esc(q.s)}–${esc(q.e)} (${q.min} min${q.alm ? ', almoço' : ''}${q.desc ? `, <b style="color:var(--bad)">−${q.desc} min</b>` : ''})`).join(' · ')}${r.desc ? `<br><b style="color:var(--bad)">Descontar do funcionário: ${r.desc} min</b> <span class="cs">(só para o RH; não altera a medição)</span> (passou de ${M.cfg.tolAlm} min no almoço / ${M.cfg.tolFora} min fora dele)` : ''}` : ''}` : 'Sem acesso registrado.'}</div>
       <div class="card"><div class="ct">Ponto (RHiD)</div>${t.h || t.e ? `${esc(t.e || '')}${t.s ? ' → ' + esc(t.s) : ''} · ${h2(t.h)} h` : 'Sem ponto importado para o dia.'}</div>
       <div class="card"><div class="ct">Medido (portalRDO)</div>${m.n || m.nRep ? `${h2(m.h)} h válidas em ${m.n || 0} lançamento(s)${m.nRep ? ` · <b style="color:var(--bad)">${m.nRep} reprovado(s), ${h2(m.hRep)} h</b>` : ''}<br>
         ${Object.entries(m.oms || {}).map(([o, h]) => `OM ${esc(o)}: ${h2(h)} h`).join('<br>')}<br><span class="cs">${Object.entries(m.st || {}).map(([k, n]) => esc(k) + ' (' + n + ')').join(' · ')}</span>${PODE ? `<br>Valor: ${brl(m.val)}${m.valRep ? ' · reprovado ' + brl(m.valRep) : ''}` : ''}` : 'Nada medido no dia.'}</div>
@@ -566,7 +565,7 @@ if (typeof window !== 'undefined') (() => {
       <label>Tolerância (minutos): medido até isso abaixo do trabalhado ainda fica verde</label><input id="cf-tol" type="number" min="0" value="${esc(M.cfg.tolMin)}" style="width:100%;padding:8px;border:1px solid #cfd4dc;border-radius:8px">
       <label style="margin-top:8px;display:block">Almoço descontado da roleta (minutos, em jornadas de 6 h ou mais)</label><input id="cf-alm" type="number" min="0" value="${esc(M.cfg.almocoMin)}" style="width:100%;padding:8px;border:1px solid #cfd4dc;border-radius:8px">
       <h3 style="margin:14px 0 4px">Saídas da usina (roleta)</h3>
-      <p class="cs" style="margin:0 0 6px">Quando o funcionário sai e volta no meio da jornada, desconta o que passar da tolerância.</p>
+      <p class="cs" style="margin:0 0 6px">Quando o funcionário sai e volta no meio da jornada, o que passar da tolerância vai para a lista de descontos do RH. Não altera a medição.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <label>Almoço das <input id="cf-ai" type="time" value="${esc(M.cfg.almIni)}"></label><label>às <input id="cf-af" type="time" value="${esc(M.cfg.almFim)}"></label></div>
       <label style="margin-top:6px;display:block">Saída no almoço: tolera (minutos)</label><input id="cf-ta" type="number" min="0" value="${esc(M.cfg.tolAlm)}" style="width:100%;padding:8px;border:1px solid #cfd4dc;border-radius:8px">
