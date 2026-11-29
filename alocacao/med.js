@@ -86,12 +86,12 @@ const MEDC = (() => {
     const cab = linhas[hi].map(s); const c = { pn: col(cab, 'Cadastro'), nome: col(cab, 'Nome'), data: col(cab, 'Data Acesso'), hora: col(cab, 'Hora Acesso'),
       dir: col(cab, 'Direcao', 'Direção'), loc: col(cab, 'Descricao'), tipo: col(cab, 'Descricao Tipo Acesso', 'Tipo Acesso') };
     // "Descrição" e "Descrição (Tipo Acesso)": separa as duas
-    const H = cab.map(nk); c.tipo = H.findIndex(h => h.includes('TIPO ACESSO')); c.loc = H.findIndex(h => h === 'DESCRICAO');
+    const H = cab.map(nk); c.tipo = H.findIndex(h => h.includes('TIPO ACESSO') && h.includes('DESCRICAO')); if (c.tipo < 0) c.tipo = H.findIndex(h => h.includes('TIPO ACESSO')); c.loc = H.findIndex(h => h === 'DESCRICAO');
     const P = {}; let neg = 0;
     for (const r of linhas.slice(hi + 1)) {
       const pn = s(r[c.pn]).replace(/\D/g, ''); const d = data(r[c.data]); const h = hora(r[c.hora]); if (!pn || !d || h == null) continue;
       const tipo = nk(r[c.tipo]); const p = P[pn] = P[pn] || { nome: s(r[c.nome]).trim(), ac: [], neg: {} };
-      if (c.tipo >= 0 && tipo && tipo !== 'ACESSO PERMITIDO') { p.neg[d] = (p.neg[d] || 0) + 1; neg++; continue; }
+      if (c.tipo >= 0 && tipo && !/^\d+$/.test(tipo) && tipo !== 'ACESSO PERMITIDO') { p.neg[d] = (p.neg[d] || 0) + 1; neg++; continue; }
       const loc = /\bBM\b/.test(nk(r[c.loc])) ? 'BM' : /\bRES\b|\bRS\b/.test(nk(r[c.loc])) ? 'RES' : '';
       p.ac.push({ t: Date.parse(d + 'T00:00:00Z') / 6e4 + h, d, h, dir: s(r[c.dir]).trim().toUpperCase().slice(0, 1), loc });
     }

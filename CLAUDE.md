@@ -144,7 +144,7 @@ Notificações no celular: `.github/workflows/push.yml` (a cada 5 min, 6h–20h)
 - Arquivos do PC do Gustavo (pasta "PC PREVINE"): subir para o Drive (Google Drive para computador) numa pasta compartilhada com a conta de serviço; mesma leitura, sem tokens.
 - Boletins de medição: bm-drive.yml (seg–sex 06h47) + tools/bm-drive.mjs → bm_import/{arquivo} (mês, pedido, centro, escopo, itens, total, ordens; revisões agrupadas por chave, atual = maior rev/mais recente). Pedidos › aba "Boletins encontrados" lança nos pedidos só com clique do Gustavo. E-mails (Zoho) ainda não lidos.
 - Medição portalRDO pelo Drive: medicao-drive.yml (seg–sex 06h32) lê todos os CSV "Acompanhamento dos Apontamentos" visíveis e grava med_mes (importado 29/11: 10 arquivos, 19.674 pessoa-dia, nov/25–nov/26; há 1 lançamento com data em jul/2027). MEDC.medicao agora guarda he1/he2/he3/adn (min→h).
-- Cruzamento medição × roleta: analise-med.yml → config/analise_med (por mês e unidade). Roletas antigas (até mar/26, mai/26, set–out/26) vieram sem portaria/horas: revisar o leitor.
+- Cruzamento medição × roleta: analise-med.yml → config/analise_med (por mês e unidade). Roletas antigas: o leitor pegava a coluna "Tipo Acesso" (número) em vez de "Descrição (Tipo Acesso)" e marcava tudo como negado — corrigido 29/11 e reimportado.
 - Indicadores › Horas: botão "Medido × pago" (HE e noturno medidos × folha do mês, por pessoa; só quem vê a folha).
 - Acordo individual de banco de horas (minuta para análise): https://claude.ai/artifact/LavuAzNNsJtEsm2iddqf1d
 
