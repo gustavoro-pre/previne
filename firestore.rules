@@ -31,6 +31,9 @@ service cloud.firestore {
       allow read: if true;
       allow create: if logado() && request.resource.data.adminUid == request.auth.uid;
     }
+    // andamento do inventário do Drive e da importação das roletas (só contagens; gravado pelos scripts do GitHub)
+    match /config/inventario_estado { allow read: if ativo() && perfil().papel in ['admin', 'gerente', 'gestao']; }
+    match /config/roleta_imp { allow read: if ativo() && perfil().papel in ['admin', 'gerente', 'gestao']; }
     match /config/empresa { allow read: if ativo(); allow write: if tem(['admin', 'gestao']); }
     // assinaturas do instrutor padrão e do TST: o funcionário (portal do aluno) não lê
     match /config/assinaturas { allow read: if equipe(); allow write: if tem(['admin', 'gestao']); }

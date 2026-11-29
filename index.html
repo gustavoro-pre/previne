@@ -248,6 +248,7 @@ const GRUPOS = [
 const EXTRA = [
   { cond: d => ['admin', 'gestao', 'gerente'].includes(d.papel), icone: '🧾', nome: 'Pedidos e medições', desc: 'Pedidos do cliente, boletins de medição (%), de acordo, BRO, NF e saldo a medir de cada pedido.', href: 'pedidos/' },
   { cond: d => ['admin', 'gestao', 'gerente', 'rh'].includes(d.papel), icone: '📋', nome: 'Avaliação de desempenho', desc: 'Fim da experiência (45 e 90 dias) e avaliação anual por competência, com lista de quem falta avaliar.', href: 'avaliacao/' },
+  { cond: d => ['admin', 'gerente', 'gestao'].includes(d.papel), icone: '🗂️', nome: 'Arquivos do Drive', desc: 'Andamento da leitura das pastas antigas: lidos, OCR, identificados, copiados e prontos para excluir. Roletas importadas para a Medição.', href: 'inventario/' },
   { cond: d => d.papel === 'admin', icone: '🔐', nome: 'Registro de acessos', desc: 'Quem viu salários, contracheques, carta-convite e salário de admissão (LGPD). Só o Administrador vê.', href: 'acessos/' },
   { cond: d => temModulo(d, 'treinamentos'), icone: '👷', nome: 'Portal do aluno', desc: 'Onde o funcionário entra com a matrícula para fazer os cursos on-line e assinar os padrões. Envie este link para a equipe.', href: 'aluno/', blank: true }
 ];
