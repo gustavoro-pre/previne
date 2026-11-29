@@ -303,6 +303,8 @@ const sit = (id, o) => {
   if (o.md5 && dest.has(o.md5) && o.caminho && !String(o.caminho).startsWith('DOCUMENTAÇÃO PORTAL')) return 'pode_excluir';
   if (d.dec === 'excluir') return 'pode_excluir';
   if (d.dec === 'guardar') return 'guardar';
+  // "pasta com nome de pessoa sem cadastro" só vale dentro das pastas de RH/Segurança/Mobilização; fora delas (ex.: arquivos do PC) fica para decidir
+  if (o.destino === 'morto_semcad' && !/\b(RH|SEGURAN|MOBILIZA|ADMISS|FUNCION|COLABORADOR|EX.?FUNC|DEMITID|DESLIG|NOVATOS)/i.test(String(o.caminho || ''))) return 'decidir';
   if (o.acao === 'copiar' || ['pessoa', 'morto', 'morto_semcad'].includes(o.destino)) return o.md5 ? 'aguarda_copia' : 'conferir_manual';
   return 'decidir';
 };
