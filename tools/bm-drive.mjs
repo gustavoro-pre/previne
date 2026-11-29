@@ -82,8 +82,11 @@ console.log('Boletins visíveis:', arqs.length);
 const estRef = db.doc('config/bm_import'); const est = (await estRef.get()).data() || {}; const feitos = REFAZER ? {} : (est.feitos || {});
 const cont = { arquivos: arqs.length, lidos: 0, erros: 0, semPedido: 0, semComp: 0 };
 let lote = db.batch(), n = 0; const flush = async () => { if (n) { await lote.commit(); lote = db.batch(); n = 0; } };
+const T0 = Date.now(); let parou = false;
 for (const f of arqs) {
   if (feitos[f.id] === f.modifiedTime) continue;
+  if (Date.now() - T0 > 300 * 6e4) { parou = true; break; } // continua na próxima rodada
+  if (cont.lidos && cont.lidos % 200 === 0) { await flush(); await estRef.set({ feitos, ultima: new Date().toISOString() }, { merge: true }); }
   try {
     let rows = [];
     if (f.mimeType === 'application/vnd.google-apps.spreadsheet') {
@@ -113,4 +116,5 @@ for (const g of Object.values(grupos)) {
 }
 await flush();
 await estRef.set({ feitos, ultima: new Date().toISOString(), cont: Object.assign(cont, { boletins: Object.keys(grupos).length }) }, { merge: true });
+if (parou) console.log('Tempo esgotado: continua na próxima rodada.');
 console.log(`::notice title=Boletins::arquivos ${cont.arquivos} · lidos agora ${cont.lidos} · erros ${cont.erros} · sem pedido ${cont.semPedido} · sem competencia ${cont.semComp} · boletins (sem repetir revisao) ${Object.keys(grupos).length} · marcacoes de revisao ${mudou}`);
