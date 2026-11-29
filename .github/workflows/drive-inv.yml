@@ -1,6 +1,6 @@
 name: Inventário das pastas antigas do Drive (só manual: roda até terminar a separação e para)
 on:
-  workflow_dispatch:
+  workflow_dispatch: {}
 permissions:
   contents: read
 concurrency:
