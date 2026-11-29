@@ -193,7 +193,7 @@ if (typeof module !== 'undefined') module.exports = MEDC;
 if (typeof window !== 'undefined') (() => {
   const M = { mes: (new Date().toISOString().slice(0, 7)), docs: null, carregando: false, sub: 'mapa', loc: '', grupo: '', busca: '', cfg: { tolMin: 30, almocoMin: 60, almIni: '11:00', almFim: '14:00', tolAlm: 60, tolFora: 15 }, mapa: {}, lista: {}, listaInfo: null, area: '' };
   window.MED = M;
-  const SUBS = { mapa: 'Mapa do mês', func: 'Por funcionário', om: 'Por OM', local: 'Por local', faltam: 'Faltam lançar', rep: 'Reprovados', prev: 'Previsto × realizado', div: 'Medido × ponto × roleta' };
+  const SUBS = { mapa: 'Mapa do mês', func: 'Por funcionário', om: 'Por OM', local: 'Por local', faltam: 'Faltam lançar', rep: 'Reprovados', prev: 'Previsto × realizado', div: 'Medido × ponto × roleta', desc: 'Descontos (saídas da usina)' };
   const COR = { ok: '#2e9e5b', menor: '#f08c00', nao: '#d93025', sempres: '#7b3fbf' };
   const ROT = { ok: 'Medido', menor: 'Medido a menor', nao: 'Não medido', sempres: 'Medido sem presença' };
   const h2 = h => (Math.round((+h || 0) * 100) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
@@ -298,7 +298,7 @@ if (typeof window !== 'undefined') (() => {
       ${kpi('Horas a medir', h2(r.falta))}${kpi('Reprovados', r.nRep + ' · ' + h2(r.hRep) + ' h')}${PODE ? kpi('Valor medido', brl(r.val)) : ''}
     </div>
     <div class="seg" id="med-sub" style="margin-top:12px">${Object.entries(SUBS).map(([k, t]) => `<button data-medsub="${k}" class="${M.sub === k ? 'on' : ''}">${t}</button>`).join('')}</div>
-    <div class="card" style="overflow:auto">${({ mapa: vMapa, func: vFunc, om: vOm, local: vLocal, faltam: vFaltam, rep: vRep, prev: vPrev, div: vDiv })[M.sub](L)}</div>`}`;
+    <div class="card" style="overflow:auto">${({ mapa: vMapa, func: vFunc, om: vOm, local: vLocal, faltam: vFaltam, rep: vRep, prev: vPrev, div: vDiv, desc: vDesc })[M.sub](L)}</div>`}`;
   }
   M.render = render;
 
@@ -411,6 +411,24 @@ if (typeof window !== 'undefined') (() => {
       if (q.length) rows.push([p.nome, z.data, r, t, m, q.join('; ')]);
     }));
     return tab('Medido × ponto × roleta (dias que não batem)', cols, rows);
+  }
+
+  /* Lista para o RH descontar: saídas da usina que passaram da tolerância (almoço / fora do almoço) */
+  const hm = m => { m = Math.round(+m || 0); return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); };
+  function vDesc(L) {
+    const tot = new Map(); const rows = [];
+    L.forEach(p => p.dias.forEach(z => { const r = z.x.rol || {}; if (!r.desc) return;
+      const mat = p.f ? (p.f.matricula || '') : '';
+      const sai = (r.sai || []).filter(q => q.desc).map(q => `${q.s}–${q.e} (${q.min} min${q.alm ? ', almoço' : ''})`).join('; ');
+      rows.push([p.nome, mat, p.pn, z.data, sai, r.fora || 0, hm(r.desc)]);
+      const t = tot.get(p.pn) || { nome: p.nome, mat, dias: 0, min: 0 }; t.dias++; t.min += r.desc; tot.set(p.pn, t); }));
+    rows.sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'pt') || String(a[3]).localeCompare(String(b[3])));
+    const T = [...tot.values()].sort((a, b) => b.min - a.min); const soma = T.reduce((a, t) => a + t.min, 0);
+    const resumo = `<p class="cs" style="margin:0 0 8px">Regra: no almoço (${esc(M.cfg.almIni)}–${esc(M.cfg.almFim)}) desconta o que passar de ${M.cfg.tolAlm} min fora da usina; fora do almoço, o que passar de ${M.cfg.tolFora} min. ${filtroTxt()}.</p>
+      <div style="overflow:auto;margin-bottom:14px"><table class="tb" style="font-size:13px"><thead><tr><th style="text-align:left;padding:6px 8px">Funcionário</th><th style="text-align:left;padding:6px 8px">Matrícula</th><th style="text-align:right;padding:6px 8px">Dias</th><th style="text-align:right;padding:6px 8px">Total a descontar (h:min)</th></tr></thead><tbody>
+      ${T.map(t => `<tr><td style="padding:5px 8px">${esc(t.nome)}</td><td style="padding:5px 8px">${esc(t.mat)}</td><td style="text-align:right;padding:5px 8px">${t.dias}</td><td style="text-align:right;padding:5px 8px"><b>${hm(t.min)}</b></td></tr>`).join('') || '<tr><td colspan="4" style="padding:10px;color:var(--muted)">Ninguém passou da tolerância neste mês (ou a roleta ainda não foi importada com a regra nova).</td></tr>'}
+      ${T.length ? `<tr><td colspan="3" style="padding:5px 8px"><b>Total (${T.length} pessoas)</b></td><td style="text-align:right;padding:5px 8px"><b>${hm(soma)}</b></td></tr>` : ''}</tbody></table></div>`;
+    return resumo + tab('Descontos por dia (para o RH lançar na folha)', [{ t: 'Funcionário' }, { t: 'Matrícula' }, { t: 'PN' }, { t: 'Data', tipo: 'data' }, { t: 'Saídas acima da tolerância' }, { t: 'Min fora (total)' }, { t: 'Descontar (h:min)' }], rows);
   }
 
   /* ---------- detalhe do dia ---------- */

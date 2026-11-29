@@ -135,7 +135,7 @@ Notificações no celular: `.github/workflows/push.yml` (a cada 5 min, 6h–20h)
 - Cache diário: tools/cache.mjs + cache.yml (04h23) gravam cache/<coleção>_<n> (gzip); fb.js DB.cached/cachedGet = foto do dia + mudanças (_upd) + lápides (apagados). Regras cache/apagados/drive_dec a publicar.
 - Inventário do Drive: inv-feitos.json guarda a ficha leve de cada arquivo (lido, via texto/OCR, tipo, pessoa, destino); conferência das cópias por md5 no DOCUMENTAÇÃO PORTAL;
   lista interna em cache/drivelista (e drivesal, só verSalarios) com situação pode_excluir / aguarda_copia / conferir_manual / decidir. Não enviar a lista ao Gustavo (pedido dele).
-- Medição/roleta: saídas da usina no meio da jornada — no almoço (janela 11h–14h, configurável) tolera 60 min, fora dele 15 min; o excesso é descontado das horas da roleta (med_cfg/geral: almIni, almFim, tolAlm, tolFora). Reimportar a roleta para recalcular.
+- Medição/roleta: saídas da usina no meio da jornada — no almoço (janela 11h–14h, configurável) tolera 60 min, fora dele 15 min; o excesso é descontado das horas da roleta (med_cfg/geral: almIni, almFim, tolAlm, tolFora). Reimportar a roleta para recalcular. Aba Medição › "Descontos (saídas da usina)" = lista para o RH descontar (resumo por pessoa + por dia, exportável).
 - Acordo individual de banco de horas (minuta para análise): https://claude.ai/artifact/LavuAzNNsJtEsm2iddqf1d
 
 ## Lista de implementação (27/11 noite)
