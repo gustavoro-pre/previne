@@ -225,8 +225,13 @@ const CACHE = process.env.INV_CACHE || 'inv-feitos.json';
 /* ficha leve de cada arquivo (é a "lista interna" do que foi lido, mostrada no portal em Documentação › Inventário do Drive) */
 const LEVE = ['mod', 'v', 'arquivo', 'caminho', 'via', 'tipo', 'pnome', 'pkey', 'pst', 'metodo', 'destino', 'salario', 'tam', 'md5', 'mime', 'data', 'validade', 'proc'];
 const leve = o => { const r = {}; LEVE.forEach(k => { if (o[k] !== undefined && o[k] !== '') r[k] = o[k]; }); return r; };
-if (fs.existsSync(CACHE)) { const o = JSON.parse(fs.readFileSync(CACHE, 'utf8')); Object.entries(o).forEach(([k, v]) => ja.set(k, v)); console.log('Lista de já lidos (cache):', ja.size); }
-const semFicha = !ja.size || [...ja.values()].slice(0, 50).some(v => v.arquivo === undefined);
+/* blocos simultâneos: cada bloco (SHARD de NSHARDS) lê só os arquivos cujo id cai no seu número; o job final (MODO=publicar) junta as listas */
+const MODO = process.env.MODO || '', SHARD = +(process.env.SHARD || 0), NSH = +(process.env.NSHARDS || 1);
+const doBloco = id => { if (NSH <= 1) return true; let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % NSH === SHARD; };
+for (const extra of String(process.env.INV_CACHES || '').split(',').filter(Boolean)) if (fs.existsSync(extra)) {
+  const o = JSON.parse(fs.readFileSync(extra, 'utf8')); Object.entries(o).forEach(([k, v]) => { const a = ja.get(k); if (!a || (v.arquivo !== undefined && String(v.mod || '') >= String(a.mod || ''))) ja.set(k, v); }); }
+if (fs.existsSync(CACHE)) { const o = JSON.parse(fs.readFileSync(CACHE, 'utf8')); Object.entries(o).forEach(([k, v]) => { const x = ja.get(k); if (!x || (v.arquivo !== undefined && String(v.mod || '') >= String(x.mod || ''))) ja.set(k, v); }); console.log('Lista de já lidos (cache):', ja.size); }
+const semFicha = (!ja.size && MODO !== 'publicar') || [...ja.values()].slice(0, 50).some(v => v.arquivo === undefined);
 if (semFicha) { ja.clear(); (await db.collection('drive_inv').select(...LEVE).get()).forEach(d => ja.set(d.id, leve(d.data()))); console.log('Lista de já lidos (Firestore, uma vez só):', ja.size); }
 const salvaCache = () => { try { fs.writeFileSync(CACHE, JSON.stringify(Object.fromEntries(ja))); } catch (e) { console.log('cache não salvo'); } };
 process.on('exit', salvaCache);
@@ -273,7 +278,8 @@ async function emParalelo(itens, pz, n = 4) {
   let i = 0;
   await Promise.all(Array.from({ length: n }, async () => { while (i < itens.length && tempo()) { const f = itens[i++]; try { await processar(f, pz); } catch (e) { cont.erros = (cont.erros || 0) + 1; } } }));
 }
-await emParalelo(soltos, { caminho: ['(arquivos compartilhados soltos)'], pessoaPasta: '' });
+if (MODO === 'publicar') pilha.length = 0;
+else await emParalelo(soltos.filter(f => doBloco(f.id)), { caminho: ['(arquivos compartilhados soltos)'], pessoaPasta: '' });
 while (pilha.length && tempo()) {
   const pz = pilha.pop(); if (vistas.has(pz.id) || IGNORAR.has(pz.id)) continue; vistas.add(pz.id);
   let filhos; try { filhos = await listarFilhos(pz.id); } catch (e) { continue; }
@@ -282,9 +288,17 @@ while (pilha.length && tempo()) {
     if (f.mimeType === 'application/vnd.google-apps.folder') pilha.push({ id: f.id, caminho: pz.caminho.concat(f.name), pessoaPasta: pareceNomeDePessoa(f.name) || pz.pessoaPasta });
     else if (f.mimeType !== 'application/vnd.google-apps.shortcut') arqs.push(f);
   }
-  await emParalelo(arqs, pz);
+  await emParalelo(arqs.filter(f => doBloco(f.id)), pz);
 }
 if (nLote) await lote.commit();
+if (MODO === 'bloco') {
+  await db.doc('config/inv_blocos').set({ ['b' + SHARD]: { em: new Date().toISOString(), pendentes: pilha.length, novos: cont.novos, ocr: cont.ocr, erros: cont.erros || 0 } }, { merge: true });
+  console.log(`::notice title=Bloco ${SHARD + 1} de ${NSH}::processados ${cont.novos} · OCR ${cont.ocr} · erros ${cont.erros || 0} · pastas pendentes ${pilha.length}`);
+  process.exit(0);
+}
+// no job final: pendências e novos vêm dos blocos
+let pendBlocos = pilha.length, novosBlocos = cont.novos;
+if (MODO === 'publicar') { try { const b = (await db.doc('config/inv_blocos').get()).data() || {}; const v = Object.values(b); pendBlocos = Math.max(0, ...v.map(x => +x.pendentes || 0)); novosBlocos = v.reduce((a, x) => a + (+x.novos || 0), 0); cont.novos = novosBlocos; } catch (e) {} }
 
 /* ---------- conferência das cópias: procura no DOCUMENTAÇÃO PORTAL um arquivo com o MESMO conteúdo (md5) ----------
    Só listagem do Drive (não lê o Firestore nem baixa nada). Cópia conferida = pode apagar a origem depois. */
@@ -337,12 +351,12 @@ async function publicar(nome, lista) {
 await publicar('drivelista', L); await publicar('drivesal', LS);
 /* histórico das rodadas (para o painel estimar quando a leitura e a cópia terminam) */
 const estRef = db.doc('config/inventario_estado'); let ant = {}; try { ant = (await estRef.get()).data() || {}; } catch (e) { console.log('Sem leitura do estado (cota?)'); }
-const hist = (ant.hist || []).concat([{ em: new Date().toISOString(), min: +((Date.now() - T0) / 6e4).toFixed(1), novos: cont.novos, vistos: cont.arquivos,
-  pastasVistas: vistas.size, pastasPendentes: pilha.length, pode: tot.sit.pode_excluir || 0, aguarda: tot.sit.aguarda_copia || 0, destino: dest.size }]).slice(-40);
+const hist = (ant.hist || []).concat([{ em: new Date().toISOString(), min: +((Date.now() - T0) / 6e4).toFixed(1), novos: cont.novos, vistos: MODO === 'publicar' ? tot.arquivos : cont.arquivos,
+  pastasVistas: MODO === 'publicar' ? new Set([...ja.values()].map(o => o.caminho)).size : vistas.size, pastasPendentes: pendBlocos, pode: tot.sit.pode_excluir || 0, aguarda: tot.sit.aguarda_copia || 0, destino: dest.size }]).slice(-40);
 await estRef.set({ lista: tot, destinoArquivos: dest.size, hist }, { merge: true });
 // continua sozinho até terminar (o workflow dispara a próxima rodada); para se a rodada não leu nada novo
-if (pilha.length && cont.novos > 0) fs.writeFileSync('continuar', '1');
+if (pendBlocos && novosBlocos > 0) fs.writeFileSync('continuar', '1');
 console.log(`::notice title=Lista interna::arquivos ${tot.arquivos} · leitura ${JSON.stringify(tot.via)} · situacao ${JSON.stringify(tot.sit)} · copias no destino ${dest.size}`);
-await db.doc('config/inventario_estado').set({ ultima: new Date().toISOString(), completo: !pilha.length, pastasPendentes: pilha.length, cont }, { merge: true });
+await db.doc('config/inventario_estado').set({ ultima: new Date().toISOString(), completo: !pendBlocos, pastasPendentes: pendBlocos, cont }, { merge: true });
 console.log(`::notice title=Inventario::itens raiz ${R.length} · arquivos vistos ${cont.arquivos} · processados agora ${cont.novos} · ja feitos ${cont.pulados} · por CPF ${cont.cpf} · por nome ${cont.nome} · pasta sem cadastro ${cont.pasta} · sem identificacao ${cont.sem} · OCR ${cont.ocr} · erros ${cont.erros || 0} · pastas pendentes ${pilha.length}`);
 console.log('Resumo:', JSON.stringify(cont), pilha.length ? `· faltam ${pilha.length} pastas (continua na próxima rodada)` : '· varredura completa');

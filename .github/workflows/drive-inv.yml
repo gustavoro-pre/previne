@@ -8,9 +8,13 @@ concurrency:
   group: drive-inv
   cancel-in-progress: false
 jobs:
-  inventario:
+  bloco:
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,27 +27,83 @@ jobs:
             echo "tentativa $t falhou, esperando"; sleep 30
           done
           which tesseract pdftotext
-      - name: Lista do que já foi lido (cache)
+      - name: Lista do que já foi lido (cache do bloco)
         uses: actions/cache/restore@v4
         with:
           path: tools/inv-feitos.json
-          key: inv-feitos-${{ github.run_id }}
-          restore-keys: inv-feitos-
-      - name: Ler as pastas e montar o inventário
+          key: inv-feitos-s${{ matrix.shard }}-${{ github.run_id }}
+          restore-keys: |
+            inv-feitos-s${{ matrix.shard }}-
+            inv-feitos-
+      - name: Ler as pastas (bloco ${{ matrix.shard }})
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           LIMITE_MIN: '320'
+          MODO: bloco
+          SHARD: ${{ matrix.shard }}
+          NSHARDS: '6'
         run: |
           cd tools
           npm init -y >/dev/null
           npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
           node drive-inv.mjs
-      - name: Guardar a lista do que já foi lido
+      - name: Guardar a lista do bloco
         if: always()
         uses: actions/cache/save@v4
         with:
           path: tools/inv-feitos.json
-          key: inv-feitos-${{ github.run_id }}
+          key: inv-feitos-s${{ matrix.shard }}-${{ github.run_id }}
+  publicar:
+    needs: bloco
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/cache/restore@v4
+        with:
+          path: tools/b0.json
+          key: inv-feitos-s0-${{ github.run_id }}
+          restore-keys: inv-feitos-s0-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tools/b1.json
+          key: inv-feitos-s1-${{ github.run_id }}
+          restore-keys: inv-feitos-s1-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tools/b2.json
+          key: inv-feitos-s2-${{ github.run_id }}
+          restore-keys: inv-feitos-s2-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tools/b3.json
+          key: inv-feitos-s3-${{ github.run_id }}
+          restore-keys: inv-feitos-s3-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tools/b4.json
+          key: inv-feitos-s4-${{ github.run_id }}
+          restore-keys: inv-feitos-s4-
+      - uses: actions/cache/restore@v4
+        with:
+          path: tools/b5.json
+          key: inv-feitos-s5-${{ github.run_id }}
+          restore-keys: inv-feitos-s5-
+      - name: Juntar os blocos e publicar a lista interna
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: publicar
+          INV_CACHE: b0.json
+          INV_CACHES: b1.json,b2.json,b3.json,b4.json,b5.json
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
+          node drive-inv.mjs
       - name: Continuar se ainda faltam pastas
         if: success()
         env:
