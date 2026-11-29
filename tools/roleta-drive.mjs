@@ -10,7 +10,7 @@ import fs from 'node:fs';
 const sa = JSON.parse(process.env.FIREBASE_SA || '{}');
 if (!sa.project_id) { console.log('Segredo FIREBASE_SA não configurado.'); process.exit(0); }
 admin.initializeApp({ credential: admin.credential.cert(sa) });
-const db = admin.firestore();
+const db = admin.firestore(); db.settings({ ignoreUndefinedProperties: true });
 const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive.readonly'] });
 const drive = google.drive({ version: 'v3', auth });
 const PASTA = process.env.PASTA || '1eJVP3uFaBkiUDqZffJ5Qg0Igi3D7Qife';
