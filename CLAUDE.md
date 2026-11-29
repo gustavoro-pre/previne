@@ -146,6 +146,7 @@ Notificações no celular: `.github/workflows/push.yml` (a cada 5 min, 6h–20h)
 - Medição portalRDO pelo Drive: medicao-drive.yml (seg–sex 06h32) lê todos os CSV "Acompanhamento dos Apontamentos" visíveis e grava med_mes (importado 29/11: 10 arquivos, 19.674 pessoa-dia, nov/25–nov/26; há 1 lançamento com data em jul/2027). MEDC.medicao agora guarda he1/he2/he3/adn (min→h).
 - Cruzamento medição × roleta: analise-med.yml → config/analise_med (por mês e unidade). Roletas antigas: o leitor pegava a coluna "Tipo Acesso" (número) em vez de "Descrição (Tipo Acesso)" e marcava tudo como negado — corrigido 29/11 e reimportado.
 - Indicadores › Horas: botão "Medido × pago" (HE e noturno medidos × folha do mês, por pessoa; só quem vê a folha).
+- 29/11 noite: drive-inv em 6 blocos (matriz shard 0–5, MODO=bloco; job publicar junta b0..b5 e publica; config/inv_blocos). Medição ganhou Sequência de OMs e Trocas de unidade (período de vários meses, exportáveis). fotos-cart.yml: 128 de 162 ativos com foto do Drive em cart/{id} (fotoRevisar=true).
 - Acordo individual de banco de horas (minuta para análise): https://claude.ai/artifact/LavuAzNNsJtEsm2iddqf1d
 
 ## Lista de implementação (27/11 noite)
