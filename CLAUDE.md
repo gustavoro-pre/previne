@@ -142,6 +142,7 @@ Notificações no celular: `.github/workflows/push.yml` (a cada 5 min, 6h–20h)
 - inventario.gs (colado no Apps Script da previneime em 29/11 pelo navegador; gatilhos copiar 15 min, mapa 2 h, backup 2h): lê cache/drivelista (não o drive_inv); cópia prioriza ativos/admissão; Mapa geral ganhou a aba "O que apagar / copiar" (resumo por pasta, coluna Decisão do Gustavo). Blaze ativado em 29/11 (orçamento R$ 50, só alerta).
 - Roletas importadas 29/11: 42 arquivos, 104.765 pessoa-dia, 2.235 dias com desconto.
 - Arquivos do PC do Gustavo (pasta "PC PREVINE"): subir para o Drive (Google Drive para computador) numa pasta compartilhada com a conta de serviço; mesma leitura, sem tokens.
+- Boletins de medição: bm-drive.yml (seg–sex 06h47) + tools/bm-drive.mjs → bm_import/{arquivo} (mês, pedido, centro, escopo, itens, total, ordens; revisões agrupadas por chave, atual = maior rev/mais recente). Pedidos › aba "Boletins encontrados" lança nos pedidos só com clique do Gustavo. E-mails (Zoho) ainda não lidos.
 - Acordo individual de banco de horas (minuta para análise): https://claude.ai/artifact/LavuAzNNsJtEsm2iddqf1d
 
 ## Lista de implementação (27/11 noite)

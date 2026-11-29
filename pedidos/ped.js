@@ -14,7 +14,7 @@ let tt; const toast = (t, k) => { const e = $('#toast'); e.textContent = t; e.cl
 const sheet = h => { $('#sheet').innerHTML = h; $('#modal').hidden = false; $('#sheet').scrollTop = 0; };
 const fechar = () => { V.ver = ''; $('#modal').hidden = true; $('#sheet').innerHTML = ''; render(); };
 const kpi = (t, n, k) => `<div class="kpi ${k || ''}"><div class="n">${n}</div><div class="t">${t}</div></div>`;
-const D = { ped: [] }; const V = { tab: 'ped', busca: '', st: 'aberto', ver: '' }; let db = null, MEU = '';
+const D = { ped: [], imp: null }; const V = { tab: 'ped', busca: '', st: 'aberto', ver: '' }; let db = null, MEU = '';
 const stBm = b => b.recebidoEm ? ['Recebido', 'b-ok'] : b.nf ? ['Faturado (NF ' + b.nf + ')', 'b-info'] : b.deAcordoEm ? ['De acordo · falta NF', 'b-warn'] : ['Aguardando de acordo', 'b-bad'];
 const vBm = (p, b) => num(b.valor) || (num(b.pct) && num(p.valor) ? num(p.valor) * num(b.pct) / 100 : 0);
 function tot(p) { const B = p.bms || []; const med = B.reduce((a, b) => a + vBm(p, b), 0), fat = B.filter(b => b.nf).reduce((a, b) => a + vBm(p, b), 0), rec = B.filter(b => b.recebidoEm).reduce((a, b) => a + vBm(p, b), 0), ac = B.filter(b => b.deAcordoEm).reduce((a, b) => a + vBm(p, b), 0);
@@ -29,6 +29,7 @@ function render() {
   const filtros = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><select id="st" style="padding:8px;border:1px solid #cfd4dc;border-radius:8px"><option value="aberto" ${V.st === 'aberto' ? 'selected' : ''}>Pedidos abertos</option><option value="encerrado" ${V.st === 'encerrado' ? 'selected' : ''}>Encerrados</option><option value="" ${V.st === '' ? 'selected' : ''}>Todos</option></select>
     <input id="busca" placeholder="Buscar pedido, cliente, BM, BRO ou NF" value="${esc(V.busca)}" style="flex:1;min-width:180px;padding:8px;border:1px solid #cfd4dc;border-radius:8px">${V.tab === 'ped' ? '<button class="btn sm primary" id="np" type="button">+ Pedido</button>' : ''}<button class="btn sm ghost" id="exp" type="button">Exportar</button></div>`;
   const head = `<div class="kpis">${kpi('Contratado', brl(contr))}${kpi('Medido', brl(S('med')))}${kpi('Saldo a medir', brl(S('saldo')))}${kpi('Faturado', brl(S('fat')))}${kpi('A faturar (com de acordo)', brl(S('ac') - S('fat')), S('ac') - S('fat') > 0 ? 'warn' : '')}${kpi('Aguardando de acordo', B.filter(x => !x.b.deAcordoEm).length, B.some(x => !x.b.deAcordoEm) ? 'warn' : '')}</div>`;
+  if (V.tab === 'imp') { renderImp(); return; }
   if (V.tab === 'ped') {
     $('#body').innerHTML = head + `<div class="card"><div class="ct">Pedidos</div>${filtros}</div><div class="card">${P.map((p, i) => { const t = T[i];
       return `<button data-ped="${esc(p.id)}" type="button" style="display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 0;cursor:pointer">
@@ -89,7 +90,43 @@ function edBm(p, i) {
     if (i >= 0) B[i] = d; else B.push(d); salva(B); };
   const del = $('#b-del'); if (del) del.onclick = () => { if (confirm('Excluir o BM ' + (b.numero || '') + '?')) { B.splice(i, 1); salva(B); } };
 }
+/* ---------- Boletins encontrados no Drive (bm_import, só a revisão mais nova) ---------- */
+async function carregarImp() { try { const q = await db.collection('bm_import').where('atual', '==', true).get(); D.imp = q.docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) { D.imp = []; toast('Sem permissão para os boletins (publique as regras).', 'bad'); } render(); }
+const jaLancado = (b) => D.ped.some(p => (p.bms || []).some(x => x.origem === b.id || (x.chaveImp && x.chaveImp === b.chave)));
+function renderImp() {
+  if (!D.imp) { $('#body').innerHTML = '<div class="card">Carregando boletins encontrados no Drive…</div>'; carregarImp(); return; }
+  const q = norm(V.busca); let L = D.imp.filter(b => !q || norm([b.pedido, b.arquivo, b.escopo, b.comp].join(' ')).includes(q));
+  L.sort((a, b) => str(b.comp).localeCompare(str(a.comp)) || str(a.pedido).localeCompare(str(b.pedido)));
+  const novos = L.filter(b => !jaLancado(b) && b.pedido && b.total > 0);
+  const porPed = {}; L.forEach(b => { const k = b.pedido || '(sem pedido)'; (porPed[k] = porPed[k] || []).push(b); });
+  $('#body').innerHTML = `<div class="card"><div class="ct">Boletins encontrados no Drive</div>
+    <p class="cs" style="margin:4px 0 8px">Lidos automaticamente das planilhas "Boletim de Medição" do Drive. Quando há revisões (rev01, rev02…), aparece só a mais nova. Confira e lance nos pedidos: o pedido é criado se ainda não existir. Nada é lançado sem você clicar.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="busca" placeholder="Buscar pedido, arquivo, mês" value="${esc(V.busca)}" style="flex:1;min-width:180px;padding:8px;border:1px solid #cfd4dc;border-radius:8px">
+    <button class="btn sm primary" id="imp-todos" type="button" ${novos.length ? '' : 'disabled'}>Lançar ${novos.length} novo(s)</button><button class="btn sm ghost" id="imp-rec" type="button">Recarregar</button></div></div>
+    ${Object.keys(porPed).sort().map(k => { const B = porPed[k]; const t = B.reduce((a, b) => a + (+b.total || 0), 0);
+      return `<div class="card" style="overflow:auto"><div class="ct">Pedido ${esc(k)} · ${B.length} boletim(ns) · ${brl(t)}</div><table class="tb" style="font-size:13px"><thead><tr><th style="text-align:left">Competência</th><th style="text-align:left">Boletim (arquivo)</th><th style="text-align:right">Rev.</th><th style="text-align:right">Total</th><th style="text-align:left">Ordens</th><th></th></tr></thead><tbody>
+      ${B.map(b => `<tr><td>${esc(b.comp || '—')}</td><td><a href="${esc(b.link)}" target="_blank" rel="noopener">${esc(b.arquivo)}</a>${b.revisoes > 1 ? `<br><span class="cs">${b.revisoes} versões; esta é a mais nova</span>` : ''}</td><td style="text-align:right">${b.rev || 0}</td><td style="text-align:right">${brl(b.total)}</td><td>${(b.ordens || []).map(o => esc(o.ordem)).join(', ')}</td>
+        <td>${jaLancado(b) ? '<span class="cs">Lançado</span>' : b.pedido && b.total > 0 ? `<button class="btn sm ghost" data-implanca="${esc(b.id)}" type="button">Lançar</button>` : '<span class="cs">Conferir à mão</span>'}</td></tr>`).join('')}</tbody></table></div>`; }).join('') || '<div class="card"><p class="cs">Nenhum boletim lido ainda. A leitura roda de segunda a sexta às 6h47.</p></div>'}`;
+  const bu = $('#busca'); bu.oninput = () => { clearTimeout(bu._t); bu._t = setTimeout(() => { V.busca = bu.value; render(); const n = $('#busca'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
+  $('#imp-rec').onclick = () => { D.imp = null; render(); };
+  $('#imp-todos').onclick = async () => { if (!confirm(`Lançar ${novos.length} boletim(ns) nos pedidos?`)) return; await lancar(novos); };
+}
+async function lancar(L) {
+  const porPed = {}; L.forEach(b => (porPed[b.pedido] = porPed[b.pedido] || []).push(b)); let n = 0;
+  try {
+    for (const [num, B] of Object.entries(porPed)) {
+      let p = D.ped.find(x => str(x.numero).replace(/\D/g, '') === num);
+      const bms = B.map(b => ({ id: 'imp_' + b.id, numero: '', comp: b.comp || '', pct: 0, valor: +b.total || 0, enviadoEm: '', deAcordoEm: '', bro: '', nf: '', nfData: '', recebidoEm: '',
+        obs: 'Lido do Drive: ' + b.arquivo + (b.rev ? ' (rev ' + b.rev + ')' : ''), origem: b.id, chaveImp: b.chave, link: b.link, ordens: b.ordens || [] }));
+      if (p) await db.collection('pedidos').doc(p.id).set({ bms: (p.bms || []).concat(bms), atualizadoEm: new Date().toISOString(), atualizadoPor: MEU }, { merge: true });
+      else await db.collection('pedidos').doc().set({ numero: num, cliente: 'ArcelorMittal', descricao: (B[0].escopo || '').slice(0, 120), valor: 0, inicio: (B.map(b => b.comp).sort()[0] || '') + (B[0].comp ? '-01' : ''), fim: '', status: 'aberto', obs: 'Criado a partir dos boletins do Drive (preencha o valor do pedido).', bms, criadoEm: new Date().toISOString(), criadoPor: MEU });
+      n += bms.length;
+    }
+    toast(n + ' boletim(ns) lançado(s).', 'ok');
+  } catch (e) { toast('Não foi possível lançar.', 'bad'); }
+}
 document.addEventListener('click', e => {
+  const li = e.target.closest('[data-implanca]'); if (li) { const b = (D.imp || []).find(x => x.id === li.dataset.implanca); if (b) lancar([b]); return; }
   const t = e.target.closest('#seg [data-tab]'); if (t) { V.tab = t.dataset.tab; render(); return; }
   const p = e.target.closest('[data-ped]'); if (p && $('#modal').hidden) { verPed(p.dataset.ped); return; }
   if (e.target.id === 'modal') fechar();

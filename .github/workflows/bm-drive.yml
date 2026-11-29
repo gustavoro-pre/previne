@@ -1,0 +1,32 @@
+name: "Boletins de medição do Drive"
+on:
+  workflow_dispatch:
+    inputs:
+      refazer:
+        description: "Ler de novo todos os arquivos (sim/não)"
+        default: "não"
+  schedule:
+    - cron: '47 9 * * 1-5'
+permissions:
+  contents: read
+concurrency:
+  group: bm-drive
+  cancel-in-progress: false
+jobs:
+  boletins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Ler boletins
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          REFAZER: ${{ github.event.inputs.refazer }}
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 googleapis@144 exceljs@4.4.0 --no-audit --no-fund >/dev/null
+          node bm-drive.mjs
