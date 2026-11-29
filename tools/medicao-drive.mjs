@@ -18,9 +18,9 @@ const MEDC = new Function(src.slice(i, j) + '\nreturn MEDC;')();
 
 const arqs = []; let pageToken;
 do {
-  const r = await drive.files.list({ q: "name contains 'Acompanhamento' and name contains 'Apontamentos' and trashed = false", pageSize: 1000, pageToken,
+  const r = await drive.files.list({ q: "name contains 'Acompanhamento' and trashed = false", pageSize: 1000, pageToken,
     fields: 'nextPageToken, files(id, name, mimeType, modifiedTime, size)', supportsAllDrives: true, includeItemsFromAllDrives: true });
-  arqs.push(...(r.data.files || []).filter(f => /\.(csv|txt)$/i.test(f.name))); pageToken = r.data.nextPageToken;
+  arqs.push(...(r.data.files || []).filter(f => /\.(csv|txt)$/i.test(f.name) && /apontamentos/i.test(f.name))); pageToken = r.data.nextPageToken;
 } while (pageToken);
 const estRef = db.doc('config/medicao_imp'); const est = (await estRef.get()).data() || {}; const feitos = REFAZER ? {} : (est.feitos || {});
 const novos = arqs.filter(f => feitos[f.id] !== f.modifiedTime);
