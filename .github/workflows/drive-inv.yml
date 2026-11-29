@@ -17,8 +17,11 @@ jobs:
           node-version: '20'
       - name: Ferramentas de leitura (PDF e OCR)
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-por libreoffice-writer-nogui libreoffice-calc-nogui >/dev/null
+          for t in 1 2 3 4 5; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq --fix-missing --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-por libreoffice-writer-nogui libreoffice-calc-nogui >/dev/null && break
+            echo "tentativa $t falhou, esperando"; sleep 30
+          done
+          which tesseract pdftotext
       - name: Lista do que já foi lido (cache)
         uses: actions/cache/restore@v4
         with:
