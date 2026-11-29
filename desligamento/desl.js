@@ -115,7 +115,7 @@ let tb; document.addEventListener('input', e => { if (e.target.id === 'busca') {
 (async () => {
   db = await claude.use('db'); const F = window.__FB || {}; MEU = F.nome || ''; PODE = F.papelGeral === 'admin' || ['rh', 'admin', 'gestao', 'gerente'].includes(F.papel) || ['gestao', 'gerente'].includes(F.papelGeral);
   const reabre = () => { render(); if (V.ver && !$('#modal').hidden && $('#sheet [data-et]') && !(document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox')) ver(V.ver); };
-  db.collection('funcionarios').onSnapshot(s => { D.func = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); render(); }, () => toast('Sem permissão para ver os funcionários.', 'bad'));
+  db.cached('funcionarios', L => { D.func = L; render(); }, () => toast('Sem permissão para ver os funcionários.', 'bad'));
   db.collection('desligamentos').onSnapshot(s => { D.ds = {}; s.docs.forEach(d => D.ds[d.id] = Object.assign({}, d.data(), { fid: d.id })); reabre(); }, () => {});
   db.collection('cautelas').where('status', '==', 'aberta').onSnapshot(s => { D.caut = s.docs.map(d => d.data()); render(); }, () => {});
   D.ent = [];

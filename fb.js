@@ -91,14 +91,24 @@ function write(p) {
 }
 const wDoc = s => ({ id: s.id, exists: s.exists(), data: () => s.data(), metadata: { fromCache: s.metadata.fromCache, hasPendingWrites: s.metadata.hasPendingWrites } });
 const wQuery = s => { const docs = s.docs.map(wDoc); return { docs, size: docs.length, empty: !docs.length, metadata: { fromCache: s.metadata.fromCache, hasPendingWrites: s.metadata.hasPendingWrites }, docChanges: () => [] }; };
+/* ---------- cache diário (economia de leituras) ----------
+   Um robô (GitHub, de madrugada) grava em cache/<coleção>_<n> uma foto compactada de cada coleção grande.
+   O app lê a foto uma vez por dia por aparelho e, ao vivo, só o que mudou depois dela (campo _upd, posto aqui em toda gravação)
+   e as exclusões (apagados/<coleção>__<id>). Sem a foto (ou sem permissão), cai na leitura normal da coleção. */
+const CACHED = new Set(['funcionarios', 'treinamentos', 'entregas', 'ferramentas', 'cautelas', 'epis', 'kits', 'trein_tipos', 'trein_ext', 'matriculas', 'padrao_reg', 'folha']);
+const colDe = path => { const p = String(path).split('/'); return p.length === 2 ? p[0] : ''; };
+const ehAluno = () => !!(window.__FB && window.__FB.papelGeral === 'funcionario');
+const comUpd = (path, d) => CACHED.has(colDe(path)) && !ehAluno() && d && typeof d === 'object' ? Object.assign({}, d, { _upd: serverTimestamp() }) : d;
+const lapide = path => { const c = colDe(path); if (!CACHED.has(c) || ehAluno()) return; const id = String(path).split('/')[1];
+  setDoc(doc(fs, 'apagados/' + c + '__' + id), { col: c, id, _upd: serverTimestamp() }).catch(() => {}); };
 function docRef(path) {
   const r = doc(fs, path);
   return {
     id: r.id, path,
     get: () => getDoc(r).then(wDoc, e => { throw mapErr(e); }),
-    set: (d, o) => write(o ? setDoc(r, d, o) : setDoc(r, d)),
-    update: d => write(updateDoc(r, d)),
-    delete: () => write(deleteDoc(r)),
+    set: (d, o) => write(o ? setDoc(r, comUpd(path, d), o) : setDoc(r, comUpd(path, d))),
+    update: d => write(updateDoc(r, comUpd(path, d))),
+    delete: () => { lapide(path); return write(deleteDoc(r)); },
     onSnapshot: (next, err) => onSnapshot(r, s => next(wDoc(s)), e => err && err(mapErr(e))),
     collection: sub => collRef(path + '/' + sub)
   };
@@ -117,9 +127,36 @@ function collRef(path, cons) {
     add: async d => { const r = docRef(doc(c).path); await r.set(d); return r; }
   };
 }
+/* IndexedDB simples para guardar a foto do dia no aparelho */
+const idb = (() => { let p = null; const open = () => p || (p = new Promise((ok, no) => { const r = indexedDB.open('previne-cache', 1); r.onupgradeneeded = () => r.result.createObjectStore('c'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }));
+  return { get: k => open().then(db => new Promise(ok => { const t = db.transaction('c').objectStore('c').get(k); t.onsuccess = () => ok(t.result); t.onerror = () => ok(undefined); })).catch(() => undefined),
+    set: (k, v) => open().then(db => new Promise(ok => { const t = db.transaction('c', 'readwrite'); t.objectStore('c').put(v, k); t.oncomplete = () => ok(); t.onerror = () => ok(); })).catch(() => {}) }; })();
+async function gunzipJson(partes) {
+  const tot = partes.reduce((a, b) => a + b.length, 0), u = new Uint8Array(tot); let o = 0; partes.forEach(b => { u.set(b, o); o += b.length; });
+  const st = new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip')); return JSON.parse(await new Response(st).text());
+}
+/* cached(col, next, err): entrega a lista completa (objetos com id) e chama next de novo a cada mudança. Devolve função para parar. */
+function cached(col, next, err, opts) {
+  let parar = [], vivo = true; const fallback = () => { if (!vivo) return; const u = onSnapshot(collection(fs, col), { includeMetadataChanges: true }, s => next(s.docs.map(d => Object.assign({}, d.data(), { id: d.id })), { origem: 'colecao', pronto: true, fromCache: s.metadata.fromCache }), e => err && err(mapErr(e))); parar.push(u); };
+  (async () => {
+    let meta; try { const m = await getDoc(doc(fs, 'cache/' + col)); if (!m.exists()) return fallback(); meta = m.data(); } catch (e) { return fallback(); }
+    if (!meta || !meta.em || !meta.partes || typeof DecompressionStream === 'undefined') return fallback();
+    const chave = col + '|' + meta.versao; let base = await idb.get(chave);
+    if (!base) { try { const P = await Promise.all(Array.from({ length: meta.partes }, (_, i) => getDoc(doc(fs, 'cache/' + col + '_' + i)).then(x => x.data().b.toUint8Array()))); base = await gunzipJson(P); idb.set(chave, base); }
+      catch (e) { return fallback(); } }
+    const M = new Map(base.map(o => [o.id, o])); let pronto = false; const out = () => next(Array.from(M.values()), { origem: 'cache', em: meta.em, pronto });
+    out();
+    const ap = query(collection(fs, 'apagados'), where('_upd', '>', meta.em)); // filtra a coleção aqui (evita índice composto)
+    parar.push(onSnapshot(query(collection(fs, col), where('_upd', '>', meta.em)), s => { s.docChanges().forEach(ch => { if (ch.type === 'removed') { M.delete(ch.doc.id); return; } M.set(ch.doc.id, Object.assign({}, ch.doc.data(), { id: ch.doc.id })); }); pronto = true; out(); }, e => { pronto = true; out(); err && err(mapErr(e)); }));
+    parar.push(onSnapshot(ap, s => { let mud = false; s.docChanges().forEach(ch => { const x = ch.doc.data(); if (ch.type !== 'removed' && x.col === col && M.delete(x.id)) mud = true; }); if (mud) out(); }, () => {}));
+  })();
+  return () => { vivo = false; parar.forEach(u => { try { u(); } catch (e) {} }); };
+}
 /* transação (numeração sequencial): tx.get(ref) / tx.set(ref, d, o) com as refs do DB */
 const runTx = fn => runTransaction(fs, t => fn({ get: r => t.get(doc(fs, r.path)).then(wDoc), set: (r, d, o) => { o ? t.set(doc(fs, r.path), d, o) : t.set(doc(fs, r.path), d); }, update: (r, d) => { t.update(doc(fs, r.path), d); } })).catch(e => { throw mapErr(e); });
-const DB = { doc: docRef, collection: p => collRef(p), runTransaction: runTx };
+/* leitura única (indicadores e painéis): foto do dia + mudanças de hoje, e para de ouvir */
+const cachedGet = col => new Promise((ok, no) => { let stop = null, fim = false; stop = cached(col, (L, i) => { if (fim || !i.pronto) return; fim = true; ok(L); setTimeout(() => stop && stop(), 0); }, e => { if (!fim) { fim = true; no(e); } }); });
+const DB = { doc: docRef, collection: p => collRef(p), runTransaction: runTx, cached, cachedGet };
 
 /* ---------- conexão / pendências ---------- */
 function updConn() {
@@ -232,7 +269,8 @@ onAuthStateChanged(auth, async u => {
   const LOGV = {}; const logAcesso = (oque, ref, det) => { try { const k = oque + '|' + (ref || ''); if (LOGV[k] && Date.now() - LOGV[k] < 6e5) return; LOGV[k] = Date.now();
     setDoc(doc(collection(fs, 'acessos')), { uid: u.uid, nome: ME.nome, email: u.email || '', modulo: MOD, oque: String(oque || ''), ref: String(ref || ''), det: String(det || '').slice(0, 200), em: new Date().toISOString() }).catch(() => {}); } catch (e) {} };
   window.__FB = { modulo: MOD, perfil: d, papel: pm, papelGeral: d.papel, uid: u.uid, nome: ME.nome, email: u.email, logAcesso, criarUsuario, criarAluno, reenviarConvite, atualizarUsuario, ativarPush, pushStatus, users: () => USERS, sair: () => signOut(auth).then(() => location.reload()) };
-  onSnapshot(collection(fs, 'usuarios'), s => { USERS = {}; s.docs.forEach(x => USERS[x.id] = x.data()); const m = USERS[u.uid]; if (m && (m.ativo === false || m.papel !== window.__FB.papelGeral || JSON.stringify(m.modulos || {}) !== JSON.stringify(d.modulos || {}) || (m.verSalarios === true) !== (d.verSalarios === true))) location.reload(); window.dispatchEvent(new Event('fb-users')); }, () => {});
+  const usersFonte = ['portal', 'ferramentas', 'treinamentos'].includes(MOD) ? collection(fs, 'usuarios') : doc(fs, 'usuarios/' + u.uid);
+  onSnapshot(usersFonte, s => { USERS = {}; (s.docs || [s]).forEach(x => { if (x.exists && !x.exists()) return; USERS[x.id] = x.data(); }); const m = USERS[u.uid]; if (m && (m.ativo === false || m.papel !== window.__FB.papelGeral || JSON.stringify(m.modulos || {}) !== JSON.stringify(d.modulos || {}) || (m.verSalarios === true) !== (d.verSalarios === true))) location.reload(); window.dispatchEvent(new Event('fb-users')); }, () => {});
   const um = document.getElementById('usermenu'); if (um) { um.hidden = false; um.querySelector('b').textContent = ME.nome.split(' ')[0]; um.onclick = () => { if (confirmSair()) window.__FB.sair(); }; }
   hideGate(); resolveReady();
 });

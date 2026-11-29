@@ -345,7 +345,7 @@ document.addEventListener('click', e => {
   db = await claude.use('db');
   const F = window.__FB || {}; EDITA = ['admin', 'gestao', 'editor'].includes(F.papel); ADMIN = ((F.perfil || {}).papel || F.papel) === 'admin'; MEU = F.nome || '';
   if (/aprov/.test(location.hash)) V.tab = 'aprov';
-  db.collection('usuarios').onSnapshot(s => { APROVS = [...new Set(s.docs.map(x => x.data()).filter(u => u.ativo !== false && (['admin', 'gestao', 'gerente'].includes(u.papel) || ((u.modulos || {}).documentos === 'editor'))).map(u => str(u.nome).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt')); }, () => {});
+  db.collection('usuarios').where('papel', 'in', ['admin', 'gestao', 'gerente', 'tst', 'rh', 'almox']).onSnapshot(s => { APROVS = [...new Set(s.docs.map(x => x.data()).filter(u => u.ativo !== false && (['admin', 'gestao', 'gerente'].includes(u.papel) || ((u.modulos || {}).documentos === 'editor'))).map(u => str(u.nome).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt')); }, () => {});
   db.doc('config/empresa').onSnapshot(s => { const e = s.exists ? s.data() : {}; if (/^data:image\/(png|jpeg);base64,/.test(str(e.logo))) { const l = $('header .logo'); l.classList.add('img'); l.innerHTML = `<img src="${e.logo}" alt="Logo">`; } }, () => {});
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok';
   ouvir(); render();

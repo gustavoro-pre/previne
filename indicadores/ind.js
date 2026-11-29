@@ -33,17 +33,19 @@ async function carregar() {
   $('#ind-body').innerHTML = '<div class="empty">Carregando indicadores…</div>';
   const C = [['func', 'funcionarios'], ['tt', 'trein_tipos'], ['tr', 'treinamentos'], ['ext', 'trein_ext'], ['areas', 'areas'], ['pad', 'padroes'], ['preg', 'padrao_reg'], ['cursos', 'cursos'], ['mat', 'matriculas'], ['ferr', 'ferramentas'], ['caut', 'cautelas'], ['ent', 'entregas'], ['est', 'estoques'], ['epis', 'epis']];
   try {
-    if (podeFolha()) C.push(['folha', 'folha']);
+    if (typeof podeFolha === 'function' && podeFolha()) C.push(['folha', 'folha']);
     /* economia de leituras: entregas sem as linhas das fichas antigas (ids hist_…) e folha só dos últimos 13 meses */
     const m13 = (() => { const d = new Date(); d.setMonth(d.getMonth() - 13); return d.toISOString().slice(0, 7); })();
-    const ler = c => c === 'entregas' ? Promise.all([db.collection(c).where('__name__', '<', 'hist_').get(), db.collection(c).where('__name__', '>=', 'hist`').get()]).then(([a, b]) => ({ docs: a.docs.concat(b.docs) }))
-      : c === 'folha' ? db.collection(c).where('comp', '>=', m13).get() : db.collection(c).get();
-    const R = await Promise.all(C.map(([, c]) => ler(c).then(s => s.docs.map(d => Object.assign({}, d.data(), { id: d.id })), () => [])));
+    /* coleções grandes pela foto do dia + mudanças de hoje (poucas leituras); a folha fica só nos últimos 13 meses */
+    const CACH = new Set(['funcionarios', 'treinamentos', 'entregas', 'ferramentas', 'cautelas', 'epis', 'kits', 'trein_tipos', 'trein_ext', 'matriculas', 'padrao_reg', 'folha']);
+    const ler = c => (CACH.has(c) && db.cachedGet ? db.cachedGet(c) : db.collection(c).get().then(s => s.docs.map(d => Object.assign({}, d.data(), { id: d.id }))))
+      .then(L => c === 'folha' ? L.filter(x => String(x.comp || '') >= m13) : L);
+    const R = await Promise.all(C.map(([, c]) => ler(c).catch(() => [])));
     C.forEach(([k], i) => D[k] = R[i]);
-    if (podeFolha()) { try { const b = await db.doc('config/beneficios').get(); D.benef = b.exists ? b.data() : null; } catch (e) { D.benef = null; } }
+    if (typeof podeFolha === 'function' && podeFolha()) { try { const b = await db.doc('config/beneficios').get(); D.benef = b.exists ? b.data() : null; } catch (e) { D.benef = null; } }
     $('#ind-at').textContent = 'Atualizado ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     render();
-  } catch (e) { $('#ind-body').innerHTML = `<div class="card">Não foi possível carregar. <button class="btn sm primary" onclick="carregar()">Tentar de novo</button></div>`; }
+  } catch (e) { console.error("ind", e); $("#ind-body").innerHTML = `<div class="card">Não foi possível carregar. <button class="btn sm primary" onclick="carregar()">Tentar de novo</button></div>`; }
 }
 
 /* ---------- regras de negócio (as mesmas do módulo Treinamentos) ---------- */

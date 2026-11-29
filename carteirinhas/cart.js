@@ -183,7 +183,7 @@ let tb; document.addEventListener('input', e => { if (e.target.id === 'busca') {
   D.logo = (window.LOGO_PADRAO || {}).logo || '';
   db.doc('config/empresa').onSnapshot(s => { const e = s.exists ? s.data() : {}; if (/^data:image\/(png|jpeg);base64,/.test(str(e.logo))) { D.logo = e.logo; const l = $('header .logo'); l.classList.add('img'); l.innerHTML = `<img src="${e.logo}" alt="Logo">`; } }, () => {});
   db.doc('cart_cfg/geral').onSnapshot(s => { if (s.exists && s.data().telefone) { D.tel = s.data().telefone; render(); } }, () => {});
-  db.collection('funcionarios').onSnapshot(s => { D.func = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); render(); }, () => toast('Sem permissão para ver os funcionários.', 'bad'));
+  db.cached('funcionarios', L => { D.func = L; render(); }, () => toast('Sem permissão para ver os funcionários.', 'bad'));
   db.collection('cart').onSnapshot(s => { D.cart = {}; s.docs.forEach(d => D.cart[d.id] = d.data()); render(); }, () => {});
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok';
   render();

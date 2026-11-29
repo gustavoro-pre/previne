@@ -128,7 +128,7 @@ service cloud.firestore {
       allow write: if trein(['gestor', 'tst', 'rh', 'instrutor']) || admi(['rh']);
       // o aluno só registra o próprio progresso: não marca prática, não emite certificado
       allow update: if aluno() && resource.data.funcionarioId == meuFunc()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['prog', 'tempo', 'inicioEm', 'concluidoEm', 'assinCert']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['prog', 'tempo', 'inicioEm', 'concluidoEm', 'assinCert', '_upd']);
     }
     // ---------- módulo Alocação em OM ----------
     match /oms/{id}          { allow read: if aloc(['adm', 'consulta']); allow write: if aloc(['adm']); }
@@ -193,6 +193,14 @@ service cloud.firestore {
       match /p/{i} { allow read: if prop(['comercial', 'tecnico', 'consulta']); allow write: if prop(['comercial', 'tecnico']); } }
     match /config/propostas { allow read: if prop(['comercial', 'tecnico', 'consulta']); allow write: if prop(['comercial', 'tecnico']); }
     match /folha/{id} { allow read, write: if folhaOk(); }
+    // cache diário (gravado pelo robô; o app só lê). Folha só para quem vê salários.
+    match /cache/{id} { allow read: if ((id.matches('folha.*') || id.matches('drivesal.*')) && folhaOk())
+      || (id.matches('drivelista.*') && ativo() && perfil().papel in ['admin', 'gerente'])
+      || (!id.matches('folha.*') && !id.matches('drive.*') && equipe()); }
+    // decisões do Gustavo sobre arquivos antigos do Drive sem dono (excluir / guardar)
+    match /drive_dec/{id} { allow read, write: if ativo() && perfil().papel in ['admin', 'gerente']; }
+    // lápides de exclusão (para o cache saber o que foi apagado no dia)
+    match /apagados/{id} { allow read, create, update: if equipe(); }
     match /folha_imp/{id} { allow read, write: if folhaOk(); }
     match /contracheques/{id} { allow read, write: if folhaOk(); }
     match /cc_arq/{id} { allow read, write: if folhaOk();

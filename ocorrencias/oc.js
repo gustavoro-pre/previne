@@ -161,7 +161,7 @@ let tb; document.addEventListener('input', e => { if (e.target.id === 'f-busca')
   db = await claude.use('db');
   const F = window.__FB || {}; GESTOR = ['admin', 'gerente', 'gestao', 'tst'].includes(F.papel); UID = F.uid || ''; MEU = F.nome || '';
   db.collection('ocorrencias').onSnapshot(s => { D.oc = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); render(); const ae = document.activeElement; if (!$('#modal').hidden && V.det && $('#sheet [data-pq]') && !(ae && ae.closest && ae.closest('#sheet') && /INPUT|TEXTAREA|SELECT/.test(ae.tagName))) detalhe(V.det); }, () => toast('Sem permissão para ver as ocorrências.', 'bad'));
-  db.collection('funcionarios').onSnapshot(s => { D.func = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); }, () => {});
+  db.cached('funcionarios', L => { D.func = L; }, () => {});
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok';
   render();
 })();

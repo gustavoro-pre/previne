@@ -1389,7 +1389,7 @@ function entHistP(fid) { // fichas antigas da pessoa, sob demanda (uma leitura p
   if (!ENTP[fid]) ENTP[fid] = db.collection('entregas').where('funcionarioId', '==', fid).get().then(q => { S.entH[fid] = q.docs.map(asObj).filter(e => String(e.id).startsWith('hist_')); if (S.entH[fid].length) sched(); return S.entH[fid]; }).catch(() => { delete ENTP[fid]; return []; });
   return ENTP[fid];
 }
-function entHist(fid) { if (!S.entH[fid]) entHistP(fid); return S.entH[fid] || []; }
+function entHist(fid) { if (S.ent.some(e => e.funcionarioId === fid && String(e.id).startsWith('hist_'))) return []; if (!S.entH[fid]) entHistP(fid); return S.entH[fid] || []; }
 function fichaRows(f) { return S.ent.filter(e => e.funcionarioId === f.id).concat(entHist(f.id)).sort((a, b) => str(b.data).localeCompare(str(a.data))); }
 /* documentos pessoais que já estão no Drive do RH (pastas por funcionário); a lista é gerada a partir do Drive */
 const RHD_ESS = [['RG', 'RG'], ['CPF', 'CPF'], ['CTPS', 'CTPS'], ['PIS', 'PIS'], ['TITULO', 'Título de eleitor'], ['RESERVISTA', 'Reservista'], ['CNH', 'CNH'], ['RESIDENCIA', 'Comprovante de residência'], ['ESCOLARIDADE', 'Escolaridade'], ['FOTO', 'Foto'], ['CONTRATO', 'Contrato de experiência'], ['FICHA EMPREGADO', 'Ficha de empregado'], ['ESOCIAL', 'eSocial'], ['ASO', 'ASO'], ['INTEGRACAO', 'Integração'], ['OS', 'OS de segurança'], ['FICHA EPI', 'Ficha de EPI'], ['NR', 'Certificados NR'], ['CERTIFICADO CURSO', 'Outros certificados'], ['CASAMENTO', 'Certidão de casamento'], ['NASCIMENTO', 'Certidão de nascimento (filhos)'], ['CRC', 'CRC'], ['ATESTADO', 'Atestados'], ['RESCISAO', 'Rescisão']];
@@ -2957,15 +2957,13 @@ show(); renderEpiItens();
   db.collection('areas').onSnapshot(s => { S.areas = s.docs.map(asObj); sched(); }, e => console.warn(e));
   db.collection('estoques').onSnapshot(s => { S.est = s.docs.map(asObj); sched(); }, e => console.warn(e));
   db.collection('transferencias').onSnapshot(s => { S.transf = s.docs.map(asObj); sched(); }, e => console.warn(e));
-  db.collection('trein_tipos').onSnapshot(s => { S.tt = s.docs.map(asObj); sched(); }, e => console.warn(e));
-  db.collection('treinamentos').onSnapshot(s => { S.tr = s.docs.map(asObj); S.trOk = true; sched(); }, e => console.warn(e));
-  [['ferr', 'ferramentas'], ['func', 'funcionarios'], ['epis', 'epis'], ['kits', 'kits'], ['caut', 'cautelas']].forEach(([k, c]) => {
-    db.collection(c).onSnapshot(s => { S[k] = s.docs.map(asObj); S.ready[k] = true; onLive(s); sched(); }, onErr);
+  db.cached('trein_tipos', L => { S.tt = L; sched(); }, e => console.warn(e));
+  db.cached('treinamentos', L => { S.tr = L; S.trOk = true; sched(); }, e => console.warn(e));
+  /* coleções grandes pela foto do dia + mudanças de hoje (DB.cached); sem a foto, o fb.js lê a coleção inteira como antes */
+  const vivo = i => { if (i.pronto && !(i.fromCache)) { clearTimeout(slow); setConn(S.canWrite === false ? 'Somente leitura' : 'Online', S.canWrite === false ? 'warn' : 'ok'); } };
+  [['ferr', 'ferramentas'], ['func', 'funcionarios'], ['epis', 'epis'], ['kits', 'kits'], ['caut', 'cautelas'], ['ent', 'entregas']].forEach(([k, c]) => {
+    db.cached(c, (L, i) => { S[k] = L; S.ready[k] = true; vivo(i); sched(); }, onErr);
   });
-  /* entregas: só as atuais ficam ao vivo; as linhas das fichas antigas (ids hist_…) são lidas por pessoa, quando a ficha é aberta (economia de leituras) */
-  const EA = { a: [], b: [], ok: 0 }; const entJunta = () => { S.ent = EA.a.concat(EA.b); if (EA.ok >= 2) S.ready.ent = true; sched(); };
-  db.collection('entregas').where('__name__', '<', 'hist_').onSnapshot(s => { EA.a = s.docs.map(asObj); EA.ok |= 1; if (EA.ok === 3) S.ready.ent = true; onLive(s); entJunta(); }, onErr);
-  db.collection('entregas').where('__name__', '>=', 'hist`').onSnapshot(s => { EA.b = s.docs.map(asObj); EA.ok |= 2; if (EA.ok === 3) S.ready.ent = true; onLive(s); entJunta(); }, onErr);
 })();
 
 /* ================= admissão: OS + termo de EPI para assinatura no app =================

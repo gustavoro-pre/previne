@@ -184,10 +184,10 @@ document.addEventListener('click', e => {
 (async () => {
   db = await claude.use('db'); const F = window.__FB || {}; MEU = F.nome || '';
   if (!['admin', 'gestao', 'gerente', 'rh'].includes(F.papelGeral)) { $('#body').innerHTML = '<div class="card">Só Administrador, Gestão, Gerente e RH.</div>'; return; }
-  db.collection('funcionarios').onSnapshot(s => { D.func = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); render(); }, () => {});
+  db.cached('funcionarios', L => { D.func = L; render(); }, () => {});
   db.collection('advertencias').onSnapshot(s => { D.adv = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); render(); }, () => {});
   db.collection('campo').where('tipo', '==', 'aud').onSnapshot(s => { D.aud = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); render(); }, () => {});
-  db.collection('treinamentos').onSnapshot(s => { D.tr = s.docs.map(d => { const x = d.data(); return { funcionarioId: x.funcionarioId, tipoId: x.tipoId, tipoNome: x.tipoNome, validade: x.validade }; }); render(); }, () => {});
+  db.cached('treinamentos', L => { D.tr = L.map(x => { return { funcionarioId: x.funcionarioId, tipoId: x.tipoId, tipoNome: x.tipoNome, validade: x.validade }; }); render(); }, () => {});
   db.collection('avaliacoes').onSnapshot(s => { D.av = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); render(); }, () => toast('Sem permissão (publique as regras do Firestore).', 'bad'));
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; render();
 })();

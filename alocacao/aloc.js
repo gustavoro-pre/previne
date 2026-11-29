@@ -68,7 +68,8 @@ function inapto(f, data) {
 const aptoBadge = (f, data) => { const m = inapto(f, data); return m.length ? ` <span class="badge b-bad" title="${esc(m.join(' · '))}">Não apto: ${esc(m[0])}${m.length > 1 ? ' +' + (m.length - 1) : ''}</span>` : ''; };
 async function carregarTrein() {
   try {
-    const [t, r, x] = await Promise.all([db.collection('trein_tipos').get(), db.collection('treinamentos').get(), db.collection('trein_ext').get().catch(() => ({ docs: [] }))]);
+    const cg = c => (db.cachedGet ? db.cachedGet(c) : db.collection(c).get().then(s => s.docs.map(d => Object.assign({}, d.data(), { id: d.id })))).then(L => ({ docs: L.map(o => ({ id: o.id, data: () => o })) }));
+    const [t, r, x] = await Promise.all([cg('trein_tipos'), cg('treinamentos'), cg('trein_ext').catch(() => ({ docs: [] }))]);
     D.tt = t.docs.map(d => Object.assign({}, d.data(), { id: d.id }));
     const m = new Map(); r.docs.concat(x.docs).forEach(d => { const a = d.data(); if (!a.funcionarioId || !a.tipoId) return; const k = a.funcionarioId + '|' + a.tipoId; const v = str(a.validade); const cur = m.get(k);
       if (cur === undefined || (cur && (!v || v > cur))) m.set(k, v); });
@@ -78,7 +79,7 @@ async function carregarTrein() {
 
 /* ---------- dados ---------- */
 function ouvir() {
-  db.collection('funcionarios').onSnapshot(s => { D.func = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); render(); }, () => {});
+  db.cached('funcionarios', L => { D.func = L; render(); }, () => {});
   db.collection('areas').onSnapshot(s => { D.areas = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')); render(); }, () => {});
   db.collection('oms').onSnapshot(s => { D.oms = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })).sort((a, b) => str(a.numero).localeCompare(str(b.numero), 'pt', { numeric: true })); render(); }, () => {});
   db.collection('om_fixa').onSnapshot(s => { D.fixa = {}; s.docs.forEach(d => D.fixa[d.id] = d.data()); render(); }, () => {});

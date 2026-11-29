@@ -61,7 +61,7 @@ async function carregarMed() { try { const q = await db.collection('med_mes').wh
 (async () => {
   db = await claude.use('db'); const F = window.__FB || {}; ADMIN = F.papelGeral === 'admin';
   if (!['admin', 'gestao', 'gerente'].includes(F.papelGeral) && !['admin', 'gestao', 'gerente'].includes(F.papel)) { $('#body').innerHTML = '<div class="card">Painel só para Administrador, Gestão e Gerente.</div>'; return; }
-  const pega = async (c, k) => { try { const q = c === 'entregas' ? { docs: await entregasAtuais(db) } : await db.collection(c).get(); D[k] = q.docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) { D[k] = []; } };
+  const pega = async (c, k) => { try { D[k] = ['funcionarios', 'treinamentos', 'entregas', 'ferramentas', 'cautelas', 'epis', 'kits', 'trein_tipos', 'trein_ext', 'matriculas', 'padrao_reg', 'folha'].includes(c) && db.cachedGet ? await db.cachedGet(c) : (await db.collection(c).get()).docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) { D[k] = []; } };
   await Promise.all([pega('funcionarios', 'func'), pega('trein_tipos', 'tt'), pega('treinamentos', 'tr'), pega('trein_ext', 'ext'), pega('ocorrencias', 'oc'), pega('entregas', 'ent'), pega('admissoes', 'adm'), carregarMed()]);
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; render();
 })();

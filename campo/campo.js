@@ -145,6 +145,6 @@ document.addEventListener('click', e => {
 (async () => {
   db = await claude.use('db'); const F = window.__FB || {}; MEU = F.nome || ''; UID = F.uid || ''; PODE = ['admin', 'gerente', 'gestao', 'tst'].includes(F.papelGeral);
   db.collection('campo').onSnapshot(s => { D.reg = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); render(); }, () => toast('Sem permissão (publique as regras do Firestore).', 'bad'));
-  db.collection('funcionarios').onSnapshot(s => { D.func = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); }, () => {});
+  db.cached('funcionarios', L => { D.func = L; }, () => {});
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; render();
 })();

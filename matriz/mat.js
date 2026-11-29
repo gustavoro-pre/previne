@@ -129,6 +129,6 @@ let tb; document.addEventListener('input', e => { if (e.target.id === 'busca') {
   let pend = 0; const pronto = () => { if (--pend <= 0) render(); };
   const ouvir = (c, k, map) => { pend++; let first = true; db.collection(c).onSnapshot(s => { if (map) { D[k] = {}; s.docs.forEach(d => D[k][d.id] = d.data()); } else D[k] = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); if (first) { first = false; pronto(); } else render(); }, () => { if (first) { first = false; pronto(); } }); };
   ouvir('funcionarios', 'func'); ouvir('trein_tipos', 'tipos'); ouvir('kits', 'kits'); ouvir('padroes', 'pad'); ouvir('areas', 'areas'); ouvir('epis', 'epis'); ouvir('matriz_funcao', 'mz', true);
-  try { const q = await db.collection('treinamentos').get(); D.tr = q.docs.map(d => d.data()); } catch (e) {}
+  try { D.tr = db.cachedGet ? await db.cachedGet('treinamentos') : (await db.collection('treinamentos').get()).docs.map(d => d.data()); } catch (e) {}
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok';
 })();

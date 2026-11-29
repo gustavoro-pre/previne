@@ -82,6 +82,6 @@ document.addEventListener('click', e => {
 (async () => {
   db = await claude.use('db'); const F = window.__FB || {}; MEU = F.nome || ''; PODE = ['admin', 'gerente', 'gestao', 'tst', 'rh'].includes(F.papelGeral);
   db.collection('apadrinhamento').onSnapshot(s => { D.ap = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); render(); }, () => toast('Sem permissão (publique a regra apadrinhamento no Firestore).', 'bad'));
-  db.collection('funcionarios').onSnapshot(s => { D.func = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); render(); }, () => {});
+  db.cached('funcionarios', L => { D.func = L; render(); }, () => {});
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; render();
 })();

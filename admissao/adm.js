@@ -236,9 +236,9 @@ function ouvir() {
     const qs = new URLSearchParams(location.search), dl = qs.get('a'), dap = qs.get('aprov');
     if (dap && !window.__deep && D.adm.some(x => (x.envios || []).some(e => e.id === dap))) { window.__deep = 1; setTimeout(() => telaAprov(dap), 300); }
     else if (dl && !window.__deep && D.adm.some(x => x.id === dl)) { window.__deep = 1; setTimeout(() => detalhe(dl), 300); } if (ABERTO && !$('#modal').hidden) detalhe(ABERTO, true); }, () => toast('Sem permissão para ver as admissões.', 'bad'));
-  db.collection('funcionarios').onSnapshot(s => { D.func = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); }, () => {});
+  db.cached('funcionarios', L => { D.func = L; }, () => {});
   db.collection('areas').onSnapshot(s => { D.areas = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')); render(); }, () => {});
-  db.collection('kits').onSnapshot(s => { D.kits = s.docs.map(d => d.data()); }, () => {});
+  db.cached('kits', L => { D.kits = L; }, () => {});
   db.collection('epi_separacao').onSnapshot(s => { D.sep = {}; s.docs.forEach(d => D.sep[d.id] = d.data()); D.sepOk = true; syncSep(); if (V.tab === 'and') render(); }, () => {});
   db.collection('cursos').onSnapshot(s => { D.cursos = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })).filter(c => c.ativo !== false).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')); render(); }, () => {});
   db.doc('config/admissao').onSnapshot(s => { D.cfg = s.exists ? s.data() : {}; }, () => {});

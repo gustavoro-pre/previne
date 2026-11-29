@@ -52,7 +52,7 @@ function render() {
 }
 (async () => {
   db = await claude.use('db');
-  const pega = async (c, k) => { try { const q = c === 'entregas' ? { docs: await entregasAtuais(db) } : await db.collection(c).get(); D[k] = q.docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) { D[k] = []; } };
+  const pega = async (c, k) => { try { D[k] = ['funcionarios', 'treinamentos', 'entregas', 'ferramentas', 'cautelas', 'epis', 'kits', 'trein_tipos', 'trein_ext', 'matriculas', 'padrao_reg', 'folha'].includes(c) && db.cachedGet ? await db.cachedGet(c) : (await db.collection(c).get()).docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) { D[k] = []; } };
   await Promise.all([pega('epis', 'epis'), pega('entregas', 'ent'), pega('kits', 'kits'), pega('funcionarios', 'func'), pega('epi_separacao', 'sep')]);
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; render();
 })();

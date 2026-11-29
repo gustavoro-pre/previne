@@ -1,0 +1,26 @@
+name: Cache diário do banco (economia de leituras)
+on:
+  schedule:
+    - cron: '23 7 * * *'   # 4h23 (Brasília), logo depois de a cota do Firestore zerar
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cache-diario
+  cancel-in-progress: false
+jobs:
+  cache:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Gravar a foto do dia
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 --no-audit --no-fund >/dev/null
+          node cache.mjs
