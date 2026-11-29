@@ -72,8 +72,9 @@ function invLista() {
   return INV_LISTA;
 }
 /* o que copiar: arquivo com dono (ativo, ex-funcionário ou sem cadastro), que ainda não está no destino e não é duplicado */
+const INV_PRIORIDADE = o => o.destino === 'pessoa' ? (o.pst === 'ativos' || o.pst === 'admissao' ? 0 : 1) : o.destino === 'morto' ? 2 : 3;
 function invListar() {
-  return invLista().filter(o => ['pessoa', 'morto', 'morto_semcad'].includes(o.destino) && ['aguarda_copia', 'conferir_manual'].includes(o.sit))
+  return invLista().slice().sort((a, b) => INV_PRIORIDADE(a) - INV_PRIORIDADE(b)).filter(o => ['pessoa', 'morto', 'morto_semcad'].includes(o.destino) && ['aguarda_copia', 'conferir_manual'].includes(o.sit))
     .map(o => ({ id: o.id, pkey: o.pkey || '', pnome: o.pnome || '', pcpf: String(o.pkey || '').indexOf('cpf_') === 0 ? String(o.pkey).slice(4) : '', pst: o.pst || '',
       destino: o.destino, area: o.area || 'RH', tipo: o.tipo || '', nrs: [], data: o.data || '', validade: o.validade || '', caminho: o.caminho || '', metodo: o.metodo || '', salario: !!o.salario }));
 }
@@ -161,6 +162,37 @@ function mapaGeral() {
   shP.getRange(2, 6, Math.max(linhas.length, 1), 1).setDataValidation(regra);
   if (shA.getLastRow() > 1) shA.getRange(2, 10, shA.getLastRow() - 1, 1).setDataValidation(regra);
   Logger.log('Mapa: ' + docs.length + ' arquivos em ' + linhas.length + ' pastas · novos: ' + novos.length);
+  resumoApagar(ss);
+}
+
+/* Aba "O que apagar / copiar": uma linha por pasta (até 3 níveis), com o que já pode ser apagado e o que ainda vale copiar ou decidir. */
+const RES_CAB = ['Pasta (até 3 níveis)', 'Arquivos', 'Tamanho (GB)', 'Pode apagar (copiado ou duplicado)', 'Aguardando cópia (ativos)', 'Aguardando cópia (ex-funcionários)',
+  'Sem dono (decidir)', 'Tipos dos sem dono', 'Sugestão', 'Decisão do Gustavo'];
+function resumoApagar(ss) {
+  const L = invLista(); const ag = {};
+  L.forEach(o => {
+    const k = String(o.caminho || '(sem pasta)').split(' / ').slice(0, 3).join(' / ');
+    const g = ag[k] = ag[k] || { n: 0, tam: 0, pode: 0, ativ: 0, ex: 0, dec: 0, tipos: {} };
+    g.n++; g.tam += +o.tam || 0;
+    if (o.sit === 'pode_excluir') g.pode++;
+    else if (o.sit === 'decidir') { g.dec++; const t = o.tipo || 'OUTROS'; g.tipos[t] = (g.tipos[t] || 0) + 1; }
+    else if (o.sit === 'duplicado' || o.sit === 'aguarda_copia' || o.sit === 'conferir_manual') { if (o.destino === 'pessoa' && (o.pst === 'ativos' || o.pst === 'admissao')) g.ativ++; else g.ex++; }
+  });
+  let sh = ss.getSheetByName('O que apagar / copiar');
+  const prev = {};
+  if (!sh) { sh = ss.insertSheet('O que apagar / copiar', 0); sh.getRange(1, 1, 1, RES_CAB.length).setValues([RES_CAB]).setFontWeight('bold').setBackground('#1f4e9c').setFontColor('#ffffff'); sh.setFrozenRows(1); }
+  else if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, RES_CAB.length).getValues().forEach(v => prev[v[0]] = v[9]);
+  const sug = g => g.pode === g.n ? 'Pode apagar a pasta inteira'
+    : g.ativ ? 'Aguardar a cópia (funcionários ativos)' : g.ex ? 'Aguardar a cópia (arquivo morto)'
+    : g.dec === g.n ? 'Decidir: só arquivos sem dono' : g.dec ? 'Decidir os sem dono; o resto já pode apagar' : 'Pode apagar';
+  const linhas = Object.keys(ag).sort((a, b) => ag[b].tam - ag[a].tam).map(k => { const g = ag[k];
+    return [k, g.n, Math.round(g.tam / 1073741824 * 100) / 100, g.pode, g.ativ, g.ex, g.dec,
+      Object.keys(g.tipos).sort((a, b) => g.tipos[b] - g.tipos[a]).slice(0, 6).map(t => t + ' (' + g.tipos[t] + ')').join(', '), sug(g), prev[k] || '']; });
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, RES_CAB.length).clearContent();
+  if (linhas.length) sh.getRange(2, 1, linhas.length, RES_CAB.length).setValues(linhas);
+  const regra = SpreadsheetApp.newDataValidation().requireValueInList(['Apagar', 'Manter', 'Copiar para Documentação', 'Ver depois'], true).setAllowInvalid(true).build();
+  sh.getRange(2, 10, Math.max(linhas.length, 1), 1).setDataValidation(regra);
+  Logger.log('Resumo: ' + linhas.length + ' pastas');
 }
 function mapaPlanilha() {
   const it = DriveApp.getFolderById(PASTA.raiz).getFilesByName(MAPA_NOME);
