@@ -79,6 +79,11 @@ function acharPorCpf(texto, P) {
 
 /* ---------- tipo de documento ---------- */
 const TIPOS = [
+  // arquivos de medição/ponto (aproveitados pela Medição do portal)
+  ['ROLETA', /\bROLETA\b|DATA ACESSO.{0,80}HORA ACESSO|CONTROLE DE ACESSO.{0,40}(CATRACA|PORTARIA)/],
+  ['PONTO', /ESPELHO (DE )?PONTO|CARTAO (DE )?PONTO|FOLHA DE PONTO|\bRHID\b|APURACAO (DE )?PONTO/],
+  ['MEDICAO', /BOLETIM (DE )?MEDICAO|\bMEDICAO\b|PORTAL ?RDO|ACOMPANHAMENTO (DOS )?APONTAMENTOS/],
+  ['LISTA FUNCIONARIOS', /LISTA DE FUNCIONARIOS/],
   ['ASO', /\bA\s?S\s?O\b|ATESTADO DE SAUDE OCUPACIONAL/],
   ['FICHA EPI', /FICHA (DE )?(CONTROLE (DE )?)?(ENTREGA (DE )?)?EPI|FICHA DE EPI|CONTROLE DE ENTREGA DE EQUIPAMENTO/],
   ['TERMO EPI', /TERMO (DE )?(RESPONSABILIDADE|COMPROMISSO|RECEBIMENTO)?.{0,20}EPI/],
@@ -301,13 +306,23 @@ const sit = (id, o) => {
   if (o.acao === 'copiar' || ['pessoa', 'morto', 'morto_semcad'].includes(o.destino)) return o.md5 ? 'aguarda_copia' : 'conferir_manual';
   return 'decidir';
 };
-const tot = { arquivos: 0, bytes: 0, via: {}, destino: {}, sit: {} };
+/* duplicados: mesmo conteúdo (md5) em mais de um lugar. Fica um principal (o que tem dono identificado, depois o caminho mais curto);
+   os outros viram 'duplicado' e passam a 'pode_excluir' assim que o conteúdo estiver no DOCUMENTAÇÃO PORTAL. */
+const grupos = new Map();
+for (const [id, o] of ja) if (o.arquivo !== undefined && o.md5) { const g = grupos.get(o.md5) || []; g.push(id); grupos.set(o.md5, g); }
+const principal = new Map(); let dupBytes = 0;
+for (const [md5, g] of grupos) if (g.length > 1) {
+  const pr = g.slice().sort((a, b) => { const A = ja.get(a), B = ja.get(b); return ((B.pkey ? 1 : 0) - (A.pkey ? 1 : 0)) || String(A.caminho || '').length - String(B.caminho || '').length; })[0];
+  g.forEach(id => { if (id !== pr) { principal.set(id, pr); dupBytes += +ja.get(id).tam || 0; } });
+}
+const tot = { arquivos: 0, bytes: 0, via: {}, destino: {}, sit: {}, dup: principal.size, dupBytes, tipo: {} };
 const L = [], LS = [];
 for (const [id, o] of ja) {
   if (o.arquivo === undefined) continue;
-  const r = Object.assign({ id }, o, { sit: sit(id, o), copia: o.md5 && dest.has(o.md5) ? dest.get(o.md5) : '', dec: (dec.get(id) || {}).dec || '' });
+  const ehDup = principal.has(id);
+  const r = Object.assign({ id }, o, { sit: ehDup ? (dest.has(o.md5) ? 'pode_excluir' : 'duplicado') : sit(id, o), dupDe: ehDup ? principal.get(id) : undefined, copia: o.md5 && dest.has(o.md5) ? dest.get(o.md5) : '', dec: (dec.get(id) || {}).dec || '' });
   tot.arquivos++; tot.bytes += +o.tam || 0;
-  [['via', o.via || '?'], ['destino', o.destino || '?'], ['sit', r.sit]].forEach(([k, v]) => tot[k][v] = (tot[k][v] || 0) + 1);
+  [['via', o.via || '?'], ['destino', o.destino || '?'], ['sit', r.sit], ['tipo', o.tipo || 'OUTROS']].forEach(([k, v]) => tot[k][v] = (tot[k][v] || 0) + 1);
   (o.salario ? LS : L).push(r);
 }
 async function publicar(nome, lista) {

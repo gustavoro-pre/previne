@@ -136,6 +136,10 @@ Notificações no celular: `.github/workflows/push.yml` (a cada 5 min, 6h–20h)
 - Inventário do Drive: inv-feitos.json guarda a ficha leve de cada arquivo (lido, via texto/OCR, tipo, pessoa, destino); conferência das cópias por md5 no DOCUMENTAÇÃO PORTAL;
   lista interna em cache/drivelista (e drivesal, só verSalarios) com situação pode_excluir / aguarda_copia / conferir_manual / decidir. Não enviar a lista ao Gustavo (pedido dele).
 - Medição/roleta: saídas da usina no meio da jornada — no almoço (janela 11h–14h, configurável) tolera 60 min, fora dele 15 min; o excesso vai SÓ para a lista de descontos do RH (não altera a medição) (med_cfg/geral: almIni, almFim, tolAlm, tolFora). Reimportar a roleta para recalcular. Aba Medição › "Descontos (saídas da usina)" = lista para o RH descontar (resumo por pessoa + por dia, exportável).
+- Painel inventario/ (Arquivos do Drive): só contagens, lê config/inventario_estado (hist das rodadas → previsão de término) e config/roleta_imp. drive-inv continua sozinho (workflow dispara a próxima rodada) até terminar.
+- Duplicados por md5 (principal = com dono, depois caminho mais curto; os outros 'duplicado' → 'pode_excluir' quando o conteúdo está no destino). Tipos novos: ROLETA, PONTO, MEDICAO, LISTA FUNCIONARIOS.
+- roleta-drive.yml (seg–sex 06h17): pasta ROLETA - ARCELOR + drive_inv tipo ROLETA → med_mes (precisa compartilhar a pasta com a conta de serviço).
+- Arquivos do PC do Gustavo: subir para o Drive (Google Drive para computador) numa pasta compartilhada com a conta de serviço; mesma leitura, sem tokens.
 - Acordo individual de banco de horas (minuta para análise): https://claude.ai/artifact/LavuAzNNsJtEsm2iddqf1d
 
 ## Lista de implementação (27/11 noite)

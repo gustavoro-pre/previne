@@ -11,7 +11,7 @@ const VIA = { pdf: ['Texto do PDF', '#2a78d6'], ocr: ['OCR (imagem ou PDF escane
   docx: ['Word', '#4fa3e0'], xlsx: ['Excel', '#4fa3e0'], 'so-nome': ['Só pelo nome (vídeo, zip…)', '#9aa3b2'], grande: ['Grande demais (> 30 MB)', '#c98a00'], erro: ['Não abriu', '#b3261e'] };
 const DEST = { pessoa: ['Funcionário ativo', '#1f7a45'], morto: ['Ex-funcionário (arquivo morto)', '#5b6474'], morto_semcad: ['Ex-funcionário sem cadastro', '#9aa3b2'], sem_id: ['Não identificado', '#c98a00'] };
 const SIT = { pode_excluir: ['Copiado e conferido: pode excluir a origem', '#1f7a45'], aguarda_copia: ['Identificado, aguardando a cópia', '#2a78d6'],
-  conferir_manual: ['Identificado, conferir a cópia à mão (sem md5)', '#6250d6'], guardar: ['Guardar (decisão)', '#4fa3e0'], decidir: ['Decidir o que fazer (sem dono)', '#c98a00'] };
+  conferir_manual: ['Identificado, conferir a cópia à mão (sem md5)', '#6250d6'], guardar: ['Guardar (decisão)', '#4fa3e0'], duplicado: ['Duplicado (sai quando o original for copiado)', '#9aa3b2'], decidir: ['Decidir o que fazer (sem dono)', '#c98a00'] };
 
 function barra(obj, rot) {
   const tot = Object.values(obj || {}).reduce((a, b) => a + b, 0); if (!tot) return '<p class="cs">Ainda sem dados (aparece depois da próxima rodada).</p>';
@@ -61,9 +61,11 @@ function render() {
       <div><b>${n0(total - ((L.destino || {}).sem_id || 0))}</b><span>com dono identificado</span></div>
       <div><b>${n0(pode)}</b><span>prontos para excluir a origem (${pct}%)</span></div>
       <div><b>${n0(e.destinoArquivos)}</b><span>arquivos já no DOCUMENTAÇÃO PORTAL</span></div>
+      <div><b>${n0(L.dup)}</b><span>duplicados (${((+L.dupBytes || 0) / 1073741824).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} GB a liberar)</span></div>
     </div>
     <div class="cardx"><h3>1. Leitura — como cada arquivo foi lido</h3>${barra(L.via, VIA)}</div>
     <div class="cardx"><h3>2. Identificação — de quem é</h3>${barra(L.destino, DEST)}</div>
+    <div class="cardx"><h3>Tipos de documento</h3>${(() => { const T = Object.entries(L.tipo || {}).sort((a, b) => b[1] - a[1]); return T.length ? `<div class="leg">${T.map(([k, v]) => `<span style="--c:${/ROLETA|PONTO|MEDICAO|LISTA FUNC/.test(k) ? '#eb6834' : '#2a78d6'}">${esc(k)}: <b>${n0(v)}</b></span>`).join('')}</div><p class="cs" style="margin:6px 0 0">Em laranja: arquivos de medição, ponto e roleta (vão para a Medição do portal).</p>` : '<p class="cs">Aparece depois da próxima rodada.</p>'; })()}</div>
     <div class="cardx"><h3>3. Situação — o que falta para excluir as pastas antigas</h3>${barra(sit, SIT)}
       <p class="cs" style="margin:8px 0 0">"Pode excluir" só aparece quando existe no DOCUMENTAÇÃO PORTAL um arquivo com o mesmo conteúdo (mesma impressão digital md5). Nada é apagado sem o seu OK.</p></div>
     <div class="cardx"><h3>Roletas da ArcelorMittal (pasta ROLETA - ARCELOR → Medição)</h3>

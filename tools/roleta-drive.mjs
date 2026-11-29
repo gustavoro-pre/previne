@@ -60,6 +60,12 @@ const mapaDoc = await db.doc('med_cfg/pn').get(); const MAPA = mapaDoc.exists ? 
 const estRef = db.doc('config/roleta_imp'); const est = (await estRef.get()).data() || {}; const feitos = REFAZER ? {} : (est.feitos || {});
 
 const arqs = await todos(PASTA);
+// roletas achadas pelo inventário em qualquer outra pasta (ex.: arquivos vindos do PC)
+try {
+  const q = await db.collection('drive_inv').where('tipo', '==', 'ROLETA').select('arquivo', 'mime', 'mod').get();
+  const ja = new Set(arqs.map(f => f.id));
+  q.forEach(d => { const o = d.data(); if (!ja.has(d.id) && /\.(xlsx|xls|csv)$/i.test(o.arquivo || '')) arqs.push({ id: d.id, name: o.arquivo, mimeType: o.mime, modifiedTime: o.mod }); });
+} catch (e) {}
 console.log('Arquivos de roleta na pasta:', arqs.length);
 const novos = arqs.filter(f => feitos[f.id] !== f.modifiedTime);
 const cont = { arquivos: arqs.length, novos: novos.length, semCabecalho: 0, erros: 0, pessoasDia: 0, docs: 0, comDesconto: 0 };
