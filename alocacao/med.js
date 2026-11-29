@@ -66,7 +66,22 @@ const MEDC = (() => {
   }
 
   /* ---- roleta: jornadas (acessos permitidos; quebra quando passa de 6 h sem acesso) ---- */
-  function roleta(linhas, almocoMin) {
+  /* Saídas da usina no meio da jornada (saída → entrada seguinte): na saída do almoço (janela almIni–almFim) tolera tolAlm minutos;
+     em qualquer outra saída tolera tolFora minutos. O que passar da tolerância é descontado das horas da roleta. */
+  function saidas(j, R) {
+    let fora = 0, desc = 0, n = 0, usouAlm = false; const L = [];
+    for (let i = 0; i + 1 < j.length; i++) {
+      const a = j[i], b = j[i + 1]; if (a.dir !== 'S' || b.dir !== 'E') continue;
+      const gap = b.t - a.t; if (gap <= 0) continue;
+      const ini = a.h, fim = a.h + gap; const noAlm = !usouAlm && ini < R.almFim && fim > R.almIni;
+      const tol = noAlm ? R.tolAlm : R.tolFora; if (noAlm) usouAlm = true;
+      const ex = Math.max(0, gap - tol); fora += gap; desc += ex; n++;
+      L.push({ s: fmt(a.h), e: fmt(b.h + (b.d !== a.d ? 1440 : 0)), min: gap, alm: noAlm || undefined, desc: ex || undefined });
+    }
+    return { fora, desc, n, L };
+  }
+  function roleta(linhas, almocoMin, R) {
+    R = Object.assign({ almIni: 660, almFim: 840, tolAlm: 60, tolFora: 15 }, R || {});
     const hi = linhaCab(linhas, 'Cadastro', 'Data Acesso'); if (hi < 0) throw new Error('Não achei as colunas "Cadastro" e "Data Acesso" da roleta.');
     const cab = linhas[hi].map(s); const c = { pn: col(cab, 'Cadastro'), nome: col(cab, 'Nome'), data: col(cab, 'Data Acesso'), hora: col(cab, 'Hora Acesso'),
       dir: col(cab, 'Direcao', 'Direção'), loc: col(cab, 'Descricao'), tipo: col(cab, 'Descricao Tipo Acesso', 'Tipo Acesso') };
@@ -89,12 +104,15 @@ const MEDC = (() => {
       const dias = {};
       for (const j of J) {
         const d = j[0].d; const span = j[j.length - 1].t - j[0].t; const so1 = j.length === 1;
-        const liq = Math.max(0, span - (span >= 360 ? almocoMin : 0));
+        const sa = saidas(j, R);
+        const liq = Math.max(0, span - (span >= 360 ? almocoMin : 0) - sa.desc);
         const conta = {}; j.forEach(a => { if (a.loc) conta[a.loc] = (conta[a.loc] || 0) + 1; });
         const loc = Object.keys(conta).sort((a, b) => conta[b] - conta[a])[0] || '';
         const x = dias[d]; const fim = j[j.length - 1].h + (j[j.length - 1].d !== d ? 1440 : 0);
-        if (x) { x.h = +(x.h + liq / 60).toFixed(2); x.s = fmt(fim); x.n += j.length; x.so1 = x.so1 && so1 ? true : undefined; }
-        else dias[d] = { e: fmt(j[0].h), s: so1 ? '' : fmt(fim), h: +(liq / 60).toFixed(2), loc, n: j.length, so1: so1 || undefined };
+        const sx = sa.n ? { fora: sa.fora, desc: sa.desc, sai: sa.L } : {};
+        if (x) { x.h = +(x.h + liq / 60).toFixed(2); x.s = fmt(fim); x.n += j.length; x.so1 = x.so1 && so1 ? true : undefined;
+          if (sa.n) { x.fora = (x.fora || 0) + sa.fora; x.desc = (x.desc || 0) + sa.desc; x.sai = (x.sai || []).concat(sa.L); } }
+        else dias[d] = Object.assign({ e: fmt(j[0].h), s: so1 ? '' : fmt(fim), h: +(liq / 60).toFixed(2), loc, n: j.length, so1: so1 || undefined }, sx);
       }
       Object.entries(p.neg).forEach(([d, n]) => { (dias[d] = dias[d] || { e: '', s: '', h: 0, loc: '', n: 0 }).neg = n; });
       out[pn] = { nome: p.nome, dias };
@@ -173,7 +191,7 @@ if (typeof module !== 'undefined') module.exports = MEDC;
 
 /* ---------- tela ---------- */
 if (typeof window !== 'undefined') (() => {
-  const M = { mes: (new Date().toISOString().slice(0, 7)), docs: null, carregando: false, sub: 'mapa', loc: '', grupo: '', busca: '', cfg: { tolMin: 30, almocoMin: 60 }, mapa: {}, lista: {}, listaInfo: null, area: '' };
+  const M = { mes: (new Date().toISOString().slice(0, 7)), docs: null, carregando: false, sub: 'mapa', loc: '', grupo: '', busca: '', cfg: { tolMin: 30, almocoMin: 60, almIni: '11:00', almFim: '14:00', tolAlm: 60, tolFora: 15 }, mapa: {}, lista: {}, listaInfo: null, area: '' };
   window.MED = M;
   const SUBS = { mapa: 'Mapa do mês', func: 'Por funcionário', om: 'Por OM', local: 'Por local', faltam: 'Faltam lançar', rep: 'Reprovados', prev: 'Previsto × realizado', div: 'Medido × ponto × roleta' };
   const COR = { ok: '#2e9e5b', menor: '#f08c00', nao: '#d93025', sempres: '#7b3fbf' };
@@ -260,7 +278,7 @@ if (typeof window !== 'undefined') (() => {
       <button class="btn sm ghost" data-medimp="rol">Importar roleta</button>
       <button class="btn sm ghost" data-medimp="pto">Importar ponto (RHiD)</button>
       <button class="btn sm ghost" data-medimp="lista">Importar lista de funcionários (local e OM)</button>
-      <button class="btn sm ghost" data-medcfg>Tolerância: ${M.cfg.tolMin} min · almoço ${M.cfg.almocoMin} min</button></div>` : '';
+      <button class="btn sm ghost" data-medcfg>Tolerância: ${M.cfg.tolMin} min · almoço ${M.cfg.almocoMin} min · saídas ${M.cfg.tolAlm}/${M.cfg.tolFora} min</button></div>` : '';
     B.innerHTML = `<div class="card"><div class="ct">Medição × presença</div>
       <p class="cs">Compara o que foi medido no portalRDO com a roleta, o ponto e a alocação prevista. Importe os arquivos do mês e veja dia a dia.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -386,6 +404,7 @@ if (typeof window !== 'undefined') (() => {
       if (r && !t && Object.keys(z.x.pto || {}).length === 0 && (M.docs || []).some(d => Object.values(d.dias || {}).some(x => x.pto))) q.push('roleta sem ponto');
       if (t && !r && (z.x.rol || {}).n !== undefined) q.push('ponto sem roleta');
       if ((z.x.rol || {}).so1) q.push('roleta com um acesso só');
+      if ((z.x.rol || {}).desc) q.push('saída da usina: descontado ' + z.x.rol.desc + ' min');
       if (m > Math.max(r, t) + tol && (r || t)) q.push('medido acima da presença');
       if (m > 0 && !r && !t) q.push('medido sem presença');
       if ((z.x.rol || {}).neg) q.push(z.x.rol.neg + ' acesso(s) negado(s)');
@@ -404,7 +423,7 @@ if (typeof window !== 'undefined') (() => {
       <p class="cs" style="margin:0 0 8px">PN ${esc(pn)} · ${fmtD(data)} (${DSEM[dow(data)]}) · ${s.st ? `<b style="color:${COR[s.st]}">${ROT[s.st]}</b>` : 'sem presença'}</p>
       ${(() => { const lp = linhas().find(q => q.pn === pn); const z = lp && lp.dias.find(q => q.dd === dd); if (!lp || !z) return '';
         return `<div class="card" style="display:flex;gap:16px;flex-wrap:wrap;${z.fora ? 'border:3px solid #eab308;background:#fefce8' : ''}"><div><div class="cs">OM do dia</div><b>${z.omD ? esc(z.omD) : '—'}</b></div><div><div class="cs">Local do dia</div><b>${LOCN[z.locVer] || '—'}</b> <span class="cs">${z.loc ? '(roleta)' : z.locPrev ? '(previsto)' : ''}</span></div><div><div class="cs">Base do funcionário</div><b>${LOCN[lp.loc] || '—'}</b>${lp.li && lp.li.area ? ' · ' + esc(lp.li.area) : ''}</div>${z.fora ? `<div style="color:#a16207;font-weight:700;align-self:center">${z.loc ? 'Trabalhou' : 'Previsto'} em unidade diferente da base</div>` : ''}</div>`; })()}
-      <div class="card"><div class="ct">Roleta</div>${r.e || r.h ? `${esc(r.e || '?')} → ${esc(r.s || '?')} · ${h2(r.h)} h líquidas · ${r.loc === 'BM' ? 'Barra Mansa' : r.loc === 'RES' ? 'Resende' : '—'} · ${r.n || 0} acesso(s)${r.neg ? ` · ${r.neg} negado(s)` : ''}` : 'Sem acesso registrado.'}</div>
+      <div class="card"><div class="ct">Roleta</div>${r.e || r.h ? `${esc(r.e || '?')} → ${esc(r.s || '?')} · ${h2(r.h)} h líquidas · ${r.loc === 'BM' ? 'Barra Mansa' : r.loc === 'RES' ? 'Resende' : '—'} · ${r.n || 0} acesso(s)${r.neg ? ` · ${r.neg} negado(s)` : ''}${(r.sai || []).length ? `<br>Saídas da usina: ${r.sai.map(q => `${esc(q.s)}–${esc(q.e)} (${q.min} min${q.alm ? ', almoço' : ''}${q.desc ? `, <b style="color:var(--bad)">−${q.desc} min</b>` : ''})`).join(' · ')}${r.desc ? `<br><b style="color:var(--bad)">Descontado: ${r.desc} min</b> (passou de ${M.cfg.tolAlm} min no almoço / ${M.cfg.tolFora} min fora dele)` : ''}` : ''}` : 'Sem acesso registrado.'}</div>
       <div class="card"><div class="ct">Ponto (RHiD)</div>${t.h || t.e ? `${esc(t.e || '')}${t.s ? ' → ' + esc(t.s) : ''} · ${h2(t.h)} h` : 'Sem ponto importado para o dia.'}</div>
       <div class="card"><div class="ct">Medido (portalRDO)</div>${m.n || m.nRep ? `${h2(m.h)} h válidas em ${m.n || 0} lançamento(s)${m.nRep ? ` · <b style="color:var(--bad)">${m.nRep} reprovado(s), ${h2(m.hRep)} h</b>` : ''}<br>
         ${Object.entries(m.oms || {}).map(([o, h]) => `OM ${esc(o)}: ${h2(h)} h`).join('<br>')}<br><span class="cs">${Object.entries(m.st || {}).map(([k, n]) => esc(k) + ' (' + n + ')').join(' · ')}</span>${PODE ? `<br>Valor: ${brl(m.val)}${m.valRep ? ' · reprovado ' + brl(m.valRep) : ''}` : ''}` : 'Nada medido no dia.'}</div>
@@ -437,7 +456,7 @@ if (typeof window !== 'undefined') (() => {
       let todas = [];
       for (const f of files) { const L = await lerArquivo(f); if (todas.length && tipo === 'med') { const hi = L.findIndex(r => r.some(c => MEDC.nk(c) === 'STATUS')); todas = todas.concat(L.slice(hi + 1)); } else todas = todas.concat(L); }
       const alm = +M.cfg.almocoMin || 0; let P, info = '';
-      if (tipo === 'rol') { const r = MEDC.roleta(todas, alm); P = r.pessoas; info = `${Object.keys(P).length} pessoas · ${r.neg} acessos negados/desistências (não contam como presença)`; }
+      if (tipo === 'rol') { const r = MEDC.roleta(todas, alm, regrasSaida()); P = r.pessoas; info = `${Object.keys(P).length} pessoas · ${r.neg} acessos negados/desistências (não contam como presença)`; }
       else if (tipo === 'med') { const r = MEDC.medicao(todas); P = r.pessoas; info = `${r.linhas} lançamentos · ${Object.keys(P).length} pessoas${r.ignoradas ? ` · ${r.ignoradas} linhas ignoradas (repetidas ou sem PN/data)` : ''}${r.colunas.trab < 0 ? ' · ATENÇÃO: não achei a coluna de horas' : r.trabMin ? ' · horas lidas em minutos (Trab.Total)' : ''}`; }
       else { const r = MEDC.ponto(todas, alm); P = pontoPorPn(r.linhas); info = `${r.linhas.length} dias de ponto · ${Object.keys(P).length} pessoas ligadas${P._sem ? ` · ${P._sem} pessoas sem vínculo (não importadas)` : ''}`; delete P._sem; }
       const datas = Object.values(P).flatMap(p => Object.keys(p.dias)); if (!datas.length) return toast('Nenhuma linha válida no arquivo.', 'bad');
@@ -522,13 +541,21 @@ if (typeof window !== 'undefined') (() => {
     return n;
   }
 
+  const minDe = t => { const m = String(t || '').match(/(\d{1,2}):(\d{2})/); return m ? +m[1] * 60 + +m[2] : null; };
+  const regrasSaida = () => ({ almIni: minDe(M.cfg.almIni) ?? 660, almFim: minDe(M.cfg.almFim) ?? 840, tolAlm: +M.cfg.tolAlm >= 0 ? +M.cfg.tolAlm : 60, tolFora: +M.cfg.tolFora >= 0 ? +M.cfg.tolFora : 15 });
   function config() {
     sheet(`<div class="top"><h2>Regras da medição</h2><button class="btn sm ghost" id="m-x">Fechar</button></div>
       <label>Tolerância (minutos): medido até isso abaixo do trabalhado ainda fica verde</label><input id="cf-tol" type="number" min="0" value="${esc(M.cfg.tolMin)}" style="width:100%;padding:8px;border:1px solid #cfd4dc;border-radius:8px">
       <label style="margin-top:8px;display:block">Almoço descontado da roleta (minutos, em jornadas de 6 h ou mais)</label><input id="cf-alm" type="number" min="0" value="${esc(M.cfg.almocoMin)}" style="width:100%;padding:8px;border:1px solid #cfd4dc;border-radius:8px">
-      <p class="cs">O almoço vale para as próximas importações da roleta e do ponto.</p><button class="btn big primary" id="cf-ok">Salvar</button>`);
+      <h3 style="margin:14px 0 4px">Saídas da usina (roleta)</h3>
+      <p class="cs" style="margin:0 0 6px">Quando o funcionário sai e volta no meio da jornada, desconta o que passar da tolerância.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <label>Almoço das <input id="cf-ai" type="time" value="${esc(M.cfg.almIni)}"></label><label>às <input id="cf-af" type="time" value="${esc(M.cfg.almFim)}"></label></div>
+      <label style="margin-top:6px;display:block">Saída no almoço: tolera (minutos)</label><input id="cf-ta" type="number" min="0" value="${esc(M.cfg.tolAlm)}" style="width:100%;padding:8px;border:1px solid #cfd4dc;border-radius:8px">
+      <label style="margin-top:6px;display:block">Saída fora do almoço: tolera (minutos)</label><input id="cf-tf" type="number" min="0" value="${esc(M.cfg.tolFora)}" style="width:100%;padding:8px;border:1px solid #cfd4dc;border-radius:8px">
+      <p class="cs">As regras valem para as próximas importações da roleta e do ponto (importe de novo o mês para recalcular).</p><button class="btn big primary" id="cf-ok">Salvar</button>`);
     $('#m-x').onclick = fechar;
-    $('#cf-ok').onclick = async () => { const c = { tolMin: Math.max(0, +$('#cf-tol').value || 0), almocoMin: Math.max(0, +$('#cf-alm').value || 0) };
+    $('#cf-ok').onclick = async () => { const c = { tolMin: Math.max(0, +$('#cf-tol').value || 0), almocoMin: Math.max(0, +$('#cf-alm').value || 0), almIni: $('#cf-ai').value || '11:00', almFim: $('#cf-af').value || '14:00', tolAlm: Math.max(0, +$('#cf-ta').value || 0), tolFora: Math.max(0, +$('#cf-tf').value || 0) };
       try { await db.doc('med_cfg/geral').set(c, { merge: true }); Object.assign(M.cfg, c); toast('Regras salvas.', 'ok'); fechar(); } catch (e) { toast('Não foi possível salvar.', 'bad'); } };
   }
 

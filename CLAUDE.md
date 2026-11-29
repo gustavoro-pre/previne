@@ -131,6 +131,13 @@ Notificações no celular: `.github/workflows/push.yml` (a cada 5 min, 6h–20h)
   1ª carga: 1.670 linhas de 115 pessoas (899 ligadas ao cadastro de EPI, 771 com o nome da ficha), 123 termos; 112 fichas sem linha legível. Links do original no cadastro do funcionário.
 - Auditorias de piso/cruzada (campo/, aba Auditorias, checklists SSTSF ST DD 0042), advertências e nota de promoção (avaliacao/). Regra nova a publicar: advertencias.
 
+## Feito em 29/11
+- Cache diário: tools/cache.mjs + cache.yml (04h23) gravam cache/<coleção>_<n> (gzip); fb.js DB.cached/cachedGet = foto do dia + mudanças (_upd) + lápides (apagados). Regras cache/apagados/drive_dec a publicar.
+- Inventário do Drive: inv-feitos.json guarda a ficha leve de cada arquivo (lido, via texto/OCR, tipo, pessoa, destino); conferência das cópias por md5 no DOCUMENTAÇÃO PORTAL;
+  lista interna em cache/drivelista (e drivesal, só verSalarios) com situação pode_excluir / aguarda_copia / conferir_manual / decidir. Não enviar a lista ao Gustavo (pedido dele).
+- Medição/roleta: saídas da usina no meio da jornada — no almoço (janela 11h–14h, configurável) tolera 60 min, fora dele 15 min; o excesso é descontado das horas da roleta (med_cfg/geral: almIni, almFim, tolAlm, tolFora). Reimportar a roleta para recalcular.
+- Acordo individual de banco de horas (minuta para análise): https://claude.ai/artifact/LavuAzNNsJtEsm2iddqf1d
+
 ## Lista de implementação (27/11 noite)
 Planilha (Sheets) com 57 itens, prioridade, status e dependências: https://claude.ai/artifact/2e9JqJwpzFZfTF4kcp3eSH
 Pedidos novos de 27/11 22h10:
