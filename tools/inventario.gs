@@ -53,17 +53,29 @@ function copiarInventario() {
   } finally { lock.releaseLock(); }
 }
 
-/* Firestore: 1 chamada (runQuery) traz toda a lista a copiar, só os campos necessários. */
+/* Lista dos arquivos: lê o resumo compactado que o inventário (GitHub) publica em cache/drivelista e cache/drivesal
+   (3 a 5 leituras do banco por rodada, em vez de ler o drive_inv inteiro, que tem dezenas de milhares de documentos). */
+let INV_LISTA = null;
+function invLista() {
+  if (INV_LISTA) return INV_LISTA;
+  const get = path => { const r = UrlFetchApp.fetch(BASE + '/' + path, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+    if (r.getResponseCode() === 404) return null; if (r.getResponseCode() !== 200) throw new Error('Firestore ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 300));
+    return JSON.parse(r.getContentText()).fields || {}; };
+  const ler = nome => {
+    const meta = get('cache/' + nome); if (!meta) return [];
+    const partes = +((meta.partes || {}).integerValue || 0); let bytes = [];
+    for (let k = 0; k < partes; k++) { const f = get('cache/' + nome + '_' + k); bytes = bytes.concat(Utilities.base64Decode((f.d || {}).bytesValue || '')); }
+    if (!bytes.length) return [];
+    return JSON.parse(Utilities.ungzip(Utilities.newBlob(bytes, 'application/x-gzip')).getDataAsString('UTF-8'));
+  };
+  INV_LISTA = ler('drivelista').concat(ler('drivesal'));
+  return INV_LISTA;
+}
+/* o que copiar: arquivo com dono (ativo, ex-funcionário ou sem cadastro), que ainda não está no destino e não é duplicado */
 function invListar() {
-  const body = { structuredQuery: {
-    from: [{ collectionId: 'drive_inv' }],
-    where: { fieldFilter: { field: { fieldPath: 'acao' }, op: 'EQUAL', value: { stringValue: 'copiar' } } },
-    select: { fields: ['id', 'pkey', 'pnome', 'pcpf', 'pst', 'destino', 'area', 'tipo', 'nrs', 'data', 'validade', 'caminho', 'metodo', 'salario'].map(f => ({ fieldPath: f })) }
-  } };
-  const r = UrlFetchApp.fetch(BASE + ':runQuery', { method: 'post', contentType: 'application/json', payload: JSON.stringify(body),
-    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
-  if (r.getResponseCode() !== 200) throw new Error('Firestore ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 300));
-  return JSON.parse(r.getContentText()).filter(x => x.document).map(x => val({ mapValue: { fields: x.document.fields || {} } }));
+  return invLista().filter(o => ['pessoa', 'morto', 'morto_semcad'].includes(o.destino) && ['aguarda_copia', 'conferir_manual'].includes(o.sit))
+    .map(o => ({ id: o.id, pkey: o.pkey || '', pnome: o.pnome || '', pcpf: String(o.pkey || '').indexOf('cpf_') === 0 ? String(o.pkey).slice(4) : '', pst: o.pst || '',
+      destino: o.destino, area: o.area || 'RH', tipo: o.tipo || '', nrs: [], data: o.data || '', validade: o.validade || '', caminho: o.caminho || '', metodo: o.metodo || '', salario: !!o.salario }));
 }
 
 function invPastaDestino(d, ctl, cache) {
@@ -125,13 +137,8 @@ function instalarMapa() {
   mapaGeral();
 }
 function mapaGeral() {
-  const body = { structuredQuery: { from: [{ collectionId: 'drive_inv' }],
-    where: { fieldFilter: { field: { fieldPath: 'acao' }, op: 'EQUAL', value: { stringValue: 'revisar' } } },
-    select: { fields: ['id', 'arquivo', 'pasta', 'tipo', 'data', 'tam', 'mod', 'resumo'].map(f => ({ fieldPath: f })) } } };
-  const r = UrlFetchApp.fetch(BASE + ':runQuery', { method: 'post', contentType: 'application/json', payload: JSON.stringify(body),
-    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
-  if (r.getResponseCode() !== 200) throw new Error('Firestore ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 300));
-  const docs = JSON.parse(r.getContentText()).filter(x => x.document).map(x => val({ mapValue: { fields: x.document.fields || {} } }));
+  // arquivos sem dono (situação "decidir"), do resumo compactado (poucas leituras)
+  const docs = invLista().filter(o => o.sit === 'decidir').map(o => ({ id: o.id, arquivo: o.arquivo, pasta: o.caminho, tipo: o.tipo, data: o.data, tam: o.tam, mod: o.mod, resumo: '' }));
   const ss = mapaPlanilha();
   // Arquivos: acrescenta só os novos
   const shA = ss.getSheetByName('Arquivos'); const ja = new Set(); const nA = shA.getLastRow();
@@ -171,7 +178,7 @@ function mapaPlanilha() {
  * Custo: ~1 chamada por 300 documentos.
  */
 const BK_PASTA = '_BACKUP DO BANCO';
-const BK_PULAR = ['partes', 'push_estado']; // pedaços de arquivo (base64) e controle interno
+const BK_PULAR = ['partes', 'push_estado', 'drive_inv', 'cache', 'apagados']; // drive_inv e cache são refeitos pelo inventário (dezenas de milhares de leituras) // pedaços de arquivo (base64) e controle interno
 function instalarBackupBanco() {
   ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === 'backupBanco') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('backupBanco').timeBased().everyDays(1).atHour(2).create();

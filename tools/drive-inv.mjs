@@ -320,7 +320,7 @@ const L = [], LS = [];
 for (const [id, o] of ja) {
   if (o.arquivo === undefined) continue;
   const ehDup = principal.has(id);
-  const r = Object.assign({ id }, o, { sit: ehDup ? (dest.has(o.md5) ? 'pode_excluir' : 'duplicado') : sit(id, o), dupDe: ehDup ? principal.get(id) : undefined, copia: o.md5 && dest.has(o.md5) ? dest.get(o.md5) : '', dec: (dec.get(id) || {}).dec || '' });
+  const r = Object.assign({ id, area: SEG.has(o.tipo) ? 'Segurança' : 'RH' }, o, { sit: ehDup ? (dest.has(o.md5) ? 'pode_excluir' : 'duplicado') : sit(id, o), dupDe: ehDup ? principal.get(id) : undefined, copia: o.md5 && dest.has(o.md5) ? dest.get(o.md5) : '', dec: (dec.get(id) || {}).dec || '' });
   tot.arquivos++; tot.bytes += +o.tam || 0;
   [['via', o.via || '?'], ['destino', o.destino || '?'], ['sit', r.sit], ['tipo', o.tipo || 'OUTROS']].forEach(([k, v]) => tot[k][v] = (tot[k][v] || 0) + 1);
   (o.salario ? LS : L).push(r);
