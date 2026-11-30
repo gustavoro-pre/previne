@@ -515,7 +515,7 @@ async function emPdf(blob, arq) {
     return doc.output('blob');
   } catch (e) { return null; } finally { URL.revokeObjectURL(url); }
 }
-/* pacote ZIP com CPF, RG/CNH, ASO, integração, NRs/certificados e ficha cadastral (sem salário), tudo em PDF e na mesma pasta */
+/* pacote ZIP com CPF, RG/CNH, ASO, integração, NRs/certificados (enviados + externos do portal), OS, ficha/termo de EPI e ficha cadastral (sem salário), tudo em PDF e na mesma pasta */
 async function baixarPacote(a, btn) {
   const txt = btn.textContent; btn.disabled = true; btn.textContent = 'Juntando…';
   try {
@@ -534,7 +534,24 @@ async function baixarPacote(a, btn) {
     if (!await add('03 ASO', 'ASO admissional', (etp(a).aso || {}).arq, 'aso')) falta.push('ASO');
     if (!await add('04 Integração', 'Integração', (etp(a).integ || {}).arq, 'integ')) falta.push('Integração');
     const nr = await add('05 NRs e certificados', 'Certificado', docs.cursos, 'cursos'); const rp = await add('05 NRs e certificados', 'Registro profissional', docs.registro, 'registro');
-    if (!nr && !rp) falta.push('NRs e certificados');
+    // certificados de treinamentos externos (NRs etc.) já lançados no portal para este funcionário, com o arquivo anexado
+    let nExt = 0;
+    if (a.funcionarioId) { try { const q = await db.collection('trein_ext').where('funcionarioId', '==', a.funcionarioId).get();
+      for (const d of q.docs) { const x = d.data(); if (!x.arquivoId) continue;
+        try { const m = (await db.doc('arquivos/' + x.arquivoId).get()).data(); if (!m) continue; let b64 = '';
+          for (let i = 0; i < (+m.partes || 0); i++) b64 += (await db.doc(`arquivos/${x.arquivoId}/p/${i}`).get()).data().d;
+          const bin = atob(b64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          const blob = new Blob([u8], { type: m.tipo || '' }); const info = { nome: m.nome || x.arquivoNome || '', tipo: m.tipo || '' }; const pdf = await emPdf(blob, info);
+          nExt++; zip.file(limpa('Certificado ' + (x.tipo || 'treinamento') + (x.termino || x.inicio ? ' ' + fmtD(x.termino || x.inicio).replace(/\//g, '-') : '') + ' - ' + a.nome) + (pdf ? '.pdf' : ext(info)), pdf || blob);
+        } catch (e) {} } } catch (e) {} }
+    if (!nr && !rp && !nExt) falta.push('NRs e certificados');
+    // OS, ficha e termo de EPI e demais documentos para assinatura (com a assinatura eletrônica, se já assinados)
+    const ids = Object.keys(a.assinar || {});
+    if (ids.length) { btn.textContent = 'Juntando OS e ficha de EPI…'; CAPT = [];
+      try { for (const id of ids) { try { await pdfDoc(a, id); } catch (e) {} } } finally { const cap = CAPT; CAPT = null; cap.forEach(f => zip.file(limpa(f.nome.replace(/\.pdf$/i, '')) + '.pdf', f.blob)); } }
+    const tits = ids.map(id => norm(tituloDoc(a, id)));
+    if (!tits.some(t => /\bos\b|ordem de servic/.test(t))) falta.push('OS (ordem de serviço)');
+    if (!tits.some(t => /ficha/.test(t) && /epi/.test(t))) falta.push('Ficha de EPI');
     btn.textContent = 'Gerando a ficha…';
     try { const f = await fichaPdf(a, {}); zip.file(limpa(f.nome || ('Ficha cadastral - ' + a.nome + '.pdf')), f.blob); } catch (e) { falta.push('Ficha cadastral (não foi possível gerar)'); }
     if (falta.length) zip.file('LEIA-ME - o que falta.txt', 'Documentos de ' + a.nome + ' (' + new Date().toLocaleString('pt-BR') + ')\r\n\r\nNão encontrados no portal:\r\n- ' + falta.join('\r\n- ') + '\r\n');
