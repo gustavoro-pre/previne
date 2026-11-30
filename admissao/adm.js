@@ -498,7 +498,24 @@ function envioContab(a) {
     } catch (e) { console.error(e); b.disabled = false; st.textContent = ''; toast('Não foi possível agendar: ' + (e.message || e), 'bad'); }
   };
 }
-/* pacote ZIP com CPF, RG/CNH, ASO, integração, NRs/certificados e ficha cadastral (sem salário) */
+/* imagem (foto do documento) → PDF A4, ajustada à página; PDF fica como está; outro formato devolve null (vai no original) */
+async function emPdf(blob, arq) {
+  const t = str((arq && arq.tipo) || blob.type), n = str(arq && arq.nome);
+  if (/pdf/i.test(t) || /\.pdf$/i.test(n)) return blob;
+  if (!/^image\//i.test(t) && !/\.(jpe?g|png|webp|heic)$/i.test(n)) return null;
+  await loadPDF();
+  const url = URL.createObjectURL(blob);
+  try {
+    const im = await new Promise((ok, er) => { const i = new Image(); i.onload = () => ok(i); i.onerror = er; i.src = url; });
+    const cv = document.createElement('canvas'); const k = Math.min(1, 2000 / Math.max(im.width, im.height)); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
+    const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(im, 0, 0, cv.width, cv.height);
+    const deitada = cv.width > cv.height; const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: deitada ? 'landscape' : 'portrait' });
+    const W = deitada ? 297 : 210, H = deitada ? 210 : 297, m = 8; const r = Math.min((W - 2 * m) / cv.width, (H - 2 * m) / cv.height); const w = cv.width * r, h = cv.height * r;
+    doc.addImage(cv.toDataURL('image/jpeg', 0.88), 'JPEG', (W - w) / 2, (H - h) / 2, w, h);
+    return doc.output('blob');
+  } catch (e) { return null; } finally { URL.revokeObjectURL(url); }
+}
+/* pacote ZIP com CPF, RG/CNH, ASO, integração, NRs/certificados e ficha cadastral (sem salário), tudo em PDF e na mesma pasta */
 async function baixarPacote(a, btn) {
   const txt = btn.textContent; btn.disabled = true; btn.textContent = 'Juntando…';
   try {
@@ -507,8 +524,8 @@ async function baixarPacote(a, btn) {
     const ext = arq => (str(arq.nome).match(/\.[a-z0-9]+$/i) || [''])[0] || (/pdf/.test(arq.tipo) ? '.pdf' : '.jpg');
     const add = async (pasta, titulo, lista, slot) => {
       if (!lista || !lista.length) return false;
-      for (let i = 0; i < lista.length; i++) { const arq = lista[i]; const blob = await ADM.ler(arq, slot, getPart(a.id));
-        zip.file(limpa(titulo + (lista.length > 1 ? ' ' + (i + 1) : '') + ' - ' + a.nome) + ext(arq), blob); }
+      for (let i = 0; i < lista.length; i++) { const arq = lista[i]; const blob = await ADM.ler(arq, slot, getPart(a.id)); const pdf = await emPdf(blob, arq);
+        zip.file(limpa(titulo + (lista.length > 1 ? ' ' + (i + 1) : '') + ' - ' + a.nome) + (pdf ? '.pdf' : ext(arq)), pdf || blob); }
       return true;
     };
     btn.textContent = 'Juntando documentos…';
