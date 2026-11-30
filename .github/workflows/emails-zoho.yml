@@ -1,0 +1,79 @@
+name: "Leitura dos e-mails exportados do Zoho (Drive compartilhado)"
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/emails-zoho.mjs'
+      - '.github/workflows/emails-zoho.yml'
+permissions:
+  contents: read
+concurrency:
+  group: emails-zoho
+  cancel-in-progress: false
+jobs:
+  listar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      ids: ${{ steps.l.outputs.ids }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - id: l
+        name: Listar os arquivos
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: listar
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 googleapis@144 mailparser@3 --no-audit --no-fund >/dev/null
+          node emails-zoho.mjs
+  ler:
+    needs: listar
+    if: ${{ needs.listar.outputs.ids != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        id: ${{ fromJson(needs.listar.outputs.ids) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Ler um arquivo
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: ler
+          ARQ_ID: ${{ matrix.id }}
+          NODE_OPTIONS: --max-old-space-size=6000
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 googleapis@144 mailparser@3 --no-audit --no-fund >/dev/null
+          node emails-zoho.mjs
+  juntar:
+    needs: ler
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Juntar e resumir
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: juntar
+          NODE_OPTIONS: --max-old-space-size=6000
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 googleapis@144 mailparser@3 --no-audit --no-fund >/dev/null
+          node emails-zoho.mjs
