@@ -125,6 +125,17 @@ function render() {
         : crc.frente ? `CRC${crc.numero ? ' nº ' + esc(crc.numero) : ''}${crc.validade ? ' · validade ' + fmtD(crc.validade) : ''}${venc ? ' · <b style="color:var(--bad)">vencida</b>' : ''}${crc.verso ? ' · frente e verso' : ''}` : '<span style="color:var(--bad)">sem CRC guardada</span>'}</span></span>
       ${PODE ? `<button class="btn sm ghost" data-edit="${esc(f.id)}" type="button">${etq ? 'Foto e dados' : 'Guardar CRC'}</button>` : ''}</label>`; };
   const nSel = [...V.sel].filter(id => L.some(f => f.id === id)).length;
+  const aRev = ativos().filter(f => C(f.id).foto && C(f.id).fotoRevisar).length;
+  if (etq && V.rev) {
+    const R = L.filter(f => C(f.id).foto).sort((a, b) => (C(b.id).fotoRevisar ? 1 : 0) - (C(a.id).fotoRevisar ? 1 : 0) || norm(a.nome).localeCompare(norm(b.nome)));
+    $('#body').innerHTML = `<div class="card"><div class="ct">Revisar fotos</div><p class="cs">Fotos achadas automaticamente nas pastas do Drive. Confira se é a pessoa: <b>Certa</b> confirma, <b>Não é ela</b> tira a foto (a etiqueta sai com o espaço em branco) e <b>Trocar</b> deixa enviar outra. Faltam revisar: <b>${aRev}</b>.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="busca" placeholder="Buscar nome" value="${esc(V.busca)}" style="flex:1;min-width:180px;padding:9px;border:1px solid #cfd4dc;border-radius:8px"><button class="btn sm ghost" data-rev type="button">Voltar à lista</button></div></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">${R.map(f => { const c = C(f.id); return `<div class="card" style="margin:0;padding:10px;text-align:center;${c.fotoRevisar ? 'border:2px solid #eab308' : ''}">
+        <img src="${c.foto}" style="width:130px;height:165px;object-fit:cover;border-radius:8px"><div style="font-size:13px;margin:6px 0;min-height:34px"><b>${esc(f.nome)}</b></div>
+        ${c.fotoRevisar ? '<div style="font-size:11px;color:#a16207;margin-bottom:6px">a revisar</div>' : '<div style="font-size:11px;color:#2e9e5b;margin-bottom:6px">conferida</div>'}
+        ${PODE ? `<div style="display:flex;gap:4px;justify-content:center;flex-wrap:wrap"><button class="btn sm" data-fok="${esc(f.id)}" type="button">Certa</button><button class="btn sm ghost" data-fnao="${esc(f.id)}" type="button" style="color:var(--bad)">Não é ela</button><button class="btn sm ghost" data-edit="${esc(f.id)}" type="button">Trocar</button></div>` : ''}</div>`; }).join('') || '<p class="cs">Nenhuma foto.</p>'}</div>`;
+    return;
+  }
   $('#body').innerHTML = `<div class="card"><div class="ct">${etq ? 'Etiqueta de bloqueio' : 'CRC da ArcelorMittal'}</div>
     <p class="cs">${etq ? `No modelo da Previne: verso "EQUIPAMENTO BLOQUEADO" em cima e frente com foto e dados embaixo, para dobrar. Duas por folha A4. Telefone: ${esc(D.tel)}${PODE ? ' <button class="btn sm ghost" data-tel type="button">alterar</button>' : ''}.`
       : 'A CRC é emitida pela ArcelorMittal: aqui só se guarda a imagem de cada funcionário (frente e verso) e se imprimem várias numa folha A4, no tamanho de cartão (85,6 × 54 mm).'}</p>
@@ -133,6 +144,7 @@ function render() {
       <button class="btn sm ghost" data-todos type="button">${nSel && nSel === L.length ? 'Desmarcar todos' : 'Marcar todos'}</button>
       ${etq ? `<label style="font-size:13px">Cópias por pessoa <input id="copias" type="number" min="1" max="6" value="${V.copias}" style="width:54px;padding:6px;border:1px solid #cfd4dc;border-radius:8px"></label>` : ''}
       <button class="btn sm primary" data-pdf type="button" ${nSel ? '' : 'disabled'}>Gerar PDF (${nSel})</button>
+      ${etq ? `<button class="btn sm ${aRev ? 'warn' : 'ghost'}" data-rev type="button">Revisar fotos${aRev ? ' (' + aRev + ')' : ''}</button>` : ''}
     </div></div>
     <div class="card">${L.length ? L.map(linha).join('') : '<p class="cs">Nenhum funcionário ativo encontrado.</p>'}</div>`;
 }
@@ -149,7 +161,7 @@ function editar(fid) {
       <button class="btn big primary" id="ed-ok" type="button">Salvar</button>`);
     let foto = c.foto || '';
     $('#ed-foto').onchange = async e => { const fl = e.target.files[0]; if (!fl) return; foto = await reduzir(fl, 520, 0.85); $('#ed-fv').style.backgroundImage = `url(${foto})`; };
-    $('#ed-ok').onclick = async () => { try { await db.doc('cart/' + fid).set({ foto, matTag: $('#ed-mat').value.trim(), funcaoTag: $('#ed-fun').value.trim(), atualizadoEm: new Date().toISOString() }, { merge: true }); toast('Salvo.', 'ok'); fechar(); } catch (e) { toast('Não foi possível salvar (permissão?).', 'bad'); } };
+    $('#ed-ok').onclick = async () => { try { await db.doc('cart/' + fid).set({ foto, fotoRevisar: false, matTag: $('#ed-mat').value.trim(), funcaoTag: $('#ed-fun').value.trim(), atualizadoEm: new Date().toISOString() }, { merge: true }); toast('Salvo.', 'ok'); fechar(); } catch (e) { toast('Não foi possível salvar (permissão?).', 'bad'); } };
   } else {
     sheet(`<div class="top"><h2>CRC · ${esc(f.nome)}</h2><button class="btn sm ghost" id="m-x" type="button">Fechar</button></div>
       <label>Frente (foto ou imagem escaneada)</label><input type="file" id="cr-f" accept="image/*" style="${inp}"><img id="cr-fv" src="${crc.frente || ''}" style="max-width:100%;${crc.frente ? '' : 'display:none'}">
@@ -173,6 +185,12 @@ document.addEventListener('click', async e => {
   const pd = e.target.closest('[data-pdf]'); if (pd) { const L = ativos().filter(f => V.sel.has(f.id)); pd.disabled = true; pd.textContent = 'Gerando…';
     try { V.tab === 'etq' ? await pdfEtiquetas(L, Math.max(1, Math.min(6, +V.copias || 2))) : await pdfCrc(L); } catch (er) { console.error(er); toast('Não foi possível gerar o PDF.', 'bad'); }
     render(); return; }
+  if (e.target.closest('[data-rev]')) { V.rev = !V.rev; render(); return; }
+  const fo = e.target.closest('[data-fok]'), fn = e.target.closest('[data-fnao]');
+  if (fo || fn) { const id = (fo || fn).dataset[fo ? 'fok' : 'fnao'];
+    if (fn && !confirm('Tirar esta foto da etiqueta?')) return;
+    try { await db.doc('cart/' + id).set(fo ? { fotoRevisar: false, fotoConferidaEm: new Date().toISOString() } : { foto: '', fotoRevisar: false, fotoRecusada: true, atualizadoEm: new Date().toISOString() }, { merge: true }); } catch (er) { toast('Não foi possível salvar.', 'bad'); }
+    return; }
   if (e.target.id === 'modal') fechar();
 });
 document.addEventListener('change', e => {

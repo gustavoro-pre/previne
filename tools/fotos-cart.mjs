@@ -15,7 +15,7 @@ const so = v => String(v || '').replace(/\D/g, '');
 const F = new Map(), porCpf = new Map();
 (await db.collection('funcionarios').get()).forEach(d => { const f = Object.assign({ id: d.id }, d.data()); F.set(d.id, f); if (so(f.cpf).length === 11) porCpf.set(so(f.cpf), f); });
 const ativo = f => f && f.ativo !== false && !/DESLIG|DEMIT|INATIV/i.test(String(f.status || f.situacao || ''));
-const comFoto = new Set(); (await db.collection('cart').get()).forEach(d => { if ((d.data() || {}).foto) comFoto.add(d.id); });
+const comFoto = new Set(); (await db.collection('cart').get()).forEach(d => { const x = d.data() || {}; if (x.foto || x.fotoRecusada) comFoto.add(d.id); }); // foto recusada na revisão não volta
 const q = await db.collection('drive_inv').where('destino', '==', 'pessoa').select('pkey', 'arquivo', 'mime', 'tipo', 'mod', 'tam', 'caminho').get();
 const cand = new Map(); // fid -> melhor arquivo
 const ehImg = o => /^image\/(jpeg|png|webp)/.test(o.mime || '') || /\.(jpe?g|png|webp)$/i.test(o.arquivo || '');
