@@ -401,7 +401,7 @@ if (typeof window !== 'undefined') (() => {
       if (!trab.length) return;
       const ap = trab.filter(x => x.med && (+x.med.h > 0 || x.med.abono)), ab = trab.filter(x => x.med && x.med.abono), sem = trab.filter(x => !(x.med && (+x.med.h > 0 || x.med.abono)));
       const stN = k => k.replace(/^Apontamento /, '').replace(/^Apontado /, '').replace(/Restrição/, 'restr.').replace(/Pendente Aprovação/, 'pendente');
-      const fora = m => Object.keys((m && m.st) || {}).filter(k => k && !/ENVIADO SAP/i.test(k));
+      const fora = m => Object.keys((m && m.st) || {}).filter(k => k && k !== '—' && !/ENVIADO SAP/i.test(k));
       const rep = p.dias.filter(x => x.med && x.med.nRep), naoSap = p.dias.filter(x => x.med && fora(x.med).length);
       const c = {}; trab.forEach(x => c[x.rol.loc] = (c[x.rol.loc] || 0) + 1); const base = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
       rows.push([p.nome, p.pn, base ? (LOCN[base[0]] || base[0]) : '—', trab.length, ap.length, ab.length, sem.length, trab.length ? ap.length / trab.length : null, sem.length ? 'Não' : 'Sim',
