@@ -1,0 +1,23 @@
+name: "Cadastro de funcionários a partir do extrato (lista em JSON no Drive compartilhado)"
+on:
+  workflow_dispatch:
+    inputs:
+      arq:
+        description: "ID do JSON no Drive compartilhado"
+        required: true
+permissions:
+  contents: read
+jobs:
+  gravar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          ARQ: ${{ github.event.inputs.arq }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && node func-extrato.mjs
