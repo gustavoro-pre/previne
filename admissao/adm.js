@@ -508,7 +508,7 @@ async function baixarPacote(a, btn) {
     const add = async (pasta, titulo, lista, slot) => {
       if (!lista || !lista.length) return false;
       for (let i = 0; i < lista.length; i++) { const arq = lista[i]; const blob = await ADM.ler(arq, slot, getPart(a.id));
-        zip.file(limpa(pasta) + '/' + limpa(titulo + (lista.length > 1 ? ' ' + (i + 1) : '') + ' - ' + a.nome) + ext(arq), blob); }
+        zip.file(limpa(titulo + (lista.length > 1 ? ' ' + (i + 1) : '') + ' - ' + a.nome) + ext(arq), blob); }
       return true;
     };
     btn.textContent = 'Juntando documentos…';
@@ -519,7 +519,7 @@ async function baixarPacote(a, btn) {
     const nr = await add('05 NRs e certificados', 'Certificado', docs.cursos, 'cursos'); const rp = await add('05 NRs e certificados', 'Registro profissional', docs.registro, 'registro');
     if (!nr && !rp) falta.push('NRs e certificados');
     btn.textContent = 'Gerando a ficha…';
-    try { const f = await fichaPdf(a, {}); zip.file('06 Ficha cadastral/' + limpa(f.nome || ('Ficha cadastral - ' + a.nome + '.pdf')), f.blob); } catch (e) { falta.push('Ficha cadastral (não foi possível gerar)'); }
+    try { const f = await fichaPdf(a, {}); zip.file(limpa(f.nome || ('Ficha cadastral - ' + a.nome + '.pdf')), f.blob); } catch (e) { falta.push('Ficha cadastral (não foi possível gerar)'); }
     if (falta.length) zip.file('LEIA-ME - o que falta.txt', 'Documentos de ' + a.nome + ' (' + new Date().toLocaleString('pt-BR') + ')\r\n\r\nNão encontrados no portal:\r\n- ' + falta.join('\r\n- ') + '\r\n');
     btn.textContent = 'Compactando…';
     const blob = await zip.generateAsync({ type: 'blob' });
