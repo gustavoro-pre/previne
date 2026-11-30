@@ -400,16 +400,20 @@ if (typeof window !== 'undefined') (() => {
       const apontSemRol = p.dias.filter(x => x.med && (+x.med.h > 0) && !(x.rol && !x.rol.so1)).length;
       if (!trab.length) return;
       const ap = trab.filter(x => x.med && (+x.med.h > 0 || x.med.abono)), ab = trab.filter(x => x.med && x.med.abono), sem = trab.filter(x => !(x.med && (+x.med.h > 0 || x.med.abono)));
+      const stN = k => k.replace(/^Apontamento /, '').replace(/^Apontado /, '').replace(/Restrição/, 'restr.').replace(/Pendente Aprovação/, 'pendente');
+      const fora = m => Object.keys((m && m.st) || {}).filter(k => k && !/ENVIADO SAP/i.test(k));
+      const rep = p.dias.filter(x => x.med && x.med.nRep), naoSap = p.dias.filter(x => x.med && fora(x.med).length);
       const c = {}; trab.forEach(x => c[x.rol.loc] = (c[x.rol.loc] || 0) + 1); const base = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
       rows.push([p.nome, p.pn, base ? (LOCN[base[0]] || base[0]) : '—', trab.length, ap.length, ab.length, sem.length, trab.length ? ap.length / trab.length : null, sem.length ? 'Não' : 'Sim',
-        sem.map(x => dm(x.d)).join(', '), ab.map(x => dm(x.d)).join(', '), apontSemRol]);
+        sem.map(x => dm(x.d)).join(', '), ab.map(x => dm(x.d)).join(', '), apontSemRol,
+        rep.length, rep.map(x => dm(x.d)).join(', '), naoSap.length, naoSap.map(x => dm(x.d) + ' ' + fora(x.med).map(stN).join('/')).join(', ')]);
       if (P.length === 1) det = p;
     });
     rows.sort((a, b) => (a[8] === b[8] ? 0 : a[8] === 'Não' ? -1 : 1) || b[6] - a[6]);
     const nao = rows.filter(r => r[8] === 'Não').length;
-    let html = barraPer() + `<p class="cs" style="margin:0 0 8px">Dia trabalhado = dia com entrada e saída na roleta (1 h ou mais)${M.loc ? ' em ' + LOCN[M.loc] : ''}. Apontado = teve horas no portalRDO (fora reprovadas) ou abono. Abono = restrição "ABONO…" ou "LIBERALIDADE DO CLIENTE".
+    let html = barraPer() + `<p class="cs" style="margin:0 0 8px">Dia trabalhado = dia com entrada e saída na roleta (1 h ou mais)${M.loc ? ' em ' + LOCN[M.loc] : ''}. Apontado = teve horas no portalRDO (fora reprovadas) ou abono. Abono = restrição "ABONO…" ou "LIBERALIDADE DO CLIENTE". As últimas colunas mostram os dias com lançamento reprovado e os dias com status diferente de "BM Enviado SAP" (aprovado, consolidado, apontado com/sem restrição, pendente…).
       <b>${rows.length - nao}</b> funcionário(s) com todos os dias apontados e <b style="color:#d93025">${nao}</b> com dias sem apontamento. Busque um nome para ver o dia a dia.</p>`
-      + tab(`Apontado × trabalhado · ${M.de} a ${M.ate}`, [{ t: 'Funcionário' }, { t: 'PN' }, { t: 'Base' }, { t: 'Dias trabalhados', tipo: 'n' }, { t: 'Dias apontados', tipo: 'n' }, { t: 'Dias com abono', tipo: 'n' }, { t: 'Dias sem apontamento', tipo: 'n' }, { t: '% apontado', tipo: 'pct' }, { t: 'Todos apontados?' }, { t: 'Dias sem apontamento (datas)' }, { t: 'Dias de abono (datas)' }, { t: 'Apontado sem roleta', tipo: 'n' }], rows,
+      + tab(`Apontado × trabalhado · ${M.de} a ${M.ate}`, [{ t: 'Funcionário' }, { t: 'PN' }, { t: 'Base' }, { t: 'Dias trabalhados', tipo: 'n' }, { t: 'Dias apontados', tipo: 'n' }, { t: 'Dias com abono', tipo: 'n' }, { t: 'Dias sem apontamento', tipo: 'n' }, { t: '% apontado', tipo: 'pct' }, { t: 'Todos apontados?' }, { t: 'Dias sem apontamento (datas)' }, { t: 'Dias de abono (datas)' }, { t: 'Apontado sem roleta', tipo: 'n' }, { t: 'Dias com reprovação', tipo: 'n' }, { t: 'Datas reprovadas' }, { t: 'Dias não enviados ao SAP', tipo: 'n' }, { t: 'Datas e status (≠ BM Enviado SAP)' }], rows,
         { html: { 8: v => `<b style="color:${v === 'Sim' ? '#2e9e5b' : '#d93025'}">${esc(v)}</b>` } });
     if (det) {
       const dr = det.dias.filter(x => x.rol || x.med).map(x => { const m = x.med || {}, r = x.rol || {}; const trab = r && !r.so1 && (+r.h || 0) >= 1;
