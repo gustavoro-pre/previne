@@ -498,6 +498,36 @@ function envioContab(a) {
     } catch (e) { console.error(e); b.disabled = false; st.textContent = ''; toast('Não foi possível agendar: ' + (e.message || e), 'bad'); }
   };
 }
+/* pacote ZIP com CPF, RG/CNH, ASO, integração, NRs/certificados e ficha cadastral (sem salário) */
+async function baixarPacote(a, btn) {
+  const txt = btn.textContent; btn.disabled = true; btn.textContent = 'Juntando…';
+  try {
+    await fcLoad('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js', () => window.JSZip);
+    const zip = new window.JSZip(); const docs = (a.cand || {}).docs || {}; const falta = []; const limpa = t => str(t).replace(/[\\/:*?"<>|]+/g, ' ').trim();
+    const ext = arq => (str(arq.nome).match(/\.[a-z0-9]+$/i) || [''])[0] || (/pdf/.test(arq.tipo) ? '.pdf' : '.jpg');
+    const add = async (pasta, titulo, lista, slot) => {
+      if (!lista || !lista.length) return false;
+      for (let i = 0; i < lista.length; i++) { const arq = lista[i]; const blob = await ADM.ler(arq, slot, getPart(a.id));
+        zip.file(limpa(pasta) + '/' + limpa(titulo + (lista.length > 1 ? ' ' + (i + 1) : '') + ' - ' + a.nome) + ext(arq), blob); }
+      return true;
+    };
+    btn.textContent = 'Juntando documentos…';
+    if (!await add('01 CPF', 'CPF', docs.cpf, 'cpf')) falta.push('CPF (arquivo separado não enviado; o número costuma estar no RG/CNH)');
+    if (!await add('02 RG ou CNH', 'RG-CNH', docs.rg, 'rg')) falta.push('RG ou CNH');
+    if (!await add('03 ASO', 'ASO admissional', (etp(a).aso || {}).arq, 'aso')) falta.push('ASO');
+    if (!await add('04 Integração', 'Integração', (etp(a).integ || {}).arq, 'integ')) falta.push('Integração');
+    const nr = await add('05 NRs e certificados', 'Certificado', docs.cursos, 'cursos'); const rp = await add('05 NRs e certificados', 'Registro profissional', docs.registro, 'registro');
+    if (!nr && !rp) falta.push('NRs e certificados');
+    btn.textContent = 'Gerando a ficha…';
+    try { const f = await fichaPdf(a, {}); zip.file('06 Ficha cadastral/' + limpa(f.nome || ('Ficha cadastral - ' + a.nome + '.pdf')), f.blob); } catch (e) { falta.push('Ficha cadastral (não foi possível gerar)'); }
+    if (falta.length) zip.file('LEIA-ME - o que falta.txt', 'Documentos de ' + a.nome + ' (' + new Date().toLocaleString('pt-BR') + ')\r\n\r\nNão encontrados no portal:\r\n- ' + falta.join('\r\n- ') + '\r\n');
+    btn.textContent = 'Compactando…';
+    const blob = await zip.generateAsync({ type: 'blob' });
+    const u = URL.createObjectURL(blob); const l = document.createElement('a'); l.href = u; l.download = limpa('Documentos - ' + a.nome) + '.zip'; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000);
+    toast(falta.length ? 'ZIP baixado. Faltam: ' + falta.map(x => x.split(' (')[0]).join(', ') + '.' : 'ZIP baixado com todos os documentos.', falta.length ? '' : 'ok');
+  } catch (e) { console.error(e); toast('Não foi possível montar o ZIP: ' + (e.message || e), 'bad'); }
+  finally { btn.disabled = false; btn.textContent = txt; }
+}
 async function detalhe(id, refresh) {
   const a = D.adm.find(x => x.id === id); if (!a) return; ABERTO = id;
   if (refresh) { const ae = document.activeElement; if (SUJO || (ae && ae.closest && ae.closest('#sheet') && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) return; }
@@ -528,7 +558,7 @@ async function detalhe(id, refresh) {
       <div style="margin-top:6px"><label>Comprovante da integração (lista de presença, certificado ou foto)</label>${((e.integ || {}).arq || []).length ? `<div class="thumbs">${e.integ.arq.map((f, i) => `<button data-verinteg="${i}">${f.thumb ? `<img src="${f.thumb}" alt="">` : 'PDF'}</button>`).join('')}</div>` : ''}${ro ? '' : '<button class="btn sm ghost" id="e-intf" style="margin-top:4px">Anexar integração</button>'}</div></div>
     <div class="etf"><h4>Treinamentos admissionais</h4><div id="m-trein"><p class="note">Carregando…</p></div><div class="grid2"><div><label for="e-te">Enviados em</label><input type="date" id="e-te" value="${esc((e.trein || {}).enviado || '')}" ${ro}></div><div><label for="e-tc">Concluídos em</label><input type="date" id="e-tc" value="${esc((e.trein || {}).concluido || '')}" ${ro}></div></div></div>
     <div class="etf"><h4>Assinaturas e envio</h4><div class="grid3"><div><label for="e-epi">OS e ficha de EPI assinadas</label><input type="date" id="e-epi" value="${esc((e.epi || {}).data || '')}" ${ro}></div><div><label for="e-adm">Docs admissionais assinados</label><input type="date" id="e-adm" value="${esc((e.admiss || {}).data || '')}" ${ro}></div><div><label for="e-ct">Enviado à contabilidade</label><input type="date" id="e-ct" value="${esc((e.contab || {}).data || '')}" ${ro}></div></div>
-      ${envLista(a)}${PODE ? '<div class="actions" style="justify-content:flex-start;margin-top:6px"><button class="btn sm accent" id="e-env" type="button">Enviar à contabilidade por e-mail…</button><button class="btn sm ghost" id="e-fx" type="button">Baixar ficha cadastral (PDF)</button></div>' : ''}</div>
+      ${envLista(a)}${PODE ? '<div class="actions" style="justify-content:flex-start;margin-top:6px"><button class="btn sm accent" id="e-env" type="button">Enviar à contabilidade por e-mail…</button><button class="btn sm ghost" id="e-fx" type="button">Baixar ficha cadastral (PDF)</button><button class="btn sm ghost" id="e-zip" type="button">Baixar documentos (ZIP)</button></div>' : ''}</div>
     <div class="etf"><h4>Justificativa de atraso ${atrasado(a) ? `<span class="badge ${precisaJust(a) ? 'b-bad' : 'b-ok'}">${precisaJust(a) ? 'obrigatória' : 'preenchida'}</span>` : ''}</h4>
       <div class="grid2"><div><label for="e-jm">Motivo</label><select id="e-jm" ${ro}><option value="">—</option>${['Documentos do candidato', 'Agenda do ASO / clínica', 'Agenda da integração (cliente)', 'Treinamentos', 'Candidato desistiu ou sumiu', 'Aprovação interna', 'Outro'].map(m => `<option ${a.justMotivo === m ? 'selected' : ''}>${m}</option>`).join('')}</select></div><div><label for="e-j">Detalhe</label><input id="e-j" value="${esc(a.justificativa || '')}" ${ro} placeholder="${atrasado(a) ? 'Obrigatório: passou de ' + PRAZO + ' dias' : 'Só se passar de ' + PRAZO + ' dias'}"></div></div></div>
     <h3>Documentos da contratação para assinar</h3>
@@ -566,6 +596,7 @@ async function detalhe(id, refresh) {
   const sv = $('#e-save'); if (sv) sv.onclick = () => salvarEtapas(a);
   const en = $('#e-env'); if (en) en.onclick = () => envioContab(a);
   const fx = $('#e-fx'); if (fx) fx.onclick = () => baixarFichaPdf(a);
+  const zp = $('#e-zip'); if (zp) zp.onclick = () => baixarPacote(a, zp);
   confWire(a);
   if (!refresh) envStatus(a);
   $$('[data-envx]').forEach(b => b.onclick = () => cancelarEnvio(a, b.dataset.envx));
