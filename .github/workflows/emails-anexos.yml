@@ -1,0 +1,67 @@
+name: "Anexos dos e-mails do Zoho (boletins, documentos, financeiro, BRO)"
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/emails-anexos.mjs'
+      - '.github/workflows/emails-anexos.yml'
+permissions:
+  contents: read
+concurrency:
+  group: emails-anexos
+  cancel-in-progress: false
+jobs:
+  preparar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      ids: ${{ steps.p.outputs.ids }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - id: p
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: preparar
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 mailparser@3 exceljs@4 --no-audit --no-fund >/dev/null && node emails-anexos.mjs
+  ler:
+    needs: preparar
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        id: ${{ fromJson(needs.preparar.outputs.ids) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: ler
+          ARQ_ID: ${{ matrix.id }}
+          NODE_OPTIONS: --max-old-space-size=6000
+        run: |
+          sudo apt-get install -y -qq poppler-utils >/dev/null 2>&1 || true
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 mailparser@3 exceljs@4 --no-audit --no-fund >/dev/null && node emails-anexos.mjs
+  juntar:
+    needs: ler
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: juntar
+          NODE_OPTIONS: --max-old-space-size=6000
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 mailparser@3 exceljs@4 --no-audit --no-fund >/dev/null && node emails-anexos.mjs
