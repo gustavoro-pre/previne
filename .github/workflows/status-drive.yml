@@ -1,0 +1,21 @@
+name: "Status do inventário e da cópia (só contagens)"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 --no-audit --no-fund >/dev/null
+          node status-drive.mjs
