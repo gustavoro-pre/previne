@@ -129,7 +129,8 @@ const MEDC = (() => {
       data: col(cab, 'Data', 'Data Apontamento', 'Data do Apontamento'), om: col(cab, 'N Documento', 'Nº Documento', 'N° Documento', 'OM', 'Ordem'),
       trab: col(cab, 'Trab Total', 'Trab.Total', 'Horas', 'Quantidade'), ini: col(cab, 'Hora Inicio', 'Hora Início', 'Inicio'), fim: col(cab, 'Hora Fim', 'Fim', 'Hora Termino'),
       st: col(cab, 'Status'), val: col(cab, 'Total $', 'Total R$', 'Valor Total', 'Valor', 'Total'), contrato: col(cab, 'Contrato'), esp: col(cab, 'Especialidade'),
-      he1: col(cab, 'HE1'), he2: col(cab, 'HE2'), he3: col(cab, 'HE3'), adn: col(cab, 'ADN') };
+      he1: col(cab, 'HE1'), he2: col(cab, 'HE2'), he3: col(cab, 'HE3'), adn: col(cab, 'ADN'),
+      restr: col(cab, 'Restricao', 'Restrição'), just: col(cab, 'Justificativa da Restricao', 'Justificativa da Restrição', 'Justificativa') };
     if (c.pn < 0 || c.data < 0) throw new Error('Não achei as colunas de PN/matrícula e data no acompanhamento.');
     const trabMin = c.trab >= 0 && /TRAB/.test(H[c.trab]);
     const out = {}; let n = 0, ignor = 0; const vistos = new Set();
@@ -142,6 +143,9 @@ const MEDC = (() => {
       const p = out[pn] = out[pn] || { nome: s(r[c.nome]).trim(), esp: c.esp >= 0 ? s(r[c.esp]).trim() : '', dias: {} };
       const x = p.dias[d] = p.dias[d] || { h: 0, hRep: 0, n: 0, nRep: 0, val: 0, valRep: 0, oms: {}, st: {} };
       x.st[st] = (x.st[st] || 0) + 1;
+      // abono: a restrição (ou a justificativa) fala em ABONO ou LIBERALIDADE DO CLIENTE
+      const rj = nk((c.restr >= 0 ? s(r[c.restr]) : '') + ' ' + (c.just >= 0 ? s(r[c.just]) : ''));
+      if (/ABONO|LIBERALIDADE/.test(rj)) { x.abono = true; const t = (c.restr >= 0 ? s(r[c.restr]).trim() : '').slice(0, 80); if (t && t !== '-') x.abonoTxt = t; }
       if (rep) { x.hRep += h; x.nRep++; x.valRep += v; } else { x.h += h; x.n++; x.val += v; if (om) x.oms[om] = +((x.oms[om] || 0) + h).toFixed(2);
         // horas extras (HE1/HE2/HE3) e adicional noturno (ADN): no detalhe vêm em minutos; com vírgula, em horas
         ['he1', 'he2', 'he3', 'adn'].forEach(k => { if (c[k] < 0) return; const raw = s(r[c[k]]).trim(); if (!raw || /^0([.,]0+)?$/.test(raw)) return;
@@ -197,7 +201,7 @@ if (typeof module !== 'undefined') module.exports = MEDC;
 if (typeof window !== 'undefined') (() => {
   const M = { mes: (new Date().toISOString().slice(0, 7)), docs: null, carregando: false, sub: 'mapa', loc: '', grupo: '', busca: '', cfg: { tolMin: 30, almocoMin: 60, almIni: '11:00', almFim: '14:00', tolAlm: 60, tolFora: 15 }, mapa: {}, lista: {}, listaInfo: null, area: '' };
   window.MED = M;
-  const SUBS = { mapa: 'Mapa do mês', func: 'Por funcionário', om: 'Por OM', local: 'Por local', faltam: 'Faltam lançar', rep: 'Reprovados', prev: 'Previsto × realizado', div: 'Medido × ponto × roleta', desc: 'Descontos (saídas da usina)', seq: 'Sequência de OMs', troca: 'Trocas de unidade' };
+  const SUBS = { mapa: 'Mapa do mês', func: 'Por funcionário', om: 'Por OM', local: 'Por local', faltam: 'Faltam lançar', rep: 'Reprovados', prev: 'Previsto × realizado', div: 'Medido × ponto × roleta', desc: 'Descontos (saídas da usina)', seq: 'Sequência de OMs', troca: 'Trocas de unidade', apt: 'Apontado × trabalhado' };
   const COR = { ok: '#2e9e5b', menor: '#f08c00', nao: '#d93025', sempres: '#7b3fbf' };
   const ROT = { ok: 'Medido', menor: 'Medido a menor', nao: 'Não medido', sempres: 'Medido sem presença' };
   const h2 = h => (Math.round((+h || 0) * 100) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
@@ -302,7 +306,7 @@ if (typeof window !== 'undefined') (() => {
       ${kpi('Horas a medir', h2(r.falta))}${kpi('Reprovados', r.nRep + ' · ' + h2(r.hRep) + ' h')}${PODE ? kpi('Valor medido', brl(r.val)) : ''}
     </div>
     <div class="seg" id="med-sub" style="margin-top:12px">${Object.entries(SUBS).map(([k, t]) => `<button data-medsub="${k}" class="${M.sub === k ? 'on' : ''}">${t}</button>`).join('')}</div>
-    <div class="card" style="overflow:auto">${({ mapa: vMapa, func: vFunc, om: vOm, local: vLocal, faltam: vFaltam, rep: vRep, prev: vPrev, div: vDiv, desc: vDesc, seq: vSeq, troca: vTroca })[M.sub](L)}</div>`}`;
+    <div class="card" style="overflow:auto">${({ mapa: vMapa, func: vFunc, om: vOm, local: vLocal, faltam: vFaltam, rep: vRep, prev: vPrev, div: vDiv, desc: vDesc, seq: vSeq, troca: vTroca, apt: vApt })[M.sub](L)}</div>`}`;
   }
   M.render = render;
 
@@ -383,6 +387,38 @@ if (typeof window !== 'undefined') (() => {
       <b>${semAp}</b> ida(s) sem apontamento completo: candidatas a preventiva ou reparo geral não lançado.</p>`
       + tab(`Trocas de unidade · ${M.de} a ${M.ate}`, [{ t: 'Funcionário' }, { t: 'PN' }, { t: 'Base' }, { t: 'Foi para' }, { t: 'Início', tipo: 'data' }, { t: 'Fim', tipo: 'data' }, { t: 'Dias', tipo: 'n' }, { t: 'Dias apontados', tipo: 'n' }, { t: 'Horas roleta', tipo: 'h' }, { t: 'Horas apontadas', tipo: 'h' }, { t: 'OMs apontadas' }, { t: 'Situação' }], rows,
         { html: { 11: v => `<b style="color:${v === 'Apontado' ? '#2e9e5b' : v === 'Sem apontamento' ? '#d93025' : '#f08c00'}">${esc(v)}</b>` } });
+  }
+  /* Apontado × trabalhado: para cada funcionário, os dias em que entrou na usina (roleta) foram apontados no portalRDO?
+     Abono (restrição "ABONO…" ou "LIBERALIDADE DO CLIENTE") conta como apontado, mas aparece separado. */
+  const dm = d => d.slice(8, 10) + '/' + d.slice(5, 7);
+  function vApt() {
+    periodo(); const P = pessoasPer(); ligaPer();
+    if (!P) { carregarPer(); ULT = null; return barraPer() + '<p class="cs">Carregando os meses do período…</p>'; }
+    const rows = []; let det = null;
+    P.forEach(p => {
+      const trab = p.dias.filter(x => x.rol && !x.rol.so1 && (+x.rol.h || 0) >= 1 && (!M.loc || x.rol.loc === M.loc));
+      const apontSemRol = p.dias.filter(x => x.med && (+x.med.h > 0) && !(x.rol && !x.rol.so1)).length;
+      if (!trab.length) return;
+      const ap = trab.filter(x => x.med && (+x.med.h > 0 || x.med.abono)), ab = trab.filter(x => x.med && x.med.abono), sem = trab.filter(x => !(x.med && (+x.med.h > 0 || x.med.abono)));
+      const c = {}; trab.forEach(x => c[x.rol.loc] = (c[x.rol.loc] || 0) + 1); const base = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
+      rows.push([p.nome, p.pn, base ? (LOCN[base[0]] || base[0]) : '—', trab.length, ap.length, ab.length, sem.length, trab.length ? ap.length / trab.length : null, sem.length ? 'Não' : 'Sim',
+        sem.map(x => dm(x.d)).join(', '), ab.map(x => dm(x.d)).join(', '), apontSemRol]);
+      if (P.length === 1) det = p;
+    });
+    rows.sort((a, b) => (a[8] === b[8] ? 0 : a[8] === 'Não' ? -1 : 1) || b[6] - a[6]);
+    const nao = rows.filter(r => r[8] === 'Não').length;
+    let html = barraPer() + `<p class="cs" style="margin:0 0 8px">Dia trabalhado = dia com entrada e saída na roleta (1 h ou mais)${M.loc ? ' em ' + LOCN[M.loc] : ''}. Apontado = teve horas no portalRDO (fora reprovadas) ou abono. Abono = restrição "ABONO…" ou "LIBERALIDADE DO CLIENTE".
+      <b>${rows.length - nao}</b> funcionário(s) com todos os dias apontados e <b style="color:#d93025">${nao}</b> com dias sem apontamento. Busque um nome para ver o dia a dia.</p>`
+      + tab(`Apontado × trabalhado · ${M.de} a ${M.ate}`, [{ t: 'Funcionário' }, { t: 'PN' }, { t: 'Base' }, { t: 'Dias trabalhados', tipo: 'n' }, { t: 'Dias apontados', tipo: 'n' }, { t: 'Dias com abono', tipo: 'n' }, { t: 'Dias sem apontamento', tipo: 'n' }, { t: '% apontado', tipo: 'pct' }, { t: 'Todos apontados?' }, { t: 'Dias sem apontamento (datas)' }, { t: 'Dias de abono (datas)' }, { t: 'Apontado sem roleta', tipo: 'n' }], rows,
+        { html: { 8: v => `<b style="color:${v === 'Sim' ? '#2e9e5b' : '#d93025'}">${esc(v)}</b>` } });
+    if (det) {
+      const dr = det.dias.filter(x => x.rol || x.med).map(x => { const m = x.med || {}, r = x.rol || {}; const trab = r && !r.so1 && (+r.h || 0) >= 1;
+        const sit = trab ? ((+m.h > 0 || m.abono) ? (m.abono ? 'Abono' : 'Apontado') : 'SEM APONTAMENTO') : (+m.h > 0 ? 'Apontado sem roleta' : (r.so1 ? 'Roleta com 1 acesso' : '—'));
+        return [x.d, LOCN[r.loc] || r.loc || '—', r.e ? r.e + '–' + (r.s || '') : '', +r.h || 0, +m.h || 0, Object.keys(m.oms || {}).join(', '), m.abonoTxt || (m.abono ? 'Abono' : ''), Object.keys(m.st || {}).join(' / '), sit]; });
+      html += '<div style="height:16px"></div>' + tab(`Dia a dia · ${det.nome}`, [{ t: 'Data', tipo: 'data' }, { t: 'Unidade' }, { t: 'Roleta' }, { t: 'Horas roleta', tipo: 'h' }, { t: 'Horas apontadas', tipo: 'h' }, { t: 'OMs' }, { t: 'Abono' }, { t: 'Status no portalRDO' }, { t: 'Situação' }], dr,
+        { html: { 8: v => `<b style="color:${v === 'SEM APONTAMENTO' ? '#d93025' : v === 'Abono' ? '#7b3fbf' : v === 'Apontado' ? '#2e9e5b' : '#666'}">${esc(v)}</b>` } });
+    }
+    return html;
   }
   document.addEventListener('change', e => { if (e.target && e.target.id === 'troca-max') { M.trocaMax = +e.target.value || 10; render(); } });
   function vMapa(L) {

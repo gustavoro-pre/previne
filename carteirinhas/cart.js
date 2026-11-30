@@ -38,34 +38,38 @@ function contorno(x, cantosEmCima) {
   if (cantosEmCima) { x.moveTo(c, m); x.lineTo(w - c, m); x.lineTo(w - m, c); x.lineTo(w - m, h - m - 20); x.quadraticCurveTo(w - m, h - m, w - m - 20, h - m); x.lineTo(m + 20, h - m); x.quadraticCurveTo(m, h - m, m, h - m - 20); x.lineTo(m, c); x.closePath(); }
   x.lineWidth = 6; x.strokeStyle = AZ; x.stroke();
 }
-function caixaAtencao(x, y) {
-  const w = FW * PX, bw = 78 * PX, bh = 17 * PX, bx = (w - bw) / 2;
+function caixaAtencao(x, y, alt) {
+  const w = FW * PX, bw = 78 * PX, bh = (alt || 17) * PX, bx = (w - bw) / 2;
   x.fillStyle = '#000'; x.beginPath(); x.roundRect ? x.roundRect(bx, y, bw, bh, 30) : x.rect(bx, y, bw, bh); x.fill();
   x.fillStyle = '#e10600'; x.beginPath(); x.ellipse(w / 2, y + bh / 2, bw / 2 - 30, bh / 2 - 24, 0, 0, Math.PI * 2); x.fill();
   x.lineWidth = 5; x.strokeStyle = '#fff'; x.stroke();
-  x.fillStyle = '#fff'; x.font = `bold ${10 * PX}px "Times New Roman", serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('ATENÇÃO', w / 2, y + bh / 2 + 6);
+  x.fillStyle = '#fff'; x.font = `bold ${(alt ? alt * 0.6 : 10) * PX}px "Times New Roman", serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('ATENÇÃO', w / 2, y + bh / 2 + 6);
   return y + bh;
 }
-async function logo(x, y) { if (!D.logo) return y; try { const im = await carregarImg(D.logo); const h = 13 * PX, w = h * im.width / im.height; x.drawImage(im, (FW * PX - w) / 2, y, w, h); return y + h; } catch (e) { return y; } }
+async function logo(x, y, alt) { if (!D.logo) return y; try { const im = await carregarImg(D.logo); const h = (alt || 13) * PX, w = h * im.width / im.height; x.drawImage(im, (FW * PX - w) / 2, y, w, h); return y + h; } catch (e) { return y; } }
 function textoCentro(x, t, y, tam, fonte) { x.fillStyle = '#000'; x.font = fonte || `900 ${tam * PX}px "Arial Black", Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.fillText(t, FW * PX / 2, y); }
 async function frente(f) {
   const cv = document.createElement('canvas'); cv.width = FW * PX; cv.height = FH * PX; const x = cv.getContext('2d');
   x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); contorno(x, true);
-  let y = await logo(x, 5 * PX); y = caixaAtencao(x, y + 4 * PX) + 9 * PX;
-  textoCentro(x, 'ESTE DISPOSITIVO SOMENTE', y, 0, `bold ${4.3 * PX}px Arial, sans-serif`); textoCentro(x, 'PODERÁ SER LIGADO POR:', y + 5.5 * PX, 0, `bold ${4.3 * PX}px Arial, sans-serif`);
-  y += 9 * PX; const pw = 30 * PX, ph = 38 * PX;
+  // frente com a foto maior (42 x 53 mm), cantos arredondados e moldura azul; recorte puxado para cima, para não cortar a cabeça
+  let y = await logo(x, 4 * PX, 10); y = caixaAtencao(x, y + 2.5 * PX, 13) + 6.5 * PX;
+  textoCentro(x, 'ESTE DISPOSITIVO SOMENTE', y, 0, `bold ${4.1 * PX}px Arial, sans-serif`); textoCentro(x, 'PODERÁ SER LIGADO POR:', y + 5 * PX, 0, `bold ${4.1 * PX}px Arial, sans-serif`);
+  y += 8 * PX; const pw = 42 * PX, ph = 53 * PX, px = (FW * PX - pw) / 2, rr = 3 * PX;
+  const moldura = () => { x.beginPath(); x.roundRect ? x.roundRect(px, y, pw, ph, rr) : x.rect(px, y, pw, ph); };
   const foto = C(f.id).foto;
-  if (foto) { try { const im = await carregarImg(foto); const k = Math.max(pw / im.width, ph / im.height); const sw = pw / k, sh = ph / k; x.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, (FW * PX - pw) / 2, y, pw, ph); } catch (e) {} }
-  else { x.strokeStyle = '#999'; x.lineWidth = 3; x.strokeRect((FW * PX - pw) / 2, y, pw, ph); x.fillStyle = '#999'; x.font = `${3.5 * PX}px Arial`; x.textAlign = 'center'; x.fillText('FOTO', FW * PX / 2, y + ph / 2); }
-  y += ph + 7 * PX;
+  if (foto) { try { const im = await carregarImg(foto); const k = Math.max(pw / im.width, ph / im.height); const sw = pw / k, sh = ph / k;
+    x.save(); moldura(); x.clip(); x.drawImage(im, (im.width - sw) / 2, Math.max(0, (im.height - sh) * 0.3), sw, sh, px, y, pw, ph); x.restore();
+    moldura(); x.lineWidth = 0.6 * PX; x.strokeStyle = AZ; x.stroke(); } catch (e) {} }
+  else { moldura(); x.strokeStyle = '#999'; x.lineWidth = 3; x.stroke(); x.fillStyle = '#999'; x.font = `${3.5 * PX}px Arial`; x.textAlign = 'center'; x.fillText('FOTO', FW * PX / 2, y + ph / 2); }
+  y += ph + 6 * PX;
   const linhas = [['Nome:', nomeTag(f)], ['Matrícula:', matTag(f)], ['Função:', funcaoTag(f)], ['Empresa:', 'PREVINE'], ['Telefone:', D.tel]];
   x.textAlign = 'left'; const lx = 11 * PX;
   for (const [k, v] of linhas) {
-    x.font = `bold ${3.6 * PX}px "Times New Roman", serif`; x.fillStyle = '#000'; x.fillText(k, lx, y); const kw = x.measureText(k + ' ').width;
-    x.font = `${3.6 * PX}px "Times New Roman", serif`; let t = v; while (x.measureText(t).width > FW * PX - lx - kw - 6 * PX && t.length > 3) t = t.slice(0, -2);
-    x.fillText(t === v ? v : t + '…', lx + kw, y); y += 4.6 * PX;
+    x.font = `bold ${3.5 * PX}px "Times New Roman", serif`; x.fillStyle = '#000'; x.fillText(k, lx, y); const kw = x.measureText(k + ' ').width;
+    x.font = `${3.5 * PX}px "Times New Roman", serif`; let t = v; while (x.measureText(t).width > FW * PX - lx - kw - 6 * PX && t.length > 3) t = t.slice(0, -2);
+    x.fillText(t === v ? v : t + '…', lx + kw, y); y += 4.3 * PX;
   }
-  textoCentro(x, 'VIDE VERSO', FH * PX - 6 * PX, 8.2);
+  textoCentro(x, 'VIDE VERSO', FH * PX - 4.5 * PX, 7);
   return cv;
 }
 async function verso() {
