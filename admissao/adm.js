@@ -141,6 +141,10 @@ async function pdfDoc(a, id) {
     pdf.getPages().forEach(pg => pg.drawText(lin, { x: 42, y: 31, size: 6.5, font: f, color: rgb(0.1, 0.35, 0.2) }));
     /* assinatura do funcionário também em cada campo de assinatura do documento (OS e termo de EPI) */
     const png = await pdf.embedPng(s.img); const MM = 72 / 25.4, pgs = pdf.getPages();
+    // documento gerado antes de guardarmos as posições das assinaturas: acha o rótulo "… · Funcionário" no PDF e assina acima da linha
+    if (!(arq.sigs || []).length) { try { const lib = await fcPdfjs(); const pj = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+      for (let pn = 1; pn <= pj.numPages; pn++) { const tc = await (await pj.getPage(pn)).getTextContent(); const pgi = pgs[pn - 1]; if (!pgi) continue;
+        tc.items.filter(it => /·\s*Funcion[áa]rio\s*$/i.test(it.str)).forEach(it => { const cx = it.transform[4] + it.width / 2, yl = it.transform[5] + 4 * MM - 2.5; const d = png.scaleToFit(60 * MM, 34); pgi.drawImage(png, { x: cx - d.width / 2, y: yl + 1, width: d.width, height: d.height }); }); } } catch (e) { console.warn('posição da assinatura', e); } }
     (arq.sigs || []).forEach(sp => { const pgi = pgs[sp.p - 1]; if (!pgi) return; const H = pgi.getHeight(); const d = png.scaleToFit(sp.w * MM * 0.8, 34); pgi.drawImage(png, { x: sp.x * MM + (sp.w * MM - d.width) / 2, y: H - sp.y * MM + 1, width: d.width, height: d.height }); });
     const pg = pdf.addPage([595.28, 841.89]); let y = 790;
     pg.drawText('REGISTRO DE ASSINATURA ELETRÔNICA', { x: 50, y, size: 14, font: fb, color: rgb(0.08, 0.13, 0.24) }); y -= 18;
