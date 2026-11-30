@@ -62,7 +62,7 @@ async function carregar() {
     if (['admin', 'gerente'].includes(PAPEL)) { const AD = await get('admissoes'); if (AD) AD.forEach(x => { const as = (x.cand || {}).assin || {}, em = x.assinEmp || {};
       Object.entries(x.assinar || {}).forEach(([id, d]) => { const c = as[id]; if (!c || !d || c.hash !== d.hash) return; const e = em[id];
         const tit = id === 'osepi' ? 'OS, ficha e termo de EPI' : str(d.titulo || 'Documento');
-        if (!e || e.hash !== d.hash) mim.push({ tipo: 'adm', titulo: 'Assinar pela empresa: ' + tit, det: str(x.nome) + ' · o funcionário assinou em ' + fmtDH(c.em), em: c.em, href: '../admissao/?a=' + x.id });
+        if (!e || e.hash !== d.hash) mim.push({ tipo: 'adm', titulo: 'De acordo da empresa: ' + tit, det: str(x.nome) + ' · o funcionário assinou em ' + fmtDH(c.em), em: c.em, href: '../admissao/?a=' + x.id });
         else hist.push({ tipo: 'adm', titulo: tit + ' – ' + str(x.nome), det: 'Assinado pela empresa', quem: e.por, em: e.em, href: '../admissao/?a=' + x.id }); }); }); }
     const E = await get('envios_contab'); if (!E) return;
     if (EMAIL && ap.includes(EMAIL)) E.filter(x => x.status === 'aprovacao').forEach(x => mim.push({ tipo: 'adm', titulo: 'Contratação de ' + str(x.nome), det: 'Pedido por ' + str(x.por || '—') + (x.dataAdmissao ? ' · admissão ' + fmtDH(x.dataAdmissao) : ''), em: x.criadoEm, href: '../admissao/?aprov=' + x.id }));

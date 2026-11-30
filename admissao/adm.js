@@ -136,7 +136,21 @@ const assEmp = (a, id) => { const e = (a.assinEmp || {})[id]; const d = (a.assin
 async function assinarEmpresa(a, id) {
   if (!podeEmp()) return toast('Só administrador ou gerente assina pela empresa.', 'bad');
   const d = (a.assinar || {})[id]; if (!d || !assinado(a, id)) return toast('O candidato ainda não assinou este documento.', 'bad');
-  const uid = (window.__FB || {}).uid; const antiga = D.adm.map(x => Object.values(x.assinEmp || {}).filter(e => e.uid === uid)).flat().sort((x, y) => str(y.em).localeCompare(str(x.em)))[0];
+  const uid = (window.__FB || {}).uid;
+  // assinatura já cadastrada no portal (Ferramentas › Empresa: instrutor padrão ou TST) para este usuário: aqui é só dar o de acordo
+  let cad = ''; try { const [ce, ca] = await Promise.all([db.doc('config/empresa').get(), db.doc('config/assinaturas').get()]); const e = ce.data() || {}, sg = ca.data() || {};
+    if (norm(e.instrutorNome) === norm(MEU) && sg.instrutorAssin) cad = sg.instrutorAssin; else if (norm(e.tstNome) === norm(MEU) && sg.tstAssin) cad = sg.tstAssin; } catch (er) {}
+  if (cad) {
+    sheet(`<div class="top"><h2>De acordo da empresa</h2><button class="x" id="ae-x" aria-label="Voltar">×</button></div>
+      <p class="note" style="margin:-4px 0 8px">${esc(tituloDoc(a, id))} · ${esc(a.nome)}</p>
+      <div class="card"><p style="margin-top:0">Eu, <b>${esc(MEU)}</b>, conferi este documento assinado pelo funcionário e dou o de acordo pela empresa. A minha assinatura cadastrada no portal sai no campo da empresa e no registro de assinaturas, com data e hora.</p><img src="${cad}" style="max-width:240px;max-height:80px;display:block;margin:6px 0"></div>
+      <div class="actions"><button class="btn ghost" id="ae-cancel" type="button">Voltar</button><button class="btn primary" id="ae-ok" type="button">Dar o de acordo</button></div>`);
+    $('#ae-x').onclick = $('#ae-cancel').onclick = () => detalhe(a.id);
+    $('#ae-ok').onclick = async () => { const reg = { por: MEU, uid, papel: (window.__FB || {}).papel, em: new Date().toISOString(), hash: d.hash, img: cad, fonte: 'cadastrada', ua: navigator.userAgent.slice(0, 200) };
+      try { await db.doc('admissoes/' + a.id).update({ ['assinEmp.' + id]: reg }); a.assinEmp = Object.assign({}, a.assinEmp || {}, { [id]: reg }); toast('De acordo registrado: a sua assinatura já sai no documento.', 'ok'); detalhe(a.id); } catch (e) { toast('Não foi possível salvar (permissão?).', 'bad'); } };
+    return;
+  }
+  const antiga = D.adm.map(x => Object.values(x.assinEmp || {}).filter(e => e.uid === uid)).flat().sort((x, y) => str(y.em).localeCompare(str(x.em)))[0];
   sheet(`<div class="top"><h2>Assinar pela empresa</h2><button class="x" id="ae-x" aria-label="Voltar">×</button></div>
     <p class="note" style="margin:-4px 0 8px">${esc(tituloDoc(a, id))} · ${esc(a.nome)}</p>
     <div class="card"><p style="margin-top:0">Assinatura de <b>${esc(MEU)}</b> como responsável pela empresa. Vai no campo da empresa do documento e no registro de assinaturas, com data, hora e o código do documento.</p>
@@ -203,7 +217,7 @@ async function pdfDoc(a, id) {
         pg.drawLine({ start: { x: 50, y }, end: { x: 300, y }, thickness: 0.6, color: rgb(0.3, 0.3, 0.3) }); y -= 13; pg.drawText(nome, { x: 50, y, size: 9.5, font: F2 }); y -= 18;
         evs.forEach(t => quebra(t, 105).forEach(l => { pg.drawText(l, { x: 50, y, size: 8.5, font: F1, color: rgb(0.25, 0.27, 0.32) }); y -= 12; })); y -= 18; };
       bloco(im, `${a.nome} · CPF ${ADM.fmtCpf(a.cpf)} · Funcionário`, evid(a, s));
-      if (imE) bloco(imE, `${emp.por} · Responsável pela empresa`, [`Assinado eletronicamente por ${emp.por}, pela ${empNome()}, em ${fmtDH(emp.em)} (horário de Brasília), com usuário e senha pessoais no portal.`, `Mesma impressão digital do documento (SHA-256): ${emp.hash}.`, `Aparelho: ${str(emp.ua).slice(0, 160)}.`]);
+      if (imE) bloco(imE, `${emp.por} · Responsável pela empresa`, [`${emp.fonte === 'cadastrada' ? 'De acordo dado' : 'Assinado eletronicamente'} por ${emp.por}, pela ${empNome()}, em ${fmtDH(emp.em)} (horário de Brasília), com usuário e senha pessoais no portal${emp.fonte === 'cadastrada' ? '; a imagem é a assinatura dele cadastrada no portal' : ''}.`, `Mesma impressão digital do documento (SHA-256): ${emp.hash}.`, `Aparelho: ${str(emp.ua).slice(0, 160)}.`]);
       else { pg.drawText('Assinatura da empresa: pendente.', { x: 50, y, size: 9, font: F2, color: rgb(0.7, 0.2, 0.1) }); } };
     const sufixo = emp ? ' (assinado)' : ' (assinado pelo funcionário)';
     if (id === 'osepi' && textos.length) {
@@ -264,7 +278,7 @@ async function ctRetirar(a, id) {
   try { await db.doc('admissoes/' + a.id).update({ contabDocs: cd }); for (let i = 0; i < (arq.partes || 1); i++) await db.doc(`admissoes/${a.id}/d/${id}_${arq.v}_${i}`).delete().catch(() => {}); a.contabDocs = cd; SUJO = false; detalhe(a.id); } catch (e) { toast('Não foi possível retirar.', 'bad'); }
 }
 function assinBox(a, ro) {
-  const empB = id => { if (!(a.assinar || {})[id] || !assinado(a, id)) return ''; const e = assEmp(a, id); return e ? `<span class="badge b-ok" title="Assinado pela empresa">Empresa: ${esc(str(e.por).split(' ')[0])} ${fmtDH(e.em).slice(0, 5)}</span>` : podeEmp() ? `<button class="btn sm accent" data-aemp="${esc(id)}" type="button">Assinar pela empresa</button>` : '<span class="badge b-warn">Falta a empresa</span>'; };
+  const empB = id => { if (!(a.assinar || {})[id] || !assinado(a, id)) return ''; const e = assEmp(a, id); return e ? `<span class="badge b-ok" title="Assinado pela empresa">Empresa: ${esc(str(e.por).split(' ')[0])} ${fmtDH(e.em).slice(0, 5)}</span>` : podeEmp() ? `<button class="btn sm accent" data-aemp="${esc(id)}" type="button">De acordo da empresa</button>` : '<span class="badge b-warn">Falta a empresa</span>'; };
   const row = (t, ok, pend, btns, id) => `<div class="bt" style="padding:7px 0;border-bottom:1px solid var(--line);gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1">${t}</span>${ok ? `<span class="badge b-ok">Assinado ${fmtDH(ok).slice(0, 10)}</span>` : pend}${id ? empB(id) : ''}${btns}</div>`;
   const sig = q => assinado(a, q) ? a.cand.assin[q].em : '';
   const os = (a.assinar || {}).osepi;
