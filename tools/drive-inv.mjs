@@ -24,7 +24,7 @@ const drive = google.drive({ version: 'v3', auth });
 const T0 = Date.now();
 const LIMITE_MS = Number(process.env.LIMITE_MIN || 300) * 60e3; // job do GitHub vai até 6 h
 const tempo = () => Date.now() - T0 < LIMITE_MS;
-const IGNORAR = new Set(['1Ku5Qjo0J1Di1i_9B6VYk5XOcLbZ5hW0o']); // DOCUMENTAÇÃO PORTAL (destino das cópias)
+const IGNORAR = new Set(['1Ku5Qjo0J1Di1i_9B6VYk5XOcLbZ5hW0o', '0ACuRCZbhwVvDUk9PVA']); // DOCUMENTAÇÃO PORTAL (destino das cópias) e o Drive compartilhado da Previne (espelho)
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'inv-'));
 const MAX_BAIXAR = 30 * 1024 * 1024;
 

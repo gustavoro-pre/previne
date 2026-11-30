@@ -1,0 +1,50 @@
+name: "Cópia dos arquivos que aguardam cópia para o Drive compartilhado (6 blocos)"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: drive-copiar-inv
+  cancel-in-progress: false
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Criar as pastas de destino
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: prep
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
+          node drive-copiar-inv.mjs
+  bloco:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Copiar
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: bloco
+          SHARD: ${{ matrix.shard }}
+          NSHARDS: 6
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
+          node drive-copiar-inv.mjs
