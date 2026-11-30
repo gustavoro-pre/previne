@@ -147,6 +147,7 @@ Notificações no celular: `.github/workflows/push.yml` (a cada 5 min, 6h–20h)
 - Cruzamento medição × roleta: analise-med.yml → config/analise_med (por mês e unidade). Roletas antigas: o leitor pegava a coluna "Tipo Acesso" (número) em vez de "Descrição (Tipo Acesso)" e marcava tudo como negado — corrigido 29/11 e reimportado.
 - Indicadores › Horas: botão "Medido × pago" (HE e noturno medidos × folha do mês, por pessoa; só quem vê a folha).
 - 29/11 noite: drive-inv em 6 blocos (matriz shard 0–5, MODO=bloco; job publicar junta b0..b5 e publica; config/inv_blocos). Medição ganhou Sequência de OMs e Trocas de unidade (período de vários meses, exportáveis). fotos-cart.yml: 128 de 162 ativos com foto do Drive em cart/{id} (fotoRevisar=true).
+- 30/11: Workspace da Previne reativado (Business Starter, flexível; 6 licenças automáticas, a tela de licenças está sem acesso — falta reduzir para 1 via suporte). Usuário sistemas@previneeletrica.com.br. Drive compartilhado "PREVINE – DOCUMENTAÇÃO" (id 0ACuRCZbhwVvDUk9PVA): sistemas@ (admin), conta de serviço firebase-adminsdk-fbsvc@ferramentas-epi.iam.gserviceaccount.com e previneime@gmail.com (administradores de conteúdo). Plano: mover DOCUMENTAÇÃO PORTAL para lá e copiar pelo GitHub em blocos.
 - Acordo individual de banco de horas (minuta para análise): https://claude.ai/artifact/LavuAzNNsJtEsm2iddqf1d
 
 ## Lista de implementação (27/11 noite)
