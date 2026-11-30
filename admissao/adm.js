@@ -144,7 +144,15 @@ async function pdfDoc(a, id) {
     // documento gerado antes de guardarmos as posições das assinaturas: acha o rótulo "… · Funcionário" no PDF e assina acima da linha
     if (!(arq.sigs || []).length) { try { const lib = await fcPdfjs(); const pj = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
       for (let pn = 1; pn <= pj.numPages; pn++) { const tc = await (await pj.getPage(pn)).getTextContent(); const pgi = pgs[pn - 1]; if (!pgi) continue;
-        tc.items.filter(it => /·\s*Funcion[áa]rio\s*$/i.test(it.str)).forEach(it => { const cx = it.transform[4] + it.width / 2, yl = it.transform[5] + 4 * MM - 2.5; const d = png.scaleToFit(60 * MM, 34); pgi.drawImage(png, { x: cx - d.width / 2, y: yl + 1, width: d.width, height: d.height }); }); } } catch (e) { console.warn('posição da assinatura', e); } }
+        const its = tc.items.filter(it => str(it.str).trim()); const nomeN = norm(a.nome);
+        const assinaEm = (cx, yb) => { const d = png.scaleToFit(60 * MM, 34); pgi.drawImage(png, { x: cx - d.width / 2, y: yb, width: d.width, height: d.height }); };
+        its.filter(it => /·\s*Funcion[áa]rio\s*$/i.test(it.str)).forEach(it => assinaEm(it.transform[4] + it.width / 2, it.transform[5] + 4 * MM - 1.5));
+        // modelo da OS: nome do empregado em cima e o rótulo "Empregado" embaixo; a linha fica logo acima do nome
+        its.filter(it => /^(empregado|funcion[áa]rio|trabalhador)\s*$/i.test(str(it.str).trim())).forEach(lb => { const nm = its.find(it => norm(it.str) === nomeN && Math.abs(it.transform[5] - lb.transform[5]) < 16 && it.transform[5] > lb.transform[5]); if (nm) assinaEm(nm.transform[4] + nm.width / 2, nm.transform[5] + 9); });
+        // data em branco "CIDADE/UF, ____ de ______ de ____." vira a data da assinatura
+        its.filter(it => /_{4,}\s*de\s*_{4,}/.test(it.str)).forEach(it => { const dt = new Date(s.em); const mes = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][dt.getMonth()];
+          const txt = str(it.str).replace(/_{2,}[\s\S]*$/, '').trim() + ' ' + dt.getDate() + ' de ' + mes + ' de ' + dt.getFullYear() + '.';
+          pgi.drawRectangle({ x: it.transform[4] - 1, y: it.transform[5] - 2.5, width: it.width + 2, height: 11, color: rgb(1, 1, 1) }); pgi.drawText(txt, { x: it.transform[4], y: it.transform[5], size: 9, font: f, color: rgb(0.1, 0.1, 0.1) }); }); } } catch (e) { console.warn('posição da assinatura', e); } }
     (arq.sigs || []).forEach(sp => { const pgi = pgs[sp.p - 1]; if (!pgi) return; const H = pgi.getHeight(); const d = png.scaleToFit(sp.w * MM * 0.8, 34); pgi.drawImage(png, { x: sp.x * MM + (sp.w * MM - d.width) / 2, y: H - sp.y * MM + 1, width: d.width, height: d.height }); });
     const pg = pdf.addPage([595.28, 841.89]); let y = 790;
     pg.drawText('REGISTRO DE ASSINATURA ELETRÔNICA', { x: 50, y, size: 14, font: fb, color: rgb(0.08, 0.13, 0.24) }); y -= 18;
