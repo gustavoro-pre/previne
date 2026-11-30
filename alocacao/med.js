@@ -145,7 +145,7 @@ const MEDC = (() => {
       x.st[st] = (x.st[st] || 0) + 1;
       // abono: a restrição (ou a justificativa) fala em ABONO ou LIBERALIDADE DO CLIENTE
       const rj = nk((c.restr >= 0 ? s(r[c.restr]) : '') + ' ' + (c.just >= 0 ? s(r[c.just]) : ''));
-      if (/ABONO|LIBERALIDADE/.test(rj)) { x.abono = true; const t = (c.restr >= 0 ? s(r[c.restr]).trim() : '').slice(0, 80); if (t && t !== '-') x.abonoTxt = t; }
+      if (/ABONO|ABANO|LIBERALIDADE/.test(rj)) { x.abono = true; const t = (c.restr >= 0 ? s(r[c.restr]).trim() : '').slice(0, 80); if (t && t !== '-') x.abonoTxt = t; }
       if (rep) { x.hRep += h; x.nRep++; x.valRep += v; } else { x.h += h; x.n++; x.val += v; if (om) x.oms[om] = +((x.oms[om] || 0) + h).toFixed(2);
         // horas extras (HE1/HE2/HE3) e adicional noturno (ADN): no detalhe vêm em minutos; com vírgula, em horas
         ['he1', 'he2', 'he3', 'adn'].forEach(k => { if (c[k] < 0) return; const raw = s(r[c[k]]).trim(); if (!raw || /^0([.,]0+)?$/.test(raw)) return;
