@@ -133,6 +133,32 @@ async function pdfTexto(a, q) {
 /* assinatura da empresa (Gustavo/Thiago: papel admin ou gerente) em cada documento já assinado pelo candidato */
 const podeEmp = () => ['admin', 'gerente'].includes((window.__FB || {}).papel);
 const assEmp = (a, id) => { const e = (a.assinEmp || {})[id]; const d = (a.assinar || {})[id]; return e && d && e.hash === d.hash ? e : null; };
+/* tela de de acordo da empresa (como nos certificados): lista o que falta, marca e confirma; a assinatura cadastrada sai sozinha */
+async function sigCadastrada() { try { const [ce, ca] = await Promise.all([db.doc('config/empresa').get(), db.doc('config/assinaturas').get()]); const e = ce.data() || {}, sg = ca.data() || {};
+  if (norm(e.instrutorNome) === norm(MEU) && sg.instrutorAssin) return sg.instrutorAssin; if (norm(e.tstNome) === norm(MEU) && sg.tstAssin) return sg.tstAssin; } catch (er) {} return ''; }
+function pendEmp() { const L = []; D.adm.forEach(a => Object.keys(a.assinar || {}).forEach(id => { if (assinado(a, id) && !assEmp(a, id)) L.push({ a, id }); })); return L; }
+async function telaDeAcordo() {
+  if (!podeEmp()) return toast('Só administrador ou gerente dá o de acordo pela empresa.', 'bad');
+  const L = pendEmp(); const cad = await sigCadastrada(); const uid = (window.__FB || {}).uid;
+  sheet(`<div class="top"><h2>De acordo da empresa</h2><button class="x" id="dq-x" aria-label="Fechar">×</button></div>
+    ${L.length ? `<div class="card"><p style="margin-top:0">Documentos já assinados pelo funcionário aguardando o de acordo de <b>${esc(MEU)}</b>. Ao confirmar, a sua assinatura ${cad ? 'cadastrada no portal' : ''} sai no campo da empresa de cada documento, com data e hora.</p>
+      ${L.map((x, i) => `<label style="display:flex;gap:10px;align-items:flex-start;color:inherit;font-size:14px;padding:6px 0;border-bottom:1px solid var(--line)"><input type="checkbox" class="dq-ck" data-i="${i}" checked style="width:20px;height:20px;margin-top:1px"><span style="flex:1"><b>${esc(x.a.nome)}</b><br><span class="note">${esc(tituloDoc(x.a, x.id))} · o funcionário assinou em ${fmtDH(x.a.cand.assin[x.id].em)}</span></span><button class="btn sm ghost" data-dqv="${i}" type="button">Ver PDF</button></label>`).join('')}
+      ${cad ? `<p class="note" style="margin:10px 0 2px">Sua assinatura:</p><img src="${cad}" style="max-width:220px;max-height:70px">` : '<p class="note" style="color:var(--warn)">Você ainda não tem assinatura cadastrada: faça uma vez abaixo (fica guardada para os próximos).</p><div id="dq-pad"></div>'}</div>
+      <div class="actions"><button class="btn ghost" id="dq-c" type="button">Fechar</button><button class="btn primary" id="dq-ok" type="button">Dar o de acordo</button></div>` : '<div class="card"><p style="margin:0">Nenhum documento aguardando o de acordo da empresa.</p></div><div class="actions"><button class="btn ghost" id="dq-c" type="button">Fechar</button></div>'}`);
+  $('#dq-x').onclick = $('#dq-c').onclick = () => fechar();
+  if (!L.length) return;
+  const antiga = D.adm.map(x => Object.values(x.assinEmp || {}).filter(e => e.uid === uid)).flat().sort((x, y) => str(y.em).localeCompare(str(x.em)))[0];
+  const pd = !cad && !antiga && $('#dq-pad') ? padEmp($('#dq-pad')) : null; if (!cad && antiga && $('#dq-pad')) $('#dq-pad').innerHTML = `<img src="${antiga.img}" style="max-width:220px;max-height:70px">`;
+  $$('#sheet [data-dqv]').forEach(b => b.onclick = e => { e.preventDefault(); const x = L[+b.dataset.dqv]; pdfDoc(x.a, x.id); });
+  $('#dq-ok').onclick = async () => {
+    const sel = $$('#sheet .dq-ck').filter(c => c.checked).map(c => L[+c.dataset.i]); if (!sel.length) return toast('Marque ao menos um documento.', 'bad');
+    const img = cad || (antiga && antiga.img) || (pd && !pd.vazio() ? pd.img() : ''); if (!img) return toast('Faça a assinatura no quadro.', 'bad');
+    const b = $('#dq-ok'); b.disabled = true; b.textContent = 'Registrando…'; let n = 0;
+    for (const x of sel) { const reg = { por: MEU, uid, papel: (window.__FB || {}).papel, em: new Date().toISOString(), hash: x.a.assinar[x.id].hash, img, fonte: cad ? 'cadastrada' : 'desenhada', ua: navigator.userAgent.slice(0, 200) };
+      try { await db.doc('admissoes/' + x.a.id).update({ ['assinEmp.' + x.id]: reg }); x.a.assinEmp = Object.assign({}, x.a.assinEmp || {}, { [x.id]: reg }); n++; } catch (e) {} }
+    toast(n ? `De acordo registrado em ${n} documento(s). A sua assinatura já sai neles.` : 'Não foi possível salvar (permissão?).', n ? 'ok' : 'bad'); telaDeAcordo();
+  };
+}
 async function assinarEmpresa(a, id) {
   if (!podeEmp()) return toast('Só administrador ou gerente assina pela empresa.', 'bad');
   const d = (a.assinar || {})[id]; if (!d || !assinado(a, id)) return toast('O candidato ainda não assinou este documento.', 'bad');
@@ -313,6 +339,7 @@ function rMod() {
 function ouvir() {
   db.collection('admissoes').onSnapshot(s => { D.adm = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); syncSep(); render();
     const qs = new URLSearchParams(location.search), dl = qs.get('a'), dap = qs.get('aprov');
+    if (qs.get('deacordo') && !window.__deep) { window.__deep = 1; setTimeout(() => telaDeAcordo(), 300); }
     if (dap && !window.__deep && D.adm.some(x => (x.envios || []).some(e => e.id === dap))) { window.__deep = 1; setTimeout(() => telaAprov(dap), 300); }
     else if (dl && !window.__deep && D.adm.some(x => x.id === dl)) { window.__deep = 1; setTimeout(() => detalhe(dl), 300); } if (ABERTO && !$('#modal').hidden) detalhe(ABERTO, true); }, () => toast('Sem permissão para ver as admissões.', 'bad'));
   db.cached('funcionarios', L => { D.func = L; }, () => {});
@@ -688,7 +715,7 @@ async function detalhe(id, refresh) {
   $$('[data-ctx]').forEach(b => { let armed = false; b.onclick = () => { if (!armed) { armed = true; b.textContent = 'Retirar?'; return; } ctRetirar(a, b.dataset.ctx); }; });
   const cte = $('#ct-env'); if (cte) cte.onclick = () => { cte.disabled = true; ctEnviar(a); };
   $$('[data-pdfd]').forEach(b => b.onclick = () => pdfDoc(a, b.dataset.pdfd));
-  $$('[data-aemp]').forEach(b => b.onclick = () => assinarEmpresa(a, b.dataset.aemp));
+  $$('[data-aemp]').forEach(b => b.onclick = () => telaDeAcordo());
   $$('[data-rmd]').forEach(b => { let armed = false; b.onclick = async () => { if (!armed) { armed = true; b.textContent = 'Retirar?'; return; } const as = Object.assign({}, a.assinar); delete as[b.dataset.rmd]; try { await db.doc('admissoes/' + a.id).update({ assinar: as }); a.assinar = as; SUJO = false; detalhe(a.id); } catch (e) { toast('Não foi possível retirar.', 'bad'); } }; });
   const anx = $('#as-anx'); if (anx) anx.onclick = () => { const tit = $('#as-tit').value.trim(); if (!tit) return toast('Dê um nome ao documento (ex.: Contrato de trabalho).', 'bad');
     const i = document.createElement('input'); i.type = 'file'; i.accept = 'application/pdf';

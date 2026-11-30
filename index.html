@@ -305,7 +305,7 @@ function renderAss() {
   if (PENDS.cert.length) L.push({ ic: '🎓', t: PENDS.cert.length + (PENDS.cert.length === 1 ? ' certificado aguardando' : ' certificados aguardando') + ' o seu de acordo', s: 'Treinamentos', h: 'treinamentos/#aprov' });
   PENDS.doc.forEach(d => L.push({ ic: '📁', t: 'Aprovar ' + d.t, s: 'Documentação · ' + d.s, h: 'documentos/#aprov' }));
   PENDS.adm.forEach(d => L.push({ ic: '🪪', t: 'De acordo na contratação de ' + d.t, s: 'Admissão · envio à contabilidade', h: 'admissao/?aprov=' + d.id }));
-  (PENDS.emp || []).forEach(d => L.push({ ic: '🖊️', t: 'De acordo da empresa: ' + d.t, s: 'Admissão · documento já assinado pelo funcionário', h: 'admissao/?a=' + d.id }));
+  (PENDS.emp || []).forEach(d => L.push({ ic: '🖊️', t: 'De acordo da empresa: ' + d.t, s: 'Admissão · documento já assinado pelo funcionário', h: 'admissao/?deacordo=1' }));
   PENDS.mat.forEach(m => L.push({ ic: '🧩', t: 'Aprovar a matriz de ' + m, s: 'Matriz por função · revisada', h: 'matriz/' }));
   if (PENDS.aut.length) L.push({ ic: '🧰', t: PENDS.aut.length + (PENDS.aut.length === 1 ? ' pedido de EPI ou ferramenta' : ' pedidos de EPI ou ferramenta') + ' aguardando autorização', s: 'Ferramentas & EPI', h: 'ferramentas/#painel' });
   const n = PEND + PDOC + PADM + PAUT + PMAT + PEMP;
