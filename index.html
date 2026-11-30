@@ -253,7 +253,7 @@ const EXTRA = [
   { cond: d => temModulo(d, 'treinamentos'), icone: '👷', nome: 'Portal do aluno', desc: 'Onde o funcionário entra com a matrícula para fazer os cursos on-line e assinar os padrões. Envie este link para a equipe.', href: 'aluno/', blank: true }
 ];
 let GRP = (location.hash.match(/^#g=(\w+)/) || [])[1] || '';
-const PENDS = { cert: [], doc: [], adm: [], aut: [], mat: [] };
+const PENDS = { cert: [], doc: [], adm: [], aut: [], mat: [], emp: [] };
 const PAPEIS = {
   admin: ['Administrador', 'Acesso total a todos os módulos, usuários e aprovações'],
   gerente: ['Gerente', 'Ferramentas & EPI: tudo, inclusive aprovar EPI caro ou fora da lista'],
@@ -272,7 +272,7 @@ const PAPEIS_MOD = {
   propostas: { comercial: 'Comercial: tudo, inclusive custos', tecnico: 'Técnico: edita a proposta, sem custos', consulta: 'Consulta (só vê, sem custos)', nenhum: 'Sem acesso' }
 };
 const DESC_MOD = [['Treinamentos · Gestor', 'Tudo no módulo: tipos, turmas, admissão, externos, áreas, padrões, cursos e acesso do aluno'], ['Treinamentos · TST / RH', 'Turmas, admissão, externos, padrões, cursos, áreas e funcionários'], ['Treinamentos · Instrutor', 'Turmas, padrões (listas e assinaturas) e cursos'], ['Treinamentos · Consulta', 'Vê tudo, não altera'], ['Indicadores', 'Todas as áreas, ou só uma área escolhida'], ['Alocação em OM · Lança', 'Cadastra OMs e equipe fixa, programa preventivas, completa pendências de OM e marca o apontamento'], ['Alocação em OM · Consulta', 'Vê tudo e tira PDF, não altera'], ['Admissão · RH', 'Abre a admissão, envia o link, confere documentos, registra ASO e integração e cadastra o funcionário'], ['Admissão · Consulta', 'Acompanha as admissões, sem ver salário e sem alterar']];
-let AREAS = [], PEND = 0, PAUT = 0, PDOC = 0, PADM = 0, PMAT = 0;
+let AREAS = [], PEND = 0, PAUT = 0, PDOC = 0, PADM = 0, PMAT = 0, PEMP = 0;
 /* mesmo cálculo do fb.js: perfil efetivo em cada módulo */
 function papelMod(d, id) {
   if (!d) return 'nenhum'; if (d.papel === 'admin') return 'admin'; if (d.papel === 'funcionario') return 'nenhum';
@@ -305,9 +305,10 @@ function renderAss() {
   if (PENDS.cert.length) L.push({ ic: '🎓', t: PENDS.cert.length + (PENDS.cert.length === 1 ? ' certificado aguardando' : ' certificados aguardando') + ' o seu de acordo', s: 'Treinamentos', h: 'treinamentos/#aprov' });
   PENDS.doc.forEach(d => L.push({ ic: '📁', t: 'Aprovar ' + d.t, s: 'Documentação · ' + d.s, h: 'documentos/#aprov' }));
   PENDS.adm.forEach(d => L.push({ ic: '🪪', t: 'De acordo na contratação de ' + d.t, s: 'Admissão · envio à contabilidade', h: 'admissao/?aprov=' + d.id }));
+  (PENDS.emp || []).forEach(d => L.push({ ic: '🖊️', t: 'Assinar pela empresa: ' + d.t, s: 'Admissão · documento já assinado pelo funcionário', h: 'admissao/?a=' + d.id }));
   PENDS.mat.forEach(m => L.push({ ic: '🧩', t: 'Aprovar a matriz de ' + m, s: 'Matriz por função · revisada', h: 'matriz/' }));
   if (PENDS.aut.length) L.push({ ic: '🧰', t: PENDS.aut.length + (PENDS.aut.length === 1 ? ' pedido de EPI ou ferramenta' : ' pedidos de EPI ou ferramenta') + ' aguardando autorização', s: 'Ferramentas & EPI', h: 'ferramentas/#painel' });
-  const n = PEND + PDOC + PADM + PAUT + PMAT;
+  const n = PEND + PDOC + PADM + PAUT + PMAT + PEMP;
   box.hidden = false; box.className = 'assbox' + (n ? '' : ' ok');
   box.innerHTML = n ? `<div class="ah"><span>✍️ Assinaturas pendentes</span><span class="n">${n}</span><a class="go" href="assinaturas/">Ver todas →</a></div>`
       + L.slice(0, 6).map(x => `<a class="ai" href="${x.h}"><span style="font-size:18px">${x.ic}</span><span class="t">${esc(x.t)}<small>${esc(x.s)}</small></span><span class="btn sm primary">Assinar</span></a>`).join('')
@@ -419,6 +420,10 @@ function renderUsers() {
     if (!em || !ap.includes(em)) return;
     db.collection('envios_contab').where('status', '==', 'aprovacao').onSnapshot(q => { PADM = q.docs.length; PENDS.adm = q.docs.map(x => ({ id: x.id, t: str(x.data().nome) })); renderMods(); }, e => console.warn(e));
   }, () => {});
+  /* documentos da admissão assinados pelo funcionário que faltam a assinatura da empresa (Administrador ou Gerente) */
+  if (temModulo(F.perfil, 'admissao') && F.perfil && ['admin', 'gerente'].includes(F.perfil.papel) && !window.__subEmp) { window.__subEmp = 1; db.collection('admissoes').onSnapshot(q => { const L = [];
+    q.docs.forEach(x => { const a = x.data(), as = (a.cand || {}).assin || {}, em = a.assinEmp || {}; Object.entries(a.assinar || {}).forEach(([id, d]) => { const c = as[id]; if (c && d && c.hash === d.hash && !(em[id] && em[id].hash === d.hash)) L.push({ id: x.id, t: (id === 'osepi' ? 'OS, ficha e termo de EPI' : str(d.titulo || 'Documento')) + ' – ' + str(a.nome) }); }); });
+    PENDS.emp = L; PEMP = L.length; renderMods(); }, () => {}); }
   /* matriz por função revisada esperando o Administrador */
   if (F.perfil && F.perfil.papel === 'admin') db.collection('matriz_funcao').where('status', '==', 'revisada').onSnapshot(q => { PENDS.mat = q.docs.map(x => str(x.data().funcao || x.id)); PMAT = PENDS.mat.length; renderMods(); }, () => {});
   /* pedidos de EPI ou ferramenta fora do previsto: quem aprova é Administrador ou Gerente */

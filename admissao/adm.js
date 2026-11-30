@@ -130,40 +130,92 @@ async function pdfTexto(a, q) {
   (ok ? evid(a, s) : ['Documento ainda não assinado pelo candidato.']).forEach(t => doc.splitTextToSize(t, W).forEach(l => { doc.text(l, L, y); y += 3.8; }));
   baixar(`${q === 'carta' ? 'Carta-convite' : 'Termo LGPD'} - ${a.nome}${ok ? ' (assinado)' : ''}.pdf`, doc.output('blob'));
 }
+/* assinatura da empresa (Gustavo/Thiago: papel admin ou gerente) em cada documento já assinado pelo candidato */
+const podeEmp = () => ['admin', 'gerente'].includes((window.__FB || {}).papel);
+const assEmp = (a, id) => { const e = (a.assinEmp || {})[id]; const d = (a.assinar || {})[id]; return e && d && e.hash === d.hash ? e : null; };
+async function assinarEmpresa(a, id) {
+  if (!podeEmp()) return toast('Só administrador ou gerente assina pela empresa.', 'bad');
+  const d = (a.assinar || {})[id]; if (!d || !assinado(a, id)) return toast('O candidato ainda não assinou este documento.', 'bad');
+  const uid = (window.__FB || {}).uid; const antiga = D.adm.map(x => Object.values(x.assinEmp || {}).filter(e => e.uid === uid)).flat().sort((x, y) => str(y.em).localeCompare(str(x.em)))[0];
+  sheet(`<div class="top"><h2>Assinar pela empresa</h2><button class="x" id="ae-x" aria-label="Voltar">×</button></div>
+    <p class="note" style="margin:-4px 0 8px">${esc(tituloDoc(a, id))} · ${esc(a.nome)}</p>
+    <div class="card"><p style="margin-top:0">Assinatura de <b>${esc(MEU)}</b> como responsável pela empresa. Vai no campo da empresa do documento e no registro de assinaturas, com data, hora e o código do documento.</p>
+      ${antiga ? `<label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:14px"><input type="checkbox" id="ae-mesma" checked style="width:18px;height:18px"> Usar a minha assinatura de ${fmtDH(antiga.em).slice(0, 10)}</label><img src="${antiga.img}" style="max-width:240px;max-height:80px;margin:6px 0;display:block" id="ae-prev">` : ''}
+      <div id="ae-pad" style="${antiga ? 'display:none' : ''}"></div></div>
+    <div class="actions"><button class="btn ghost" id="ae-cancel" type="button">Voltar</button><button class="btn primary" id="ae-ok" type="button">Assinar</button></div>`);
+  const pd = padEmp($('#ae-pad')); const me = $('#ae-mesma'); if (me) me.onchange = () => { $('#ae-pad').style.display = me.checked ? 'none' : ''; $('#ae-prev').style.display = me.checked ? '' : 'none'; };
+  $('#ae-x').onclick = $('#ae-cancel').onclick = () => detalhe(a.id);
+  $('#ae-ok').onclick = async () => {
+    const img = me && me.checked ? antiga.img : (pd.vazio() ? '' : pd.img()); if (!img) return toast('Faça a assinatura no quadro.', 'bad');
+    const reg = { por: MEU, uid, papel: (window.__FB || {}).papel, em: new Date().toISOString(), hash: d.hash, img, ua: navigator.userAgent.slice(0, 200) };
+    try { await db.doc('admissoes/' + a.id).update({ ['assinEmp.' + id]: reg }); a.assinEmp = Object.assign({}, a.assinEmp || {}, { [id]: reg }); toast('Assinado pela empresa.', 'ok'); detalhe(a.id); } catch (e) { toast('Não foi possível salvar (permissão?).', 'bad'); }
+  };
+}
+function padEmp(box) {
+  box.innerHTML = `<div style="position:relative;border:2px dashed #b9c0cb;border-radius:12px;background:#fff;touch-action:none"><canvas style="width:100%;height:150px;display:block;border-radius:12px"></canvas><span style="position:absolute;left:12px;bottom:8px;font-size:12px;color:#8a93a3;pointer-events:none">Assine aqui</span></div><div style="text-align:right;margin-top:4px"><button class="btn ghost" type="button" style="padding:6px 12px">Limpar</button></div>`;
+  const cv = box.querySelector('canvas'), r = window.devicePixelRatio || 1; cv.width = (cv.clientWidth || 500) * r; cv.height = 150 * r;
+  const x = cv.getContext('2d'); x.scale(r, r); x.lineWidth = 2.4; x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#14213d';
+  let des = false, pts = 0; const pos = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+  cv.onpointerdown = e => { des = true; cv.setPointerCapture(e.pointerId); x.beginPath(); x.moveTo(...pos(e)); };
+  cv.onpointermove = e => { if (!des) return; x.lineTo(...pos(e)); x.stroke(); pts++; };
+  cv.onpointerup = cv.onpointercancel = () => { des = false; };
+  box.querySelector('button').onclick = () => { x.clearRect(0, 0, cv.width, cv.height); pts = 0; };
+  return { vazio: () => pts < 12, img: () => { const o = document.createElement('canvas'); const k = Math.min(1, 600 / cv.width); o.width = Math.round(cv.width * k); o.height = Math.round(cv.height * k); o.getContext('2d').drawImage(cv, 0, 0, o.width, o.height); return o.toDataURL('image/png'); } };
+}
 async function pdfDoc(a, id) {
-  const arq = (a.assinar || {})[id]; if (!arq) return; const s = ((a.cand || {}).assin || {})[id]; const ok = assinado(a, id); const tit = tituloDoc(a, id);
+  const arq = (a.assinar || {})[id]; if (!arq) return; const s = ((a.cand || {}).assin || {})[id]; const ok = assinado(a, id); const tit = tituloDoc(a, id); const emp = ok ? assEmp(a, id) : null;
   try {
     const blob = await ADM.ler(arq, id, pid => db.doc(`admissoes/${a.id}/d/${pid}`).get().then(x => x.exists ? x.data().d : null));
     if (!ok) return baixar(`${tit} - ${a.nome}.pdf`, blob);
     await loadPdfLib(); const { PDFDocument, StandardFonts, rgb } = window.PDFLib;
     const pdf = await PDFDocument.load(await blob.arrayBuffer()); const f = await pdf.embedFont(StandardFonts.Helvetica), fb = await pdf.embedFont(StandardFonts.HelveticaBold);
-    const lin = `Assinado eletronicamente por ${a.nome} em ${fmtDH(s.em)} · SHA-256 ${s.hash.slice(0, 16)}…`;
+    const lin = `Assinado eletronicamente por ${a.nome} em ${fmtDH(s.em)}${emp ? ' e por ' + emp.por + ' (empresa) em ' + fmtDH(emp.em) : ''} · SHA-256 ${s.hash.slice(0, 16)}…`;
     pdf.getPages().forEach(pg => pg.drawText(lin, { x: 42, y: 31, size: 6.5, font: f, color: rgb(0.1, 0.35, 0.2) }));
-    /* assinatura do funcionário também em cada campo de assinatura do documento (OS e termo de EPI) */
-    const png = await pdf.embedPng(s.img); const MM = 72 / 25.4, pgs = pdf.getPages();
-    // documento gerado antes de guardarmos as posições das assinaturas: acha o rótulo "… · Funcionário" no PDF e assina acima da linha
-    if (!(arq.sigs || []).length) { try { const lib = await fcPdfjs(); const pj = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
-      for (let pn = 1; pn <= pj.numPages; pn++) { const tc = await (await pj.getPage(pn)).getTextContent(); const pgi = pgs[pn - 1]; if (!pgi) continue;
-        const its = tc.items.filter(it => str(it.str).trim()); const nomeN = norm(a.nome);
-        const assinaEm = (cx, yb) => { const d = png.scaleToFit(60 * MM, 34); pgi.drawImage(png, { x: cx - d.width / 2, y: yb, width: d.width, height: d.height }); };
-        its.filter(it => /·\s*Funcion[áa]rio\s*$/i.test(it.str)).forEach(it => assinaEm(it.transform[4] + it.width / 2, it.transform[5] + 4 * MM - 1.5));
-        // modelo da OS: nome do empregado em cima e o rótulo "Empregado" embaixo; a linha fica logo acima do nome
-        its.filter(it => /^(empregado|funcion[áa]rio|trabalhador)\s*$/i.test(str(it.str).trim())).forEach(lb => { const nm = its.find(it => norm(it.str) === nomeN && Math.abs(it.transform[5] - lb.transform[5]) < 16 && it.transform[5] > lb.transform[5]); if (nm) assinaEm(nm.transform[4] + nm.width / 2, nm.transform[5] + 9); });
-        // data em branco "CIDADE/UF, ____ de ______ de ____." vira a data da assinatura
-        its.filter(it => /_{4,}\s*de\s*_{4,}/.test(it.str)).forEach(it => { const dt = new Date(s.em); const mes = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][dt.getMonth()];
-          const txt = str(it.str).replace(/_{2,}[\s\S]*$/, '').trim() + ' ' + dt.getDate() + ' de ' + mes + ' de ' + dt.getFullYear() + '.';
-          pgi.drawRectangle({ x: it.transform[4] - 1, y: it.transform[5] - 2.5, width: it.width + 2, height: 11, color: rgb(1, 1, 1) }); pgi.drawText(txt, { x: it.transform[4], y: it.transform[5], size: 9, font: f, color: rgb(0.1, 0.1, 0.1) }); }); } } catch (e) { console.warn('posição da assinatura', e); } }
+    const png = await pdf.embedPng(s.img); const pngE = emp ? await pdf.embedPng(emp.img) : null; const MM = 72 / 25.4, pgs = pdf.getPages();
+    // texto de cada página (para achar os campos de assinatura e separar OS de ficha/termo de EPI)
+    const textos = []; try { const lib = await fcPdfjs(); const pj = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise; for (let pn = 1; pn <= pj.numPages; pn++) textos.push((await (await pj.getPage(pn)).getTextContent()).items.filter(it => str(it.str).trim())); } catch (e) { console.warn('texto do PDF', e); }
+    const nomeN = norm(a.nome), nomeE = emp ? norm(emp.por) : '';
+    textos.forEach((its, k) => { const pgi = pgs[k]; if (!pgi) return;
+      const ass = (im, cx, yb) => { const d = im.scaleToFit(60 * MM, 34); pgi.drawImage(im, { x: cx - d.width / 2, y: yb, width: d.width, height: d.height }); };
+      if (!(arq.sigs || []).length) {
+        its.filter(it => /·\s*Funcion[áa]rio\s*$/i.test(it.str)).forEach(it => ass(png, it.transform[4] + it.width / 2, it.transform[5] + 4 * MM - 1.5));
+        its.filter(it => /^(empregado|funcion[áa]rio|trabalhador)\s*$/i.test(str(it.str).trim())).forEach(lb => { const nm = its.find(it => norm(it.str) === nomeN && Math.abs(it.transform[5] - lb.transform[5]) < 16 && it.transform[5] > lb.transform[5]); if (nm) ass(png, nm.transform[4] + nm.width / 2, nm.transform[5] + 9); });
+      }
+      if (pngE) {
+        its.filter(it => /^respons[áa]vel pela (empresa|entrega)/i.test(str(it.str).trim())).forEach(lb => {
+          if (/·/.test(lb.str)) return ass(pngE, lb.transform[4] + lb.width / 2, lb.transform[5] + 4 * MM - 1.5); // rótulo embaixo da linha (termo de EPI)
+          const nm = its.find(it => Math.abs(it.transform[5] - lb.transform[5]) < 16 && it.transform[5] > lb.transform[5] && Math.abs((it.transform[4] + it.width / 2) - (lb.transform[4] + lb.width / 2)) < 60);
+          ass(pngE, (nm || lb).transform[4] + (nm || lb).width / 2, nm ? nm.transform[5] + 9 : lb.transform[5] + 4 * MM - 1.5); });
+      }
+      its.filter(it => /_{4,}\s*de\s*_{4,}/.test(it.str)).forEach(it => { const dt = new Date(s.em); const mes = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][dt.getMonth()];
+        const txt = str(it.str).replace(/_{2,}[\s\S]*$/, '').trim() + ' ' + dt.getDate() + ' de ' + mes + ' de ' + dt.getFullYear() + '.';
+        pgi.drawRectangle({ x: it.transform[4] - 1, y: it.transform[5] - 2.5, width: it.width + 2, height: 11, color: rgb(1, 1, 1) }); pgi.drawText(txt, { x: it.transform[4], y: it.transform[5], size: 9, font: f, color: rgb(0.1, 0.1, 0.1) }); });
+    });
     (arq.sigs || []).forEach(sp => { const pgi = pgs[sp.p - 1]; if (!pgi) return; const H = pgi.getHeight(); const d = png.scaleToFit(sp.w * MM * 0.8, 34); pgi.drawImage(png, { x: sp.x * MM + (sp.w * MM - d.width) / 2, y: H - sp.y * MM + 1, width: d.width, height: d.height }); });
-    const pg = pdf.addPage([595.28, 841.89]); let y = 790;
-    pg.drawText('REGISTRO DE ASSINATURA ELETRÔNICA', { x: 50, y, size: 14, font: fb, color: rgb(0.08, 0.13, 0.24) }); y -= 18;
-    pg.drawText((empNome() + ' · CNPJ ' + empCnpj()).slice(0, 110), { x: 50, y, size: 9, font: f, color: rgb(0.25, 0.27, 0.32) }); y -= 16;
-    pg.drawText(('Documento: ' + tit).slice(0, 110), { x: 50, y, size: 9.5, font: f }); y -= 30;
-    const dim = png.scaleToFit(220, 80); pg.drawImage(png, { x: 50, y: y - dim.height, width: dim.width, height: dim.height }); y -= dim.height + 8;
-    pg.drawLine({ start: { x: 50, y }, end: { x: 300, y }, thickness: 0.6, color: rgb(0.3, 0.3, 0.3) }); y -= 13; pg.drawText(`${a.nome} · CPF ${ADM.fmtCpf(a.cpf)}`, { x: 50, y, size: 9.5, font: fb }); y -= 26;
-    const quebra = (t, n) => { const w = t.split(' '); const L = []; let l = ''; w.forEach(x => { if ((l + ' ' + x).length > n) { L.push(l); l = x; } else l = l ? l + ' ' + x : x; }); if (l) L.push(l); return L; };
-    evid(a, s).forEach(t => quebra(t, 105).forEach(l => { pg.drawText(l, { x: 50, y, size: 8.5, font: f, color: rgb(0.25, 0.27, 0.32) }); y -= 12; }));
-    baixar(`${tit} - ${a.nome} (assinado).pdf`, new Blob([await pdf.save()], { type: 'application/pdf' }));
-  } catch (e) { toast(e.message || 'Não foi possível gerar o PDF.', 'bad'); }
+    // página de registro (comprovante) das assinaturas
+    const registro = async (doc, titulo) => { const F1 = await doc.embedFont(StandardFonts.Helvetica), F2 = await doc.embedFont(StandardFonts.HelveticaBold); const im = await doc.embedPng(s.img); const imE = emp ? await doc.embedPng(emp.img) : null;
+      const pg = doc.addPage([595.28, 841.89]); let y = 790;
+      pg.drawText('REGISTRO DE ASSINATURA ELETRÔNICA', { x: 50, y, size: 14, font: F2, color: rgb(0.08, 0.13, 0.24) }); y -= 18;
+      pg.drawText((empNome() + ' · CNPJ ' + empCnpj()).slice(0, 110), { x: 50, y, size: 9, font: F1, color: rgb(0.25, 0.27, 0.32) }); y -= 16;
+      pg.drawText(('Documento: ' + titulo).slice(0, 110), { x: 50, y, size: 9.5, font: F1 }); y -= 30;
+      const quebra = (t, n) => { const w = t.split(' '); const L = []; let l = ''; w.forEach(x => { if ((l + ' ' + x).length > n) { L.push(l); l = x; } else l = l ? l + ' ' + x : x; }); if (l) L.push(l); return L; };
+      const bloco = (img, nome, evs) => { const dim = img.scaleToFit(220, 70); pg.drawImage(img, { x: 50, y: y - dim.height, width: dim.width, height: dim.height }); y -= dim.height + 8;
+        pg.drawLine({ start: { x: 50, y }, end: { x: 300, y }, thickness: 0.6, color: rgb(0.3, 0.3, 0.3) }); y -= 13; pg.drawText(nome, { x: 50, y, size: 9.5, font: F2 }); y -= 18;
+        evs.forEach(t => quebra(t, 105).forEach(l => { pg.drawText(l, { x: 50, y, size: 8.5, font: F1, color: rgb(0.25, 0.27, 0.32) }); y -= 12; })); y -= 18; };
+      bloco(im, `${a.nome} · CPF ${ADM.fmtCpf(a.cpf)} · Funcionário`, evid(a, s));
+      if (imE) bloco(imE, `${emp.por} · Responsável pela empresa`, [`Assinado eletronicamente por ${emp.por}, pela ${empNome()}, em ${fmtDH(emp.em)} (horário de Brasília), com usuário e senha pessoais no portal.`, `Mesma impressão digital do documento (SHA-256): ${emp.hash}.`, `Aparelho: ${str(emp.ua).slice(0, 160)}.`]);
+      else { pg.drawText('Assinatura da empresa: pendente.', { x: 50, y, size: 9, font: F2, color: rgb(0.7, 0.2, 0.1) }); } };
+    const sufixo = emp ? ' (assinado)' : ' (assinado pelo funcionário)';
+    if (id === 'osepi' && textos.length) {
+      // separa: páginas da Ordem de Serviço × ficha e termo de EPI
+      const ehOS = textos.map(its => { const t = norm(its.map(i => i.str).join(' ')); return /ordem de servico|os-sst/.test(t) && !/termo de epi|ficha de (controle|epi)|registro de fornecimento/.test(t); });
+      const grupos = [['Ordem de Serviço', ehOS.map((v, k) => v ? k : -1).filter(k => k >= 0)], ['Ficha e Termo de EPI', ehOS.map((v, k) => v ? -1 : k).filter(k => k >= 0)]];
+      for (const [nomeG, idx] of grupos) { if (!idx.length) continue; const nd = await PDFDocument.create(); (await nd.copyPages(pdf, idx)).forEach(p => nd.addPage(p)); await registro(nd, nomeG); baixar(`${nomeG} - ${a.nome}${sufixo}.pdf`, new Blob([await nd.save()], { type: 'application/pdf' })); }
+      return;
+    }
+    await registro(pdf, tit);
+    baixar(`${tit} - ${a.nome}${sufixo}.pdf`, new Blob([await pdf.save()], { type: 'application/pdf' }));
+  } catch (e) { console.error(e); toast(e.message || 'Não foi possível gerar o PDF.', 'bad'); }
 }
 function ctBox(a, ro) {
   const c = ctSt(a), cd = a.contabDocs || {}, arq = cd.arq || {}, e = etp(a);
@@ -212,14 +264,15 @@ async function ctRetirar(a, id) {
   try { await db.doc('admissoes/' + a.id).update({ contabDocs: cd }); for (let i = 0; i < (arq.partes || 1); i++) await db.doc(`admissoes/${a.id}/d/${id}_${arq.v}_${i}`).delete().catch(() => {}); a.contabDocs = cd; SUJO = false; detalhe(a.id); } catch (e) { toast('Não foi possível retirar.', 'bad'); }
 }
 function assinBox(a, ro) {
-  const row = (t, ok, pend, btns) => `<div class="bt" style="padding:7px 0;border-bottom:1px solid var(--line);gap:8px;align-items:center"><span style="flex:1">${t}</span>${ok ? `<span class="badge b-ok">Assinado ${fmtDH(ok).slice(0, 10)}</span>` : pend}${btns}</div>`;
+  const empB = id => { if (!(a.assinar || {})[id] || !assinado(a, id)) return ''; const e = assEmp(a, id); return e ? `<span class="badge b-ok" title="Assinado pela empresa">Empresa: ${esc(str(e.por).split(' ')[0])} ${fmtDH(e.em).slice(0, 5)}</span>` : podeEmp() ? `<button class="btn sm accent" data-aemp="${esc(id)}" type="button">Assinar pela empresa</button>` : '<span class="badge b-warn">Falta a empresa</span>'; };
+  const row = (t, ok, pend, btns, id) => `<div class="bt" style="padding:7px 0;border-bottom:1px solid var(--line);gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1">${t}</span>${ok ? `<span class="badge b-ok">Assinado ${fmtDH(ok).slice(0, 10)}</span>` : pend}${id ? empB(id) : ''}${btns}</div>`;
   const sig = q => assinado(a, q) ? a.cand.assin[q].em : '';
   const os = (a.assinar || {}).osepi;
   return `<div class="etf"><h4>Assinaturas do candidato (no app)</h4>
     ${row('Termo LGPD', sig('lgpd'), (a.textos || {}).lgpd ? '<span class="badge b-warn">Aguardando</span>' : '<span class="badge b-mut">Não gerado</span>', `<button class="btn sm ghost" data-pdft="lgpd">PDF</button>`)}
     ${row('Carta-convite', sig('carta'), (a.textos || {}).carta ? '<span class="badge b-warn">Aguardando</span>' : '<span class="badge b-mut">Não gerada</span>', VS() ? `<button class="btn sm ghost" data-pdft="carta">PDF</button>` : '<span class="note" title="A carta tem o salário">só quem vê salários</span>')}
-    ${row('OS de segurança, ficha e termo de EPI', sig('osepi'), os ? '<span class="badge b-warn">Aguardando</span>' : '<span class="badge b-mut">Não gerado</span>', os ? '<button class="btn sm ghost" id="as-osv">PDF</button>' : '')}
-    ${Object.keys(a.assinar || {}).filter(k => k !== 'osepi').map(k => row(esc(tituloDoc(a, k)), sig(k), '<span class="badge b-warn">Aguardando</span>', `<button class="btn sm ghost" data-pdfd="${esc(k)}">PDF</button>${ro || assinado(a, k) ? '' : `<button class="btn sm danger" data-rmd="${esc(k)}" title="Retirar">×</button>`}`)).join('')}
+    ${row('OS de segurança, ficha e termo de EPI', sig('osepi'), os ? '<span class="badge b-warn">Aguardando</span>' : '<span class="badge b-mut">Não gerado</span>', os ? '<button class="btn sm ghost" id="as-osv">PDF</button>' : '', 'osepi')}
+    ${Object.keys(a.assinar || {}).filter(k => k !== 'osepi').map(k => row(esc(tituloDoc(a, k)), sig(k), '<span class="badge b-warn">Aguardando</span>', `<button class="btn sm ghost" data-pdfd="${esc(k)}">PDF</button>${ro || assinado(a, k) ? '' : `<button class="btn sm danger" data-rmd="${esc(k)}" title="Retirar">×</button>`}`, k)).join('')}
     ${os && os.modelo ? '<p class="note" style="margin:4px 0 0;color:var(--warn)">A OS usou o texto-modelo da função. Revise em Ferramentas & EPI → Cadastros → Kits e gere de novo.</p>' : ''}
     ${os && !os.epis ? '<p class="note" style="margin:4px 0 0;color:var(--bad)">Nenhum kit de EPI cadastrado para esta função.</p>' : ''}
     ${ro ? '' : `<div class="actions" style="margin-top:8px">${!(a.textos || {}).carta ? '<button class="btn sm primary" id="as-tx">Gerar carta e termo LGPD</button>' : assinado(a, 'carta') ? '' : '<button class="btn sm ghost" id="as-tx">Atualizar carta (salário/textos)</button>'}
@@ -621,6 +674,7 @@ async function detalhe(id, refresh) {
   $$('[data-ctx]').forEach(b => { let armed = false; b.onclick = () => { if (!armed) { armed = true; b.textContent = 'Retirar?'; return; } ctRetirar(a, b.dataset.ctx); }; });
   const cte = $('#ct-env'); if (cte) cte.onclick = () => { cte.disabled = true; ctEnviar(a); };
   $$('[data-pdfd]').forEach(b => b.onclick = () => pdfDoc(a, b.dataset.pdfd));
+  $$('[data-aemp]').forEach(b => b.onclick = () => assinarEmpresa(a, b.dataset.aemp));
   $$('[data-rmd]').forEach(b => { let armed = false; b.onclick = async () => { if (!armed) { armed = true; b.textContent = 'Retirar?'; return; } const as = Object.assign({}, a.assinar); delete as[b.dataset.rmd]; try { await db.doc('admissoes/' + a.id).update({ assinar: as }); a.assinar = as; SUJO = false; detalhe(a.id); } catch (e) { toast('Não foi possível retirar.', 'bad'); } }; });
   const anx = $('#as-anx'); if (anx) anx.onclick = () => { const tit = $('#as-tit').value.trim(); if (!tit) return toast('Dê um nome ao documento (ex.: Contrato de trabalho).', 'bad');
     const i = document.createElement('input'); i.type = 'file'; i.accept = 'application/pdf';

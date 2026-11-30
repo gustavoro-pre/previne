@@ -58,6 +58,12 @@ async function carregar() {
   // contratações: envio à contabilidade (de acordo de quem está em config/admissao.aprovEmails)
   if (tem('admissao')) jobs.push((async () => {
     let ap = []; try { const c = await db.doc('config/admissao').get(); ap = str((c.data() || {}).aprovEmails).toLowerCase().split(/[,;\s]+/).filter(Boolean); } catch (e) {}
+    // documentos da admissão já assinados pelo candidato e que faltam a assinatura da empresa (admin/gerente)
+    if (['admin', 'gerente'].includes(PAPEL)) { const AD = await get('admissoes'); if (AD) AD.forEach(x => { const as = (x.cand || {}).assin || {}, em = x.assinEmp || {};
+      Object.entries(x.assinar || {}).forEach(([id, d]) => { const c = as[id]; if (!c || !d || c.hash !== d.hash) return; const e = em[id];
+        const tit = id === 'osepi' ? 'OS, ficha e termo de EPI' : str(d.titulo || 'Documento');
+        if (!e || e.hash !== d.hash) mim.push({ tipo: 'adm', titulo: 'Assinar pela empresa: ' + tit, det: str(x.nome) + ' · o funcionário assinou em ' + fmtDH(c.em), em: c.em, href: '../admissao/?a=' + x.id });
+        else hist.push({ tipo: 'adm', titulo: tit + ' – ' + str(x.nome), det: 'Assinado pela empresa', quem: e.por, em: e.em, href: '../admissao/?a=' + x.id }); }); }); }
     const E = await get('envios_contab'); if (!E) return;
     if (EMAIL && ap.includes(EMAIL)) E.filter(x => x.status === 'aprovacao').forEach(x => mim.push({ tipo: 'adm', titulo: 'Contratação de ' + str(x.nome), det: 'Pedido por ' + str(x.por || '—') + (x.dataAdmissao ? ' · admissão ' + fmtDH(x.dataAdmissao) : ''), em: x.criadoEm, href: '../admissao/?aprov=' + x.id }));
     const ST = { aprovacao: ['Aguardando de acordo', 'b-warn'], agendado: ['Aprovado, agendado', 'b-ok'], enviado: ['Enviado', 'b-ok'], erro: ['Erro no envio', 'b-bad'], cancelado: ['Cancelado', 'b-mut'] };
