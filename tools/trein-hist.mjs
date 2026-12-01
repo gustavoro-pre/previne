@@ -62,7 +62,7 @@ for (const o of docs) {
     tipoId: t ? t.id : '', tipoNome: nome, norma: String((t && t.norma) || norma || ''), cargaHoraria: t ? +t.cargaHoraria || 0 : 0, conteudo: '',
     inicio: dt, termino: dt, validade, dataPendente: !dt, local: '', instrutor: '', codigo: 'HIST-' + o.id.slice(0, 8),
     arquivoDrive: { id: o.id, nome: o.arquivo, caminho: o.caminho || '' }, validadeOrigem: o.validade && o.validade > o.data ? 'certificado' : validade ? 'padrao do tipo' : '',
-    criadoEm: new Date().toISOString(), por: 'importacao-drive (aprovado por Gustavo Rogel de Almeida em 27-28/11/2026)' };
+    _upd: admin.firestore.FieldValue.serverTimestamp(), criadoEm: new Date().toISOString(), por: 'importacao-drive (aprovado por Gustavo Rogel de Almeida em 27-28/11/2026)' };
   cont.gravados++; if (t) cont.comTipo++; if (validade) cont.comValidade++; if (validade && validade >= HOJE) cont.vigentes++;
   cont[{ NR: 'nr', 'TAKE CARE': 'takecare', SAFETY: 'safety', INTEGRACAO: 'integracao' }[o.tipo] || 'outros']++;
   if (GRAVAR) { lote.set(db.doc('treinamentos/hist_' + o.id + o2._suf), r, { merge: true }); if (++n >= 300) { await lote.commit(); lote = db.batch(); n = 0; } }

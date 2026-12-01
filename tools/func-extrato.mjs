@@ -15,8 +15,8 @@ const P = new Set(s.docs.map(d => String(d.data().cpf || '').replace(/\D/g, ''))
 const now = new Date().toISOString(); let n = 0, ja = 0;
 for (const [nome, cpf, funcao, adm, cod] of L.novos || []) {
   if (P.has(cpf.replace(/\D/g, ''))) { ja++; continue; }
-  await db.collection('funcionarios').doc().set({ nome, cpf, funcao, cargo: G(funcao), admissao: adm, matricula: '', area: '', areaId: '', subarea: '', subareaId: '', subareas: [], unidade: '', situacao: 'Trabalhando', vinculo: 'CLT', ativo: true, codFolha: cod, origem: 'Extrato 13º adiantado 11/2026', criadoEm: now }); n++;
+  await db.collection('funcionarios').doc().set({ nome, cpf, funcao, cargo: G(funcao), admissao: adm, matricula: '', area: '', areaId: '', subarea: '', subareaId: '', subareas: [], unidade: '', situacao: 'Trabalhando', vinculo: 'CLT', ativo: true, codFolha: cod, origem: 'Extrato 13º adiantado 11/2026', criadoEm: now, _upd: admin.firestore.FieldValue.serverTimestamp() }); n++;
 }
 let cpfs = 0;
-for (const [nome, cpf] of L.cpf || []) { const d = s.docs.find(x => x.data().nome === nome); if (d && !d.data().cpf) { await d.ref.update({ cpf }); cpfs++; } }
+for (const [nome, cpf] of L.cpf || []) { const d = s.docs.find(x => x.data().nome === nome); if (d && !d.data().cpf) { await d.ref.update({ cpf, _upd: admin.firestore.FieldValue.serverTimestamp() }); cpfs++; } }
 console.log(`criados: ${n} · já existiam: ${ja} · CPF preenchido: ${cpfs}`);

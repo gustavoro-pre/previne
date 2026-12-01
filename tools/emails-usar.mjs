@@ -94,7 +94,7 @@ if (MODO === 'trein') {
       tipoId: t ? t.id : '', tipoNome: nome, norma: String((t && t.norma) || (/^NR-/.test(td) ? td.replace(' SEP', '') : '')), cargaHoraria: t ? +t.cargaHoraria || 0 : 0, conteudo: '',
       inicio: data, termino: data, validade, local: '', instrutor: '', codigo: 'MAIL-' + l.md5.slice(0, 8),
       arquivoDrive: { id: arq.id, nome: arq.name, caminho: 'E-MAILS ZOHO/_ANEXOS/' + 'CERTIFICADOS E DOCUMENTOS DE FUNCIONÁRIOS' }, validadeOrigem: validade ? (validade === l.validade ? 'certificado' : 'padrao do tipo') : '',
-      criadoEm: new Date().toISOString(), por: 'importacao-emails (aprovado por Gustavo Rogel de Almeida em 30/11/2026)' };
+      _upd: admin.firestore.FieldValue.serverTimestamp(), criadoEm: new Date().toISOString(), por: 'importacao-emails (aprovado por Gustavo Rogel de Almeida em 30/11/2026)' };
     cont.gravados++; if (t) cont.comTipo++; if (validade && validade >= HOJE) cont.validos++; else cont.vencidos++;
     if (GRAVAR) { lote.set(db.doc('treinamentos/email_' + l.md5), r, { merge: true }); if (++n >= 300) { await lote.commit(); lote = db.batch(); n = 0; } }
   }
