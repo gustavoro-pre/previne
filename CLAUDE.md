@@ -199,3 +199,8 @@ Pedidos novos de 27/11 22h10:
 - `emails-bro-contas.yml`: "BROs (número, contrato, valor, data).xlsx" (200 BROs, 182 com valor; lê o e-mail de autorização da ArcelorMittal: PEDIDO, Folha, BRO, VALOR, APROVADO DIA) e
   "Contas de fornecedores nos e-mails" (319). Conta Azul: lista para aprovação entregue (CIEE, Conta Azul, Sensus, Safety World, Vidalclin, Locaobra, FAW/Transobra, Casa do Construtor; baixas Actec).
   Flash: os e-mails da Prefeitura de SP não trazem valor — precisa do relatório da Flash. Já há lançamentos "Pago C6" (extrato) criados em 30/11: conferir duplicidade antes de lançar.
+- 01/12 manhã: Conta Azul — lançados (aprovado pelo Gustavo 01/12 05h39) 34 contas a pagar na conta C6: CIEE 10 (vencimento estimado = e-mail + 10 dias), Conta Azul 2,
+  Safety World 2, Vidalclin NF 8581, Locaobra 4, FAW/Transobra 4, Resende Aluguel 4, Sensus mar–set 7 (out ficou de fora: 2 "Pago C6" em nov). Fornecedores criados: CIEE-RJ, Conta Azul, Safety World, FAW, Resende Aluguel.
+  Baixa: Actec parcela 2/12 (30/09). Actec 1/12 e 3/12 NÃO baixadas (sem prova / possível duplicidade com "Pago C6" de 29/10).
+- trein-hist rodado de novo com o inventário completo: +2.926 treinamentos (certificados sem data entram com dataPendente, sem validade; vários NRs no nome = um registro por NR).
+  Treinamentos esperados: 98 de 186 ativos completos; faltam NR-06 41, NR-12 32, NR-10 8, certificado de curso 60; 14 sem nenhum treinamento (os novos do extrato).
