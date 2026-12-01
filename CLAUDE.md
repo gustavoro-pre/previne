@@ -193,3 +193,9 @@ Pedidos novos de 27/11 22h10:
   Documentos válidos ainda NÃO foram lançados em treinamentos/cadastro (precisa OK do Gustavo). BRO: 317 e-mails — usar em 01/12.
 - Financeiro × Conta Azul: NF-e de produto entram pela importação; faltam NFS-e/boletos (Flash, CIEE, Amil jun–set, Vidalclin, Safety World) e baixas (Actec, Flash jul). Nada lançado.
 - funcionarios: +6 e +18 do extrato do 13º adiantado 11/2026 (codFolha, origem), CPF do Adriano Alvim. Área/subárea em branco. `func-extrato.yml` lê a lista de um JSON no Drive compartilhado.
+- 01/12 madrugada: `emails-usar.yml` (trein/gap/desl/bmhh) — certificados dos e-mails → treinamentos/email_<md5> (137 gravados: 121 válidos, 16 histórico; aprovado pelo Gustavo 30/11 23h58);
+  desligamentos → ARQUIVO MORTO (Drive compartilhado); "Funcionários nos boletins e HH (por mês).xlsx" e "Treinamentos esperados por funcionário.xlsx" em E-MAILS ZOHO/_RESULTADOS.
+  Regra do Gustavo: todos com NR-06 e NR-12; NR-10 para eletricistas; cargos profissionais com certificado do curso (EAD conta como concluído).
+- `emails-bro-contas.yml`: "BROs (número, contrato, valor, data).xlsx" (200 BROs, 182 com valor; lê o e-mail de autorização da ArcelorMittal: PEDIDO, Folha, BRO, VALOR, APROVADO DIA) e
+  "Contas de fornecedores nos e-mails" (319). Conta Azul: lista para aprovação entregue (CIEE, Conta Azul, Sensus, Safety World, Vidalclin, Locaobra, FAW/Transobra, Casa do Construtor; baixas Actec).
+  Flash: os e-mails da Prefeitura de SP não trazem valor — precisa do relatório da Flash. Já há lançamentos "Pago C6" (extrato) criados em 30/11: conferir duplicidade antes de lançar.
