@@ -283,11 +283,13 @@ if (MODO === 'brodbg') {
     const ex = path.join(dir, 'x'); fs.mkdirSync(ex); execSync(`unzip -qq -o "${arq}" -d "${ex}" || true`, { stdio: 'ignore' });
     const arquivos = []; const anda = d => { for (const n of fs.readdirSync(d)) { const p = path.join(d, n); if (fs.statSync(p).isDirectory()) anda(p); else if (/\.eml$/i.test(n)) arquivos.push(p); } }; anda(ex);
     for (const p of arquivos) { let m; try { m = await simpleParser(fs.readFileSync(p)); } catch { continue; }
-      const t = String(m.text || ''); const i = t.search(/BRO\s+DATA\s+BASE/i); if (i < 0) continue;
-      out.push('=== ' + (m.subject || '') + '\n' + JSON.stringify(t.slice(i, i + 900)) + '\n'); if (out.length > 25) break; }
-    if (out.length > 25) break;
+      const html = m.html ? String(m.html).replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ') : '';
+      const t = String(m.text || '').replace(/\s+/g, ' ') + ' ||HTML|| ' + html;
+      if (!/Conclus[aã]o do Processamento|Emiss[aã]o Docto|BRO \d{7}/i.test(m.subject || '')) continue;
+      out.push('=== ' + (m.subject || '') + '\n' + JSON.stringify(t.slice(0, 2500)) + '\n'); if (out.length > 12) break; }
+    if (out.length > 12) break;
   }
-  const NOME = '_debug_bro.txt'; const ex = (await filhos(P._RES)).find(f => f.name === NOME); const media = { mimeType: 'text/plain', body: Readable.from(Buffer.from(out.join('\n'))) };
+  const NOME = '_debug_bro_' + (process.env.IDS || '').slice(0, 8) + '.txt'; const ex = (await filhos(P._RES)).find(f => f.name === NOME); const media = { mimeType: 'text/plain', body: Readable.from(Buffer.from(out.join('\n'))) };
   if (ex) await tenta(() => drive.files.update({ fileId: ex.id, media, supportsAllDrives: true })); else await tenta(() => drive.files.create({ requestBody: { name: NOME, parents: [P._RES] }, media, supportsAllDrives: true }));
   console.log('amostras', out.length);
 }

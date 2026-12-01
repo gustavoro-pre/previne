@@ -2,16 +2,20 @@ name: "E-mails: amostra para ajuste do leitor (resultado no Drive, não no log)"
 on:
   workflow_dispatch:
     inputs:
-      ids: { description: "ids dos zips", required: true }
+      ids: { description: "lista JSON dos ids", required: true }
 permissions:
   contents: read
 jobs:
   d:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        id: ${{ fromJson(github.event.inputs.ids) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
-      - env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}", MODO: brodbg, IDS: "${{ github.event.inputs.ids }}" }
+      - env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}", MODO: brodbg, IDS: "${{ matrix.id }}" }
         run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 exceljs@4 mailparser@3 --no-audit --no-fund >/dev/null && node emails-usar.mjs
