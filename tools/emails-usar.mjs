@@ -324,3 +324,13 @@ if (MODO === 'semtipo') {
   await subirXlsx(wb, 'Treinamentos sem tipo (para organizar).xlsx');
   console.log(JSON.stringify({ semTipo: L.length, grupos: rowsG.length, tipos: TT.length }));
 }
+
+// ============ área e subárea de todos (para planilhas) ============
+if (MODO === 'areas') {
+  const F = (await funcs()).map(f => ({ nome: f.nome || '', codFolha: f.codFolha || '', matricula: f.matricula || '', area: f.area || '', subarea: f.subarea || '', unidade: f.unidade || '', ativo: f.ativo !== false }));
+  const ml = []; (await db.collection('med_lista').get()).forEach(d => ml.push({ mes: d.id, ...d.data() }));
+  const NOME = '_areas_funcionarios.json'; const buf = Buffer.from(JSON.stringify({ F, ml }));
+  const ex = (await filhos(P._RES)).find(f => f.name === NOME); const media = { mimeType: 'application/json', body: Readable.from(buf) };
+  if (ex) await tenta(() => drive.files.update({ fileId: ex.id, media, supportsAllDrives: true })); else await tenta(() => drive.files.create({ requestBody: { name: NOME, parents: [P._RES] }, media, supportsAllDrives: true }));
+  console.log(JSON.stringify({ func: F.length, comArea: F.filter(f => f.area).length, medLista: ml.length }));
+}
