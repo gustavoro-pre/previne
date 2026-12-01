@@ -237,6 +237,9 @@ if (MODO === 'ler2') {
     // BRO
     if (/\bBRO\b/.test(assunto + ' ' + texto)) {
       for (const x of texto.replace(/\s+/g, ' ').matchAll(RX_BRO)) { bro.push({ bro: x[1], dataBase: x[2], valor: brl(x[3]), contrato: x[4], pedido: x[5], folha: x[6], centro: x[7], data: d, assunto: assunto.slice(0, 150), fonte: 'e-mail' }); cont.bro++; }
+      const T1 = texto.replace(/\s+/g, ' ');
+      for (const x of T1.matchAll(/CONTRATO:\s*(\d{10})?\s*PEDIDO:\s*(\d{10})\s+Folha de Servi[cç]o:\s*(\d{10})\s+BRO:\s*0*(\d{7})\s+VALOR:\s*([\d.,]+)[\s\S]{0,160}?APROVADO DIA:\s*(\d{2})\.(\d{2})\.(\d{4})/gi)) {
+        const v = /,/.test(x[5]) ? brl(x[5]) : +x[5]; bro.push({ bro: x[4], dataBase: x[6] + '/' + x[7] + '/' + x[8], valor: v, contrato: x[1] || '', pedido: x[2], folha: x[3], data: d, assunto: assunto.slice(0, 150), fonte: 'autorização' }); cont.bro++; }
       for (const x of (assunto + ' ' + texto).matchAll(/BRO\D{0,4}(\d{7})(?:\s*-\s*([^\n\r]{3,60}))?/g)) bro.push({ bro: x[1], ref: (x[2] || '').trim(), data: d, assunto: assunto.slice(0, 150), fonte: 'citado' });
       for (const a of pdfs) { const t = pdfTxt(a.content); if (!/BRO|Boletim de Registro/i.test(t)) continue; const n = (t.match(/BRO\D{0,15}(\d{7})/) || [])[1]; if (!n) continue;
         const v = extraiConta(t); const ped = (t.match(/\b(4[45]\d{8}|57\d{8})\b/) || [])[1] || ''; bro.push({ bro: n, valor: v.valor, pedido: ped, data: d, assunto: assunto.slice(0, 150), fonte: 'PDF ' + (a.filename || '') }); cont.bro++; }
@@ -259,7 +262,7 @@ if (MODO === 'juntar2') {
   for (const b of bro.sort((x, y) => (x.data || '').localeCompare(y.data || ''))) { const o = B[b.bro] = B[b.bro] || { bro: b.bro, refs: new Set(), emails: 0 };
     for (const k of ['dataBase', 'valor', 'contrato', 'pedido', 'folha', 'centro']) if (b[k] && !o[k]) o[k] = b[k];
     if (b.ref) o.refs.add(b.ref); o.emails++; o.primeiro = o.primeiro || b.data; o.ultimo = b.data; o.assunto = o.assunto || b.assunto; }
-  const rowsB = Object.values(B).map(o => ({ ...o, refs: [...o.refs].slice(0, 3).join(' | ') })).sort((a, b) => (b.dataBase || b.primeiro || '').split('/').reverse().join('').localeCompare((a.dataBase || a.primeiro || '').split('/').reverse().join('')));
+  const rowsB = Object.values(B).filter(o => /^\d{7}$/.test(o.bro)).map(o => ({ ...o, refs: [...o.refs].slice(0, 3).join(' | ') })).sort((a, b) => (b.dataBase || b.primeiro || '').split('/').reverse().join('').localeCompare((a.dataBase || a.primeiro || '').split('/').reverse().join('')));
   const wb = new ExcelJS.Workbook();
   aba(wb, 'BROs', [['BRO', 'bro', 11], ['Data base', 'dataBase', 11], ['Valor (R$)', 'valor', 14], ['Contrato', 'contrato', 13], ['Pedido', 'pedido', 13], ['Folha', 'folha', 13], ['Centro', 'centro', 8], ['Referência', 'refs', 40], ['1º e-mail', 'primeiro', 11], ['Último e-mail', 'ultimo', 11], ['E-mails', 'emails', 8], ['Assunto', 'assunto', 50]], rowsB);
   wb.getWorksheet('BROs').getColumn(3).numFmt = '#,##0.00';
