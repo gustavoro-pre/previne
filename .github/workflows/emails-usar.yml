@@ -5,6 +5,9 @@ on:
       gravar:
         description: "1 = gravar os certificados em treinamentos"
         default: "0"
+      modos:
+        description: "Quais partes rodar (trein,gap,desl,bmhh)"
+        default: "trein,gap,desl,bmhh"
 permissions:
   contents: read
 concurrency:
@@ -12,6 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   trein:
+    if: ${{ contains(github.event.inputs.modos, 'trein') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -22,6 +26,7 @@ jobs:
         run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 exceljs@4 mailparser@3 --no-audit --no-fund >/dev/null && node emails-usar.mjs
   gap:
     needs: trein
+    if: ${{ always() && contains(github.event.inputs.modos, 'gap') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -31,6 +36,7 @@ jobs:
       - env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}", MODO: gap }
         run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 exceljs@4 mailparser@3 --no-audit --no-fund >/dev/null && node emails-usar.mjs
   desl:
+    if: ${{ contains(github.event.inputs.modos, 'desl') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -42,6 +48,7 @@ jobs:
           sudo apt-get install -y -qq poppler-utils >/dev/null 2>&1 || true
           cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 exceljs@4 mailparser@3 --no-audit --no-fund >/dev/null && node emails-usar.mjs
   bmhh:
+    if: ${{ contains(github.event.inputs.modos, 'bmhh') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

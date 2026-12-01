@@ -150,7 +150,7 @@ if (MODO === 'bmhh') {
     let wb; try { const r = await tenta(() => drive.files.get({ fileId: a.id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' })); wb = new ExcelJS.Workbook(); await wb.xlsx.load(Buffer.from(r.data)); } catch { cont.erros++; continue; }
     cont.lidos++;
     const textoCab = []; const achados = new Map();
-    wb.eachSheet(ws => { let k = 0; ws.eachRow({ includeEmpty: false }, (row, rn) => { if (++k > 3000) return; const vals = []; row.eachCell({ includeEmpty: false }, c => { let v = c.value; if (v && typeof v === 'object') v = v.result ?? v.text ?? (v.richText ? v.richText.map(x => x.text).join('') : ''); if (v instanceof Date) v = v.toISOString().slice(0, 10); vals.push(v); });
+    wb.eachSheet(ws => { let k = 0; ws.eachRow({ includeEmpty: false }, (row, rn) => { if (++k > 3000) return; const vals = []; row.eachCell({ includeEmpty: false }, c => { let v = c.value; if (v && typeof v === 'object') v = v.result ?? v.text ?? (v.richText ? v.richText.map(x => x.text).join('') : ''); if (v instanceof Date) v = isNaN(v) ? '' : v.toISOString().slice(0, 10); vals.push(v); });
       const txt = vals.filter(v => typeof v === 'string').join(' | '); if (rn <= 15) textoCab.push(txt);
       const N = ' ' + norm(txt) + ' ';
       for (const f of F) { if (achados.has(f.id)) continue; if (N.includes(' ' + f.n + ' ') || (f.t.length >= 3 && N.includes(' ' + f.pri + ' ') && N.includes(' ' + f.ult + ' ') && f.t.filter(x => N.includes(' ' + x + ' ')).length >= 3)) {
@@ -176,15 +176,20 @@ if (MODO === 'bmhh') {
 if (MODO === 'gap') {
   const F = (await funcs()).filter(f => f.ativo !== false);
   const T = new Map(); (await db.collection('treinamentos').get()).forEach(d => { const x = d.data(); if (!x.funcionarioId) return; (T.get(x.funcionarioId) || T.set(x.funcionarioId, []).get(x.funcionarioId)).push(x); });
-  const temNR = (lst, nr) => { const r = lst.filter(x => new RegExp('NR.?\\s?0?' + nr + '\\b').test(norm(x.norma + ' ' + x.tipoNome)) && !(nr === 10 && /SEP/.test(norm(x.tipoNome)) && false)); if (!r.length) return { s: 'Não tem', v: '' };
+  const CUR = {}; (await db.collection('cursos').get()).forEach(d => { const c = d.data(); const N = norm(c.nome + ' ' + (c.norma || '')); for (const nr of [6, 10, 12]) if (new RegExp('NR ?0?' + nr + '\\b').test(N)) CUR[d.id] = nr; });
+  const EAD = new Map(); (await db.collection('matriculas').get()).forEach(d => { const m = d.data(); const cid = m.cursoId || d.id.split('_')[0]; const fid = m.funcionarioId || d.id.split('_').slice(1).join('_'); const nr = CUR[cid]; if (!nr) return;
+    const k = fid + '|' + nr; const atual = EAD.get(k); const st = m.concluidoEm ? 'Concluído no EAD ' + String(m.concluidoEm).slice(0, 10) : 'Matriculado no EAD (não concluiu)'; if (!atual || m.concluidoEm) EAD.set(k, st); });
+  const temNR0 = (lst, nr) => { const r = lst.filter(x => new RegExp('NR.?\\s?0?' + nr + '\\b').test(norm(x.norma + ' ' + x.tipoNome)) && !(nr === 10 && /SEP/.test(norm(x.tipoNome)) && false)); if (!r.length) return { s: 'Não tem', v: '' };
     const v = r.map(x => x.validade || '').sort().pop(); return { s: !v ? 'Tem (sem validade)' : v >= HOJE ? 'Válido' : 'Vencido', v }; };
   const PROF = /ELETRIC|MEC[AÂ]N|T[EÉ]CNIC|ANALIST|ENGENH|SOLDAD|CALDEIR|TORNEIR|PEDREIR|PINTOR|ENCARREG|SUPERVIS|OPERADOR DE PONTE|MA[CÇ]ARIQ|MONTADOR|REFRAT|PLANEJ|ALMOXARIF|CONSULTOR|L[IÍ]DER/;
   const rows = [];
   for (const f of F.sort((a, b) => String(a.nome).localeCompare(String(b.nome)))) {
     const lst = T.get(f.id) || []; const fn = norm(f.funcao + ' ' + f.cargo);
+    const temNR = (l, nr) => { const r = temNR0(l, nr); const e = EAD.get(f.id + '|' + nr); if ((r.s === 'Não tem' || r.s === 'Vencido') && e) return { s: e.startsWith('Concluído') ? e : r.s + ' · ' + e, v: r.v }; return r; };
     const nr06 = temNR(lst, 6), nr12 = temNR(lst, 12), nr10 = /ELETRIC/.test(fn) ? temNR(lst, 10) : { s: 'Não exigido', v: '' };
     const cert = PROF.test(fn) ? (lst.some(x => /^CERTIFICADO/.test(norm(x.tipoNome)) || (!/NR ?\d/.test(norm(x.norma + ' ' + x.tipoNome)) && !/INTEGRA|TAKE CARE|SAFETY|CRC/.test(norm(x.tipoNome)))) ? 'Tem' : 'Não achado') : 'Não exigido';
-    const falta = [nr06.s.startsWith('Não tem') || nr06.s === 'Vencido' ? 'NR-06' : '', nr12.s.startsWith('Não tem') || nr12.s === 'Vencido' ? 'NR-12' : '', nr10.s === 'Não tem' || nr10.s === 'Vencido' ? 'NR-10' : '', cert === 'Não achado' ? 'Certificado do curso' : ''].filter(Boolean).join(', ');
+    const ruim = x => /^(Não tem|Vencido)/.test(x.s);
+    const falta = [ruim(nr06) ? 'NR-06' : '', ruim(nr12) ? 'NR-12' : '', ruim(nr10) ? 'NR-10' : '', cert === 'Não achado' ? 'Certificado do curso' : ''].filter(Boolean).join(', ');
     rows.push({ nome: f.nome, funcao: f.funcao, area: f.area || '', sub: f.subarea || '', nr06: nr06.s, v06: nr06.v, nr12: nr12.s, v12: nr12.v, nr10: nr10.s, v10: nr10.v, cert, falta: falta || 'OK', total: lst.length });
   }
   const wb = new ExcelJS.Workbook();
