@@ -200,7 +200,7 @@ if (MODO === 'gap') {
 }
 
 // ============ BRO e contas de fornecedores (lê os zips de novo, com o texto inteiro) ============
-const RX_BRO = /(\d{7})\s+(\d{2}\/\d{2}\/\d{4})\s+PREVINE[\s\S]{0,80}?R\$\s*([\d.]+,\d{2})\s+(\d{10})\s+(\d{10})\s+(\d{10})\s+(\d{4})/g;
+const RX_BRO = /(\d{7})\s+(\d{2}\/\d{2}\/\d{4})\s+PREVINE[\s\S]{0,80}?R\$\s*([\d.]+,\d{2})\s+(\d{10})\s+(\d{10})\s+(?:\d{1,4}\s+)?(\d{10})\s+(\d{4})/g;
 const brl = s => +String(s).replace(/\./g, '').replace(',', '.');
 function pdfTxt(buf) { const f = '/tmp/_q_' + crypto.randomBytes(4).toString('hex') + '.pdf'; fs.writeFileSync(f, buf);
   try { return execSync(`pdftotext -layout -l 3 -q "${f}" -`, { maxBuffer: 2e7, timeout: 30000 }).toString(); } catch { return ''; } finally { try { fs.unlinkSync(f); } catch {} } }
