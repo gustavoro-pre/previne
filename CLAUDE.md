@@ -204,3 +204,6 @@ Pedidos novos de 27/11 22h10:
   Baixa: Actec parcela 2/12 (30/09). Actec 1/12 e 3/12 NÃO baixadas (sem prova / possível duplicidade com "Pago C6" de 29/10).
 - trein-hist rodado de novo com o inventário completo: +2.926 treinamentos (certificados sem data entram com dataPendente, sem validade; vários NRs no nome = um registro por NR).
   Treinamentos esperados: 98 de 186 ativos completos; faltam NR-06 41, NR-12 32, NR-10 8, certificado de curso 60; 14 sem nenhum treinamento (os novos do extrato).
+- 01/12 06h: tipos novos em trein_tipos (decisão do Gustavo): integracao_am (≥19/09/2025 indeterminada, antes 24 m; validadeIndeterminada), takecare (níveis 1–3, sem validade, campo nivel),
+  safety (níveis 1–2), nr34 trabalho a quente 24 m, nr11 ponte rolante 24 m, nr18 construção civil 24 m, cert_prof (qualificação, histórico), escolaridade (sem controle).
+  NR-01/NR-59 → desconsiderar=true (nada apagado). NR-05: 63 registros quase todos falsos (vieram de "Modelo 1.pdf" = formulário sindical, comprovantes) — aguardando o Gustavo. `trein-tipos.yml`.
