@@ -181,6 +181,11 @@ if (MODO === 'gap') {
     const k = fid + '|' + nr; const atual = EAD.get(k); const st = m.concluidoEm ? 'Concluído no EAD ' + String(m.concluidoEm).slice(0, 10) : 'Matriculado no EAD (não concluiu)'; if (!atual || m.concluidoEm) EAD.set(k, st); });
   const temNR0 = (lst, nr) => { const r = lst.filter(x => new RegExp('NR.?\\s?0?' + nr + '\\b').test(norm(x.norma + ' ' + x.tipoNome)) && !(nr === 10 && /SEP/.test(norm(x.tipoNome)) && false)); if (!r.length) return { s: 'Não tem', v: '' };
     const v = r.map(x => x.validade || '').sort().pop(); return { s: !v ? 'Tem (sem validade)' : v >= HOJE ? 'Válido' : 'Vencido', v }; };
+  // arquivos do inventário do Drive que citam cada NR (para ver o que existe e não virou treinamento)
+  const DI = new Map(); const porCpfG = new Map(F.map(f => [so(f.cpf), f]));
+  for (const tp of ['NR', 'CERTIFICADO']) (await db.collection('drive_inv').where('tipo', '==', tp).get()).forEach(d => { const o = d.data(); if (o.destino !== 'pessoa') return;
+    const f = String(o.pkey || '').startsWith('cpf_') ? porCpfG.get(o.pkey.slice(4)) : F.find(x => x.id === String(o.pkey || '').slice(2)); if (!f) return;
+    for (const nr of o.nrs || []) { const k = f.id + '|' + nr; const a = DI.get(k) || { n: 0, semData: 0 }; a.n++; if (!o.data) a.semData++; DI.set(k, a); } });
   const PROF = /ELETRIC|MEC[AÂ]N|T[EÉ]CNIC|ANALIST|ENGENH|SOLDAD|CALDEIR|TORNEIR|PEDREIR|PINTOR|ENCARREG|SUPERVIS|OPERADOR DE PONTE|MA[CÇ]ARIQ|MONTADOR|REFRAT|PLANEJ|ALMOXARIF|CONSULTOR|L[IÍ]DER/;
   const rows = [];
   for (const f of F.sort((a, b) => String(a.nome).localeCompare(String(b.nome)))) {
@@ -190,13 +195,14 @@ if (MODO === 'gap') {
     const cert = PROF.test(fn) ? (lst.some(x => /^CERTIFICADO/.test(norm(x.tipoNome)) || (!/NR ?\d/.test(norm(x.norma + ' ' + x.tipoNome)) && !/INTEGRA|TAKE CARE|SAFETY|CRC/.test(norm(x.tipoNome)))) ? 'Tem' : 'Não achado') : 'Não exigido';
     const ruim = x => /^(Não tem|Vencido)/.test(x.s);
     const falta = [ruim(nr06) ? 'NR-06' : '', ruim(nr12) ? 'NR-12' : '', ruim(nr10) ? 'NR-10' : '', cert === 'Não achado' ? 'Certificado do curso' : ''].filter(Boolean).join(', ');
-    rows.push({ nome: f.nome, funcao: f.funcao, area: f.area || '', sub: f.subarea || '', nr06: nr06.s, v06: nr06.v, nr12: nr12.s, v12: nr12.v, nr10: nr10.s, v10: nr10.v, cert, falta: falta || 'OK', total: lst.length });
+    const di = nr => { const a = DI.get(f.id + '|' + nr); return a ? a.n + (a.semData ? ' (' + a.semData + ' sem data)' : '') : ''; };
+    rows.push({ d06: di('NR-06'), d12: di('NR-12'), d10: di('NR-10'), nome: f.nome, funcao: f.funcao, area: f.area || '', sub: f.subarea || '', nr06: nr06.s, v06: nr06.v, nr12: nr12.s, v12: nr12.v, nr10: nr10.s, v10: nr10.v, cert, falta: falta || 'OK', total: lst.length });
   }
   const wb = new ExcelJS.Workbook();
-  aba(wb, 'Treinamentos esperados', [['Funcionário', 'nome', 36], ['Função', 'funcao', 26], ['Área', 'area', 12], ['Subárea', 'sub', 14], ['NR-06', 'nr06', 14], ['Validade NR-06', 'v06', 11], ['NR-12', 'nr12', 14], ['Validade NR-12', 'v12', 11], ['NR-10 (eletricistas)', 'nr10', 14], ['Validade NR-10', 'v10', 11], ['Certificado do curso (cargos profissionais)', 'cert', 16], ['O que falta', 'falta', 34], ['Treinamentos no portal', 'total', 10]], rows);
+  aba(wb, 'Treinamentos esperados', [['Funcionário', 'nome', 36], ['Função', 'funcao', 26], ['Área', 'area', 12], ['Subárea', 'sub', 14], ['NR-06', 'nr06', 14], ['Validade NR-06', 'v06', 11], ['NR-12', 'nr12', 14], ['Validade NR-12', 'v12', 11], ['NR-10 (eletricistas)', 'nr10', 14], ['Validade NR-10', 'v10', 11], ['Certificado do curso (cargos profissionais)', 'cert', 16], ['O que falta', 'falta', 34], ['Treinamentos no portal', 'total', 10], ['Arquivos no Drive citando NR-06', 'd06', 12], ['… NR-12', 'd12', 10], ['… NR-10', 'd10', 10]], rows);
   await subirXlsx(wb, 'Treinamentos esperados por funcionário.xlsx');
   const c = k => rows.filter(r => r.falta.includes(k)).length;
-  console.log(JSON.stringify({ ativos: rows.length, ok: rows.filter(r => r.falta === 'OK').length, faltaNR06: c('NR-06'), faltaNR12: c('NR-12'), faltaNR10: c('NR-10'), faltaCert: c('Certificado') }));
+  console.log(JSON.stringify({ comArqNR06: rows.filter(r => r.d06).length, comArqNR12: rows.filter(r => r.d12).length, ativos: rows.length, ok: rows.filter(r => r.falta === 'OK').length, faltaNR06: c('NR-06'), faltaNR12: c('NR-12'), faltaNR10: c('NR-10'), faltaCert: c('Certificado') }));
 }
 
 // ============ BRO e contas de fornecedores (lê os zips de novo, com o texto inteiro) ============
