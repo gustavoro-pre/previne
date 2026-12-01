@@ -229,7 +229,9 @@ if (MODO === 'ler2') {
   const CONTA = /\b(boleto|fatura|nfs-?e|nota fiscal de servi|cobran[cç]a|mensalidade|vencimento|faturamento)\b/i;
   for (const p of arquivos) {
     let m; try { m = await simpleParser(fs.readFileSync(p)); } catch { continue; } cont.msgs++;
-    const assunto = m.subject || ''; const texto = String(m.text || ''); const d = m.date ? m.date.toISOString().slice(0, 10) : '';
+    const assunto = m.subject || ''; const d = m.date ? m.date.toISOString().slice(0, 10) : '';
+    const html = m.html ? String(m.html).replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#36;/g, '$').replace(/&[a-z#0-9]+;/gi, ' ') : '';
+    const texto = String(m.text || '') + ' \n ' + html;
     const de = ((m.from && m.from.value && m.from.value[0]) || {}); const deE = (de.address || '').toLowerCase(); const deN = de.name || '';
     const pdfs = (m.attachments || []).filter(a => /pdf/i.test(a.contentType) || /\.pdf$/i.test(a.filename || ''));
     // BRO
