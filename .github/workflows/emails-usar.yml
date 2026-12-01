@@ -6,7 +6,7 @@ on:
         description: "1 = gravar os certificados em treinamentos"
         default: "0"
       modos:
-        description: "Quais partes rodar (trein,gap,desl,bmhh)"
+        description: "Quais partes rodar (trein,gap,desl,bmhh,semtipo)"
         default: "trein,gap,desl,bmhh"
 permissions:
   contents: read
@@ -56,4 +56,14 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
       - env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}", MODO: bmhh, NODE_OPTIONS: "--max-old-space-size=6000" }
+        run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 exceljs@4 mailparser@3 --no-audit --no-fund >/dev/null && node emails-usar.mjs
+  semtipo:
+    if: ${{ contains(github.event.inputs.modos, 'semtipo') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}", MODO: semtipo }
         run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 exceljs@4 mailparser@3 --no-audit --no-fund >/dev/null && node emails-usar.mjs

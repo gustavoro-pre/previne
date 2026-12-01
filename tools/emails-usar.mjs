@@ -302,3 +302,24 @@ if (MODO === 'brodbg') {
   if (ex) await tenta(() => drive.files.update({ fileId: ex.id, media, supportsAllDrives: true })); else await tenta(() => drive.files.create({ requestBody: { name: NOME, parents: [P._RES] }, media, supportsAllDrives: true }));
   console.log('amostras', out.length);
 }
+
+// ============ treinamentos sem tipo (para organizar os tipos) ============
+if (MODO === 'semtipo') {
+  const TT = []; (await db.collection('trein_tipos').get()).forEach(d => TT.push({ id: d.id, ...d.data() }));
+  const F = new Map((await funcs()).map(f => [f.id, f]));
+  const L = []; (await db.collection('treinamentos').get()).forEach(d => { const t = d.data(); if (t.tipoId) return;
+    const f = F.get(t.funcionarioId) || {};
+    L.push({ id: d.id, nome: t.tipoNome || '', norma: t.norma || '', pessoa: t.nome || f.nome || '', funcao: t.funcao || f.funcao || '', ativo: f.ativo === false ? 'Não' : 'Sim',
+      data: t.termino || '', validade: t.validade || '', origem: t.origem || '', fonte: String(d.id).startsWith('email_') ? 'E-mail' : String(d.id).startsWith('hist_') ? 'Pastas do Drive' : 'Portal',
+      arquivo: (t.arquivoDrive && t.arquivoDrive.nome) || '', pendente: t.dataPendente ? 'Sim' : '' }); });
+  const chave = r => r.norma ? r.norma.replace(/^NR ?-?/i, 'NR-').toUpperCase() : (/^Certificado/i.test(r.nome) ? 'Certificado (curso / outros)' : r.nome);
+  const G = {}; for (const r of L) { const k = chave(r); const g = G[k] = G[k] || { grupo: k, n: 0, pessoas: new Set(), ex: new Set(), semData: 0 }; g.n++; g.pessoas.add(r.pessoa); if (g.ex.size < 4) g.ex.add(r.nome); if (r.pendente) g.semData++; }
+  const rowsG = Object.values(G).map(g => ({ grupo: g.grupo, n: g.n, pessoas: g.pessoas.size, semData: g.semData, ex: [...g.ex].join(' | ') })).sort((a, b) => b.n - a.n);
+  const wb = new ExcelJS.Workbook();
+  aba(wb, 'Resumo (agrupado)', [['Grupo (NR / tipo)', 'grupo', 34], ['Registros', 'n', 10], ['Pessoas', 'pessoas', 9], ['Sem data', 'semData', 10], ['Exemplos de nome', 'ex', 90], ['Tipo a criar / ligar (preencher)', 'acao', 30], ['Validade em meses (preencher)', 'val', 14]], rowsG);
+  aba(wb, 'Tipos já cadastrados', [['Nome', 'nome', 40], ['Norma', 'norma', 12], ['Validade (meses)', 'validadeMeses', 14], ['Carga (h)', 'cargaHoraria', 10]], TT.map(t => ({ nome: t.nome, norma: t.norma, validadeMeses: t.validadeMeses, cargaHoraria: t.cargaHoraria })));
+  aba(wb, 'Todos sem tipo', [['Grupo', 'grupo', 22], ['Nome do treinamento', 'nome', 44], ['Funcionário', 'pessoa', 34], ['Função', 'funcao', 22], ['Ativo', 'ativo', 7], ['Data', 'data', 11], ['Validade', 'validade', 11], ['Sem data', 'pendente', 9], ['De onde veio', 'fonte', 14], ['Arquivo', 'arquivo', 50]],
+    L.map(r => ({ ...r, grupo: chave(r) })).sort((a, b) => a.grupo.localeCompare(b.grupo) || a.pessoa.localeCompare(b.pessoa)));
+  await subirXlsx(wb, 'Treinamentos sem tipo (para organizar).xlsx');
+  console.log(JSON.stringify({ semTipo: L.length, grupos: rowsG.length, tipos: TT.length }));
+}
