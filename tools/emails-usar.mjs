@@ -189,17 +189,18 @@ if (MODO === 'gap') {
   const PROF = /ELETRIC|MEC[AÂ]N|T[EÉ]CNIC|ANALIST|ENGENH|SOLDAD|CALDEIR|TORNEIR|PEDREIR|PINTOR|ENCARREG|SUPERVIS|OPERADOR DE PONTE|MA[CÇ]ARIQ|MONTADOR|REFRAT|PLANEJ|ALMOXARIF|CONSULTOR|L[IÍ]DER/;
   const rows = [];
   for (const f of F.sort((a, b) => String(a.nome).localeCompare(String(b.nome)))) {
-    const lst = T.get(f.id) || []; const fn = norm(f.funcao + ' ' + f.cargo);
+    const lst = (T.get(f.id) || []).filter(x => !x.desconsiderar); const fn = norm(f.funcao + ' ' + f.cargo);
     const temNR = (l, nr) => { const r = temNR0(l, nr); const e = EAD.get(f.id + '|' + nr); if ((r.s === 'Não tem' || r.s === 'Vencido') && e) return { s: e.startsWith('Concluído') ? e : r.s + ' · ' + e, v: r.v }; return r; };
     const nr06 = temNR(lst, 6), nr12 = temNR(lst, 12), nr10 = /ELETRIC/.test(fn) ? temNR(lst, 10) : { s: 'Não exigido', v: '' };
-    const cert = PROF.test(fn) ? (lst.some(x => /^CERTIFICADO/.test(norm(x.tipoNome)) || (!/NR ?\d/.test(norm(x.norma + ' ' + x.tipoNome)) && !/INTEGRA|TAKE CARE|SAFETY|CRC/.test(norm(x.tipoNome)))) ? 'Tem' : 'Não achado') : 'Não exigido';
+    const cert = PROF.test(fn) ? (lst.some(x => x.tipoId === 'cert_prof') ? 'Tem' : 'Não achado') : 'Não exigido';
     const ruim = x => /^(Não tem|Vencido)/.test(x.s);
     const falta = [ruim(nr06) ? 'NR-06' : '', ruim(nr12) ? 'NR-12' : '', ruim(nr10) ? 'NR-10' : '', cert === 'Não achado' ? 'Certificado do curso' : ''].filter(Boolean).join(', ');
     const di = nr => { const a = DI.get(f.id + '|' + nr); return a ? a.n + (a.semData ? ' (' + a.semData + ' sem data)' : '') : ''; };
-    rows.push({ d06: di('NR-06'), d12: di('NR-12'), d10: di('NR-10'), nome: f.nome, funcao: f.funcao, area: f.area || '', sub: f.subarea || '', nr06: nr06.s, v06: nr06.v, nr12: nr12.s, v12: nr12.v, nr10: nr10.s, v10: nr10.v, cert, falta: falta || 'OK', total: lst.length });
+    const nv = id => { const l = lst.filter(x => x.tipoId === id); if (!l.length) return 'Não tem'; const m = Math.max(0, ...l.map(x => +x.nivel || 0)); return m ? 'Nível ' + m : 'Tem (nível não identificado)'; };
+    rows.push({ tc: nv('takecare'), sf: nv('safety'), d06: di('NR-06'), d12: di('NR-12'), d10: di('NR-10'), nome: f.nome, funcao: f.funcao, area: f.area || '', sub: f.subarea || '', nr06: nr06.s, v06: nr06.v, nr12: nr12.s, v12: nr12.v, nr10: nr10.s, v10: nr10.v, cert, falta: falta || 'OK', total: lst.length });
   }
   const wb = new ExcelJS.Workbook();
-  aba(wb, 'Treinamentos esperados', [['Funcionário', 'nome', 36], ['Função', 'funcao', 26], ['Área', 'area', 12], ['Subárea', 'sub', 14], ['NR-06', 'nr06', 14], ['Validade NR-06', 'v06', 11], ['NR-12', 'nr12', 14], ['Validade NR-12', 'v12', 11], ['NR-10 (eletricistas)', 'nr10', 14], ['Validade NR-10', 'v10', 11], ['Certificado do curso (cargos profissionais)', 'cert', 16], ['O que falta', 'falta', 34], ['Treinamentos no portal', 'total', 10], ['Arquivos no Drive citando NR-06', 'd06', 12], ['… NR-12', 'd12', 10], ['… NR-10', 'd10', 10]], rows);
+  aba(wb, 'Treinamentos esperados', [['Funcionário', 'nome', 36], ['Função', 'funcao', 26], ['Área', 'area', 12], ['Subárea', 'sub', 14], ['NR-06', 'nr06', 14], ['Validade NR-06', 'v06', 11], ['NR-12', 'nr12', 14], ['Validade NR-12', 'v12', 11], ['NR-10 (eletricistas)', 'nr10', 14], ['Validade NR-10', 'v10', 11], ['Certificado do curso (cargos profissionais)', 'cert', 16], ['Take Care (maior nível)', 'tc', 16], ['Safety (maior nível)', 'sf', 16], ['O que falta', 'falta', 34], ['Treinamentos no portal', 'total', 10], ['Arquivos no Drive citando NR-06', 'd06', 12], ['… NR-12', 'd12', 10], ['… NR-10', 'd10', 10]], rows);
   await subirXlsx(wb, 'Treinamentos esperados por funcionário.xlsx');
   const c = k => rows.filter(r => r.falta.includes(k)).length;
   console.log(JSON.stringify({ comArqNR06: rows.filter(r => r.d06).length, comArqNR12: rows.filter(r => r.d12).length, ativos: rows.length, ok: rows.filter(r => r.falta === 'OK').length, faltaNR06: c('NR-06'), faltaNR12: c('NR-12'), faltaNR10: c('NR-10'), faltaCert: c('Certificado') }));
