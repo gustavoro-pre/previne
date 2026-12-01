@@ -10,6 +10,7 @@
 import admin from 'firebase-admin';
 import { google } from 'googleapis';
 import ExcelJS from 'exceljs';
+import { simpleParser } from 'mailparser';
 import zlib from 'zlib';
 import fs from 'fs';
 import path from 'path';
@@ -191,4 +192,77 @@ if (MODO === 'gap') {
   await subirXlsx(wb, 'Treinamentos esperados por funcionário.xlsx');
   const c = k => rows.filter(r => r.falta.includes(k)).length;
   console.log(JSON.stringify({ ativos: rows.length, ok: rows.filter(r => r.falta === 'OK').length, faltaNR06: c('NR-06'), faltaNR12: c('NR-12'), faltaNR10: c('NR-10'), faltaCert: c('Certificado') }));
+}
+
+// ============ BRO e contas de fornecedores (lê os zips de novo, com o texto inteiro) ============
+const RX_BRO = /(\d{7})\s+(\d{2}\/\d{2}\/\d{4})\s+PREVINE[\s\S]{0,80}?R\$\s*([\d.]+,\d{2})\s+(\d{10})\s+(\d{10})\s+(\d{10})\s+(\d{4})/g;
+const brl = s => +String(s).replace(/\./g, '').replace(',', '.');
+function pdfTxt(buf) { const f = '/tmp/_q_' + crypto.randomBytes(4).toString('hex') + '.pdf'; fs.writeFileSync(f, buf);
+  try { return execSync(`pdftotext -layout -l 3 -q "${f}" -`, { maxBuffer: 2e7, timeout: 30000 }).toString(); } catch { return ''; } finally { try { fs.unlinkSync(f); } catch {} } }
+function extraiConta(t) {
+  const T = t.replace(/\s+/g, ' ');
+  const vals = [...T.matchAll(/(?:valor (?:total|do documento|cobrado|a pagar|l[ií]quido|dos servi[cç]os|da nota)|total (?:a pagar|da nota|geral)|\(=\) valor do documento)\D{0,25}([\d.]{1,12},\d{2})/gi)].map(m => brl(m[1])).filter(v => v > 0);
+  const todos = [...T.matchAll(/R\$\s*([\d.]{1,12},\d{2})/g)].map(m => brl(m[1])).filter(v => v > 0);
+  const valor = vals.length ? Math.max(...vals) : todos.length ? Math.max(...todos) : 0;
+  const venc = (T.match(/vencimento\D{0,20}(\d{2}\/\d{2}\/\d{4})/i) || [])[1] || '';
+  const emis = (T.match(/(?:data (?:de |da )?emiss[aã]o|emitida em|data e hora da emiss[aã]o)\D{0,20}(\d{2}\/\d{2}\/\d{4})/i) || [])[1] || '';
+  const nf = (T.match(/(?:n[uú]mero da (?:nota|nfs-?e)|nfs-?e\s*(?:n[ºo°.]*)?|nota fiscal(?: de servi[cç]os?)?(?: eletr[oô]nica)?\s*(?:n[ºo°.]*)?)\s*:?\s*(\d{2,12})/i) || [])[1] || '';
+  const linha = (T.match(/\b(\d{5}\.?\d{5}\s?\d{5}\.?\d{6}\s?\d{5}\.?\d{6}\s?\d\s?\d{14})\b/) || [])[1] || '';
+  const cnpjs = [...T.matchAll(/\b(\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})\b/g)].map(m => m[1]).filter(c => c !== '03.052.261/0001-43');
+  const razao = (T.match(/(?:raz[aã]o social|prestador(?: de servi[cç]os)?|benefici[aá]rio|cedente)\s*:?\s*([A-ZÀ-Ü0-9][A-ZÀ-Ü0-9 .&\-]{4,70}?)(?=\s+(?:CNPJ|CPF|E-?mail|Endere|Inscri|CCM|Ag[eê]ncia|\d{2}\.\d{3}))/i) || [])[1] || '';
+  return { valor, venc, emis, nf, linha: linha.replace(/\s/g, ''), cnpj: cnpjs[0] || '', razao: razao.trim() };
+}
+if (MODO === 'ler2') {
+  const ID = process.env.ARQ_ID; const z = (est.zips || []).find(x => x.id === ID) || { id: ID };
+  const dir = '/tmp/em2_' + ID; fs.mkdirSync(dir, { recursive: true }); const arq = path.join(dir, 'a.bin');
+  const res = await tenta(() => drive.files.get({ fileId: ID, alt: 'media', supportsAllDrives: true }, { responseType: 'stream' }));
+  await new Promise((ok, err) => res.data.pipe(fs.createWriteStream(arq)).on('finish', ok).on('error', err));
+  const ex = path.join(dir, 'x'); fs.mkdirSync(ex); execSync(`unzip -qq -o "${arq}" -d "${ex}" || true`, { stdio: 'ignore' }); fs.unlinkSync(arq);
+  const arquivos = []; const anda = d => { for (const n of fs.readdirSync(d)) { const p = path.join(d, n); if (fs.statSync(p).isDirectory()) anda(p); else if (/\.eml$/i.test(n)) arquivos.push(p); } }; anda(ex);
+  const bro = [], fin = []; const cont = { msgs: 0, bro: 0, fin: 0 };
+  const FORA = /previneeletrica|arcelormittal|amcontratos|mercadolivre|zapsign|docusign|substack|linkedin|google\.com|microsoft|firjan|educacao\.sp/i;
+  const CONTA = /\b(boleto|fatura|nfs-?e|nota fiscal de servi|cobran[cç]a|mensalidade|vencimento|faturamento)\b/i;
+  for (const p of arquivos) {
+    let m; try { m = await simpleParser(fs.readFileSync(p)); } catch { continue; } cont.msgs++;
+    const assunto = m.subject || ''; const texto = String(m.text || ''); const d = m.date ? m.date.toISOString().slice(0, 10) : '';
+    const de = ((m.from && m.from.value && m.from.value[0]) || {}); const deE = (de.address || '').toLowerCase(); const deN = de.name || '';
+    const pdfs = (m.attachments || []).filter(a => /pdf/i.test(a.contentType) || /\.pdf$/i.test(a.filename || ''));
+    // BRO
+    if (/\bBRO\b/.test(assunto + ' ' + texto)) {
+      for (const x of texto.replace(/\s+/g, ' ').matchAll(RX_BRO)) { bro.push({ bro: x[1], dataBase: x[2], valor: brl(x[3]), contrato: x[4], pedido: x[5], folha: x[6], centro: x[7], data: d, assunto: assunto.slice(0, 150), fonte: 'e-mail' }); cont.bro++; }
+      for (const x of (assunto + ' ' + texto).matchAll(/BRO\D{0,4}(\d{7})(?:\s*-\s*([^\n\r]{3,60}))?/g)) bro.push({ bro: x[1], ref: (x[2] || '').trim(), data: d, assunto: assunto.slice(0, 150), fonte: 'citado' });
+      for (const a of pdfs) { const t = pdfTxt(a.content); if (!/BRO|Boletim de Registro/i.test(t)) continue; const n = (t.match(/BRO\D{0,15}(\d{7})/) || [])[1]; if (!n) continue;
+        const v = extraiConta(t); const ped = (t.match(/\b(4[45]\d{8}|57\d{8})\b/) || [])[1] || ''; bro.push({ bro: n, valor: v.valor, pedido: ped, data: d, assunto: assunto.slice(0, 150), fonte: 'PDF ' + (a.filename || '') }); cont.bro++; }
+    }
+    // contas de fornecedores (o que não vem por NF-e de produto)
+    if (!FORA.test(deE) && CONTA.test(assunto + ' ' + (m.attachments || []).map(a => a.filename).join(' ') + ' ' + texto.slice(0, 3000)) && !/\bNF-?e\b.*\b\d{44}\b/i.test(assunto)) {
+      let achou = false;
+      for (const a of pdfs) { const t = pdfTxt(a.content); if (!t.trim()) continue; const v = extraiConta(t); if (!v.valor && !v.linha && !v.nf) continue;
+        fin.push({ data: d, de: deE, deN, assunto: assunto.slice(0, 160), anexo: a.filename || '', ...v, md5: crypto.createHash('md5').update(a.content).digest('hex') }); achou = true; cont.fin++; }
+      if (!achou) { const v = extraiConta(texto); if (v.valor || v.venc) { fin.push({ data: d, de: deE, deN, assunto: assunto.slice(0, 160), anexo: '', ...v }); cont.fin++; } }
+    }
+  }
+  await gravarCache('emails_l2_' + ID, { bro, fin });
+  console.log(JSON.stringify(cont));
+}
+if (MODO === 'juntar2') {
+  const bro = [], fin = []; for (const z of est.zips || []) { const c = await lerCache('emails_l2_' + z.id); if (c) { bro.push(...c.bro); fin.push(...c.fin); } }
+  // BRO: uma linha por número, juntando o que se sabe
+  const B = {};
+  for (const b of bro.sort((x, y) => (x.data || '').localeCompare(y.data || ''))) { const o = B[b.bro] = B[b.bro] || { bro: b.bro, refs: new Set(), emails: 0 };
+    for (const k of ['dataBase', 'valor', 'contrato', 'pedido', 'folha', 'centro']) if (b[k] && !o[k]) o[k] = b[k];
+    if (b.ref) o.refs.add(b.ref); o.emails++; o.primeiro = o.primeiro || b.data; o.ultimo = b.data; o.assunto = o.assunto || b.assunto; }
+  const rowsB = Object.values(B).map(o => ({ ...o, refs: [...o.refs].slice(0, 3).join(' | ') })).sort((a, b) => (b.dataBase || b.primeiro || '').split('/').reverse().join('').localeCompare((a.dataBase || a.primeiro || '').split('/').reverse().join('')));
+  const wb = new ExcelJS.Workbook();
+  aba(wb, 'BROs', [['BRO', 'bro', 11], ['Data base', 'dataBase', 11], ['Valor (R$)', 'valor', 14], ['Contrato', 'contrato', 13], ['Pedido', 'pedido', 13], ['Folha', 'folha', 13], ['Centro', 'centro', 8], ['Referência', 'refs', 40], ['1º e-mail', 'primeiro', 11], ['Último e-mail', 'ultimo', 11], ['E-mails', 'emails', 8], ['Assunto', 'assunto', 50]], rowsB);
+  wb.getWorksheet('BROs').getColumn(3).numFmt = '#,##0.00';
+  await subirXlsx(wb, 'BROs (número, contrato, valor, data).xlsx');
+  // contas: tira repetidas (mesmo anexo ou mesma nota/valor)
+  const vis = new Set(); const rowsF = fin.filter(f => { const k = f.md5 || (f.de + '|' + f.nf + '|' + f.valor + '|' + f.venc); if (vis.has(k)) return false; vis.add(k); return true; })
+    .sort((a, b) => (b.data || '').localeCompare(a.data || ''));
+  const wb2 = new ExcelJS.Workbook();
+  aba(wb2, 'Contas encontradas', [['Data do e-mail', 'data', 11], ['Fornecedor (no documento)', 'razao', 34], ['CNPJ', 'cnpj', 19], ['Remetente', 'deN', 26], ['E-mail', 'de', 30], ['Nº nota', 'nf', 11], ['Emissão', 'emis', 11], ['Vencimento', 'venc', 11], ['Valor (R$)', 'valor', 13], ['Linha digitável', 'linha', 50], ['Anexo', 'anexo', 36], ['Assunto', 'assunto', 50]], rowsF);
+  wb2.getWorksheet('Contas encontradas').getColumn(9).numFmt = '#,##0.00';
+  await subirXlsx(wb2, 'Contas de fornecedores nos e-mails (para conferir no Conta Azul).xlsx');
+  console.log(JSON.stringify({ bros: rowsB.length, comValor: rowsB.filter(r => r.valor).length, contas: rowsF.length }));
 }
