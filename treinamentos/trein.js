@@ -25,13 +25,13 @@ $('.htitle').textContent = 'Treinamentos';
 $('.hsub').textContent = 'NRs, padrões e cursos';
 $('header .logo').innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3a2a00" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>';
 $('header .logo').dataset.svg = $('header .logo').innerHTML;
-VIEWS.splice(0, VIEWS.length, 'painel', 'matriz', 'turmas', 'padroes', 'cursos', 'aprov', 'cadastros');
+VIEWS.splice(0, VIEWS.length, 'painel', 'matriz', 'niveis', 'turmas', 'padroes', 'cursos', 'aprov', 'cadastros');
 SUBS.splice(0, SUBS.length, 'funcionarios', 'areas', 'tipos', 'empresa');
 Object.keys(ACESSO).forEach(k => delete ACESSO[k]);
 Object.assign(ACESSO, {
   admin: { views: '*', subs: '*' }, gestao: { views: '*', subs: '*' }, gestor: { views: '*', subs: '*' },
   tst: { views: '*', subs: ['funcionarios', 'areas', 'tipos'] }, rh: { views: '*', subs: ['funcionarios', 'areas', 'tipos'] },
-  instrutor: { views: ['painel', 'matriz', 'turmas', 'padroes', 'cursos', 'aprov', 'cadastros'], subs: ['funcionarios', 'tipos'] },
+  instrutor: { views: ['painel', 'matriz', 'niveis', 'turmas', 'padroes', 'cursos', 'aprov', 'cadastros'], subs: ['funcionarios', 'tipos'] },
   consulta: { views: '*', subs: ['funcionarios', 'areas', 'tipos'] }, none: { views: ['painel'], subs: [] }
 });
 const _guardWrite = guardWrite;
@@ -44,9 +44,10 @@ const IC = {
   padroes: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15l2 2 4-4"/>',
   cursos: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="m10 8 5 2.5-5 2.5z"/><path d="M8 21h8"/>',
   cadastros: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+  niveis: '<path d="M4 20h4v-6H4zM10 20h4V10h-4zM16 20h4V4h-4z"/>',
   aprov: '<path d="M9 12l2 2 4-4"/><path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6z"/>'
 };
-const NOMES_V = { painel: 'Painel', matriz: 'Matriz', turmas: 'Turmas', padroes: 'Padrões', cursos: 'Cursos EaD', aprov: 'De acordo', cadastros: 'Cadastros' };
+const NOMES_V = { painel: 'Painel', matriz: 'Matriz', niveis: 'Take Care / Safety', turmas: 'Turmas', padroes: 'Padrões', cursos: 'Cursos EaD', aprov: 'De acordo', cadastros: 'Cadastros' };
 $('.tabs .in').innerHTML = VIEWS.map(v => `<button data-v="${v}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${IC[v]}</svg>${NOMES_V[v]}</button>`).join('');
 $$('.tabs button').forEach(b => b.onclick = () => go(b.dataset.v));
 
@@ -63,6 +64,11 @@ secao('matriz', `<div class="head"><h2>Matriz de treinamentos</h2><button class=
   <div class="chips" id="mx-ch"></div>
   <p class="note" style="margin-top:0">✓ em dia · ! vence em 60 dias · ✗ vencido · <b>falta</b> obrigatório para a função e não feito · 📅 agendado. Toque na célula para abrir.</p>
   <div class="card" style="padding:6px"><div class="tbwrap" style="margin:0" id="mx-body"></div></div>`);
+secao('niveis', `<div class="head"><h2>Take Care e Safety · nível de cada funcionário</h2><button class="btn ghost" id="nv-csv" type="button">Exportar (Excel)</button><button class="btn primary" id="nv-new" type="button">+ Registrar nível</button></div>
+  <p class="note" style="margin-top:0">Take Care tem os níveis 1, 2 e 3; Safety tem 1 e 2. Não vencem: aqui fica o maior nível que cada um já fez. "Nível não lido" = o certificado veio das pastas antigas sem o nível escrito; escolha o nível na lista para corrigir.</p>
+  <div class="filters"><input id="nv-q" placeholder="Buscar funcionário ou função" style="width:auto;flex:1;min-width:160px;padding:7px 10px"></div>
+  <div class="chips" id="nv-ch"></div>
+  <div class="card" style="padding:6px"><div class="tbwrap" style="margin:0" id="nv-body"></div></div>`);
 const vt = secao('turmas', `<div id="tu-host"></div>
   <div class="head" style="margin-top:22px"><h2>Treinamentos externos</h2><button class="btn primary" id="ex-new" type="button">+ Externo</button></div>
   <p class="note" style="margin-top:0">Treinamentos dados pela ArcelorMittal ou por terceiros, com o certificado anexado. Entram na matriz e nos alertas de vencimento.</p>
@@ -95,7 +101,7 @@ render = function (now) {
   aplicarPapel(); if (!pode(current())) { location.hash = 'painel'; return; }
   renderPainel(); renderCad(); renderTrein(); tExternos();
   const v = current();
-  if (v === 'matriz') tMatriz(); if (v === 'padroes') tPadroes(); if (v === 'cursos') tCursos(); if (v === 'aprov') tAprov();
+  if (v === 'matriz') tMatriz(); if (v === 'niveis') tNiveis(); if (v === 'padroes') tPadroes(); if (v === 'cursos') tCursos(); if (v === 'aprov') tAprov();
   apBadge();
   tAutoCert();
 };
@@ -104,7 +110,7 @@ const _aplicar = aplicarPapel;
 aplicarPapel = function () {
   _aplicar();
   const w = papelAtual() !== 'consulta';
-  ['#pd-new', '#cu-new', '#ex-new', '#ar-new', '#ti-new', '#ti-mod', '#t-new', '#u-new', '#u-imp'].forEach(s => { const b = $(s); if (b) b.hidden = !w || (['#ar-new'].includes(s) && !podeT('rh', 'tst')) || (['#ti-new', '#ti-mod', '#u-new', '#u-imp'].includes(s) && !podeT('rh', 'tst')); });
+  ['#pd-new', '#nv-new', '#cu-new', '#ex-new', '#ar-new', '#ti-new', '#ti-mod', '#t-new', '#u-new', '#u-imp'].forEach(s => { const b = $(s); if (b) b.hidden = !w || (['#ar-new'].includes(s) && !podeT('rh', 'tst')) || (['#ti-new', '#ti-mod', '#u-new', '#u-imp'].includes(s) && !podeT('rh', 'tst')); });
   ['#u-qr', '#u-docs', '#t-tipos'].forEach(s => { const b = $(s); if (b) b.hidden = true; });
 };
 
@@ -925,3 +931,58 @@ async function tAutoCert() {
     } catch (er) { console.warn('cert ead', er); }
   }
 }
+
+
+/* ================= Take Care / Safety: nível por funcionário ================= */
+const NV = { tc: { id: 'takecare', nome: 'Take Care', max: 3 }, sf: { id: 'safety', nome: 'Safety', max: 2 } };
+const NVF = { q: '', ch: 'todos' };
+function nvDe(fid, k) {
+  const L = S.tr.filter(r => r.funcionarioId === fid && r.tipoId === NV[k].id && !r.desconsiderar);
+  const com = L.filter(r => +r.nivel > 0).sort((a, b) => (+b.nivel - +a.nivel) || str(b.termino).localeCompare(str(a.termino)));
+  return { max: com.length ? +com[0].nivel : 0, data: com.length ? com[0].termino : '', semNivel: L.filter(r => !(+r.nivel > 0)), todos: L };
+}
+function nvDados() {
+  return funcAtivos().map(f => ({ f, tc: nvDe(f.id, 'tc'), sf: nvDe(f.id, 'sf') }));
+}
+function nvCel(x, k, fid) {
+  const sel = x.semNivel.map(r => `<select data-nvset="${esc(r.id)}" style="padding:3px 6px;font-size:12px;width:auto"><option value="">Nível não lido</option>${[1, 2, 3].slice(0, NV[k].max).map(n => `<option value="${n}">Nível ${n}</option>`).join('')}</select>`).join(' ');
+  const base = x.max ? `<span class="badge ${x.max === NV[k].max ? 'b-ok' : 'b-info'}">Nível ${x.max}</span>${x.data ? ' <span class="note">' + fmtD(x.data) + '</span>' : ''}` : (x.semNivel.length ? '' : '<span class="badge b-mut">Não fez</span>');
+  return base + (sel ? ' ' + sel : '');
+}
+function tNiveis() {
+  const D = nvDados();
+  const cnt = { todos: D.length, semtc: D.filter(d => !d.tc.todos.length).length, semsf: D.filter(d => !d.sf.todos.length).length, naolido: D.filter(d => d.tc.semNivel.length || d.sf.semNivel.length).length,
+    tc1: D.filter(d => d.tc.max === 1).length, tc2: D.filter(d => d.tc.max === 2).length, tc3: D.filter(d => d.tc.max === 3).length, sf1: D.filter(d => d.sf.max === 1).length, sf2: D.filter(d => d.sf.max === 2).length };
+  const CH = [['todos', 'Todos'], ['semtc', 'Sem Take Care'], ['semsf', 'Sem Safety'], ['naolido', 'Nível não lido'], ['tc1', 'TC nível 1'], ['tc2', 'TC nível 2'], ['tc3', 'TC nível 3'], ['sf1', 'Safety 1'], ['sf2', 'Safety 2']];
+  $('#nv-ch').innerHTML = CH.map(([k, t]) => `<button class="chip ${NVF.ch === k ? 'on' : ''}" data-nvch="${k}" type="button">${t} (${cnt[k]})</button>`).join('');
+  const q = norm(NVF.q);
+  const F = { todos: () => true, semtc: d => !d.tc.todos.length, semsf: d => !d.sf.todos.length, naolido: d => d.tc.semNivel.length || d.sf.semNivel.length,
+    tc1: d => d.tc.max === 1, tc2: d => d.tc.max === 2, tc3: d => d.tc.max === 3, sf1: d => d.sf.max === 1, sf2: d => d.sf.max === 2 }[NVF.ch] || (() => true);
+  const L = D.filter(F).filter(d => !q || norm(d.f.nome + ' ' + d.f.funcao + ' ' + d.f.matricula).includes(q));
+  $('#nv-body').innerHTML = L.length ? `<table class="tb"><thead><tr><th>Funcionário</th><th>Função</th><th>Take Care</th><th>Safety</th></tr></thead><tbody>${L.map(d => `<tr><td><b>${esc(d.f.nome)}</b><div class="note">${esc(d.f.matricula || '')}</div></td><td>${esc(d.f.funcao || '')}</td><td>${nvCel(d.tc, 'tc', d.f.id)}</td><td>${nvCel(d.sf, 'sf', d.f.id)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Ninguém neste filtro.</div>';
+  $$('#nv-ch [data-nvch]').forEach(b => b.onclick = () => { NVF.ch = b.dataset.nvch; tNiveis(); });
+  $$('#nv-body [data-nvset]').forEach(sl => sl.onchange = async () => { if (!sl.value || !guardWrite()) return; const r = S.tr.find(x => x.id === sl.dataset.nvset); if (!r) return;
+    const k = r.tipoId === 'takecare' ? 'tc' : 'sf';
+    try { await db.collection('treinamentos').doc(r.id).set({ nivel: +sl.value, tipoNome: NV[k].nome + ' ' + sl.value, nivelPor: euNome(), nivelEm: new Date().toISOString() }, { merge: true }); r.nivel = +sl.value; toast('Nível salvo.', 'ok'); tNiveis(); } catch (e) { toast('Não foi possível salvar.', 'bad'); } });
+}
+$('#nv-q').oninput = e => { NVF.q = e.target.value; tNiveis(); };
+$('#nv-csv').onclick = () => { const rows = [['Funcionário', 'Matrícula', 'Função', 'Take Care (maior nível)', 'Data Take Care', 'Take Care sem nível lido', 'Safety (maior nível)', 'Data Safety', 'Safety sem nível lido']];
+  nvDados().forEach(d => rows.push([d.f.nome, d.f.matricula, d.f.funcao, d.tc.max || (d.tc.todos.length ? '' : 'Não fez'), fmtD(d.tc.data), d.tc.semNivel.length || '', d.sf.max || (d.sf.todos.length ? '' : 'Não fez'), fmtD(d.sf.data), d.sf.semNivel.length || '']));
+  saveCSV('take_care_safety_' + todayStr() + '.csv', rows); };
+$('#nv-new').onclick = () => { if (!guardWrite()) return;
+  openModal(mtop('Registrar nível de Take Care / Safety') + `<div class="card"><label>Funcionário</label><select id="nvn-f">${funcAtivos().map(f => `<option value="${esc(f.id)}">${esc(f.nome)}</option>`).join('')}</select>
+    <label>Treinamento</label><select id="nvn-t"><option value="tc">Take Care</option><option value="sf">Safety</option></select>
+    <label>Nível</label><select id="nvn-n"><option>1</option><option>2</option><option>3</option></select>
+    <label>Data</label><input type="date" id="nvn-d" value="${todayStr()}">
+    <label>Certificado (opcional)</label>${fileInput('nvn-a')}
+    <div class="row" style="margin-top:12px"><button class="btn primary" id="nvn-ok" type="button">Salvar</button></div></div>`);
+  const ajusta = () => { const k = $('#nvn-t').value; $$('#nvn-n option').forEach(o => o.hidden = +o.value > NV[k].max); if (+$('#nvn-n').value > NV[k].max) $('#nvn-n').value = '1'; };
+  $('#nvn-t').onchange = ajusta; ajusta();
+  $('#nvn-ok').onclick = async () => { const f = funcDe($('#nvn-f').value), k = $('#nvn-t').value, n = +$('#nvn-n').value, d = $('#nvn-d').value; if (!f || !d) return toast('Preencha funcionário e data.', 'bad');
+    const b = $('#nvn-ok'); b.disabled = true; b.textContent = 'Salvando…';
+    try { const ref = db.collection('treinamentos').doc(); let arquivoId = '';
+      const fl = $('#nvn-a').files && $('#nvn-a').files[0]; if (fl) arquivoId = await salvarArquivo(fl, 'treinamentos/' + ref.id);
+      await ref.set({ origem: 'manual', funcionarioId: f.id, nome: str(f.nome).trim(), matricula: str(f.matricula), cpf: str(f.cpf), funcao: str(f.funcao), tipoId: NV[k].id, tipoNome: NV[k].nome + ' ' + n, norma: k === 'tc' ? 'TAKE CARE' : 'SAFETY', nivel: n,
+        inicio: d, termino: d, validade: '', cargaHoraria: 0, arquivoId, criadoEm: new Date().toISOString(), por: euNome() });
+      closeModal(); toast('Nível registrado.', 'ok'); tNiveis(); } catch (e) { console.warn(e); toast('Não foi possível salvar.', 'bad'); b.disabled = false; b.textContent = 'Salvar'; } };
+};
