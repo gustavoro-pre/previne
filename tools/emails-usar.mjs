@@ -271,3 +271,21 @@ if (MODO === 'juntar2') {
   await subirXlsx(wb2, 'Contas de fornecedores nos e-mails (para conferir no Conta Azul).xlsx');
   console.log(JSON.stringify({ bros: rowsB.length, comValor: rowsB.filter(r => r.valor).length, contas: rowsF.length }));
 }
+
+if (MODO === 'brodbg') {
+  const out = [];
+  for (const ID of (process.env.IDS || '').split(',')) {
+    const dir = '/tmp/dbg_' + ID; fs.mkdirSync(dir, { recursive: true }); const arq = path.join(dir, 'a.bin');
+    const res = await tenta(() => drive.files.get({ fileId: ID, alt: 'media', supportsAllDrives: true }, { responseType: 'stream' }));
+    await new Promise((ok, err) => res.data.pipe(fs.createWriteStream(arq)).on('finish', ok).on('error', err));
+    const ex = path.join(dir, 'x'); fs.mkdirSync(ex); execSync(`unzip -qq -o "${arq}" -d "${ex}" || true`, { stdio: 'ignore' });
+    const arquivos = []; const anda = d => { for (const n of fs.readdirSync(d)) { const p = path.join(d, n); if (fs.statSync(p).isDirectory()) anda(p); else if (/\.eml$/i.test(n)) arquivos.push(p); } }; anda(ex);
+    for (const p of arquivos) { let m; try { m = await simpleParser(fs.readFileSync(p)); } catch { continue; }
+      const t = String(m.text || ''); const i = t.search(/BRO\s+DATA\s+BASE/i); if (i < 0) continue;
+      out.push('=== ' + (m.subject || '') + '\n' + JSON.stringify(t.slice(i, i + 900)) + '\n'); if (out.length > 25) break; }
+    if (out.length > 25) break;
+  }
+  const NOME = '_debug_bro.txt'; const ex = (await filhos(P._RES)).find(f => f.name === NOME); const media = { mimeType: 'text/plain', body: Readable.from(Buffer.from(out.join('\n'))) };
+  if (ex) await tenta(() => drive.files.update({ fileId: ex.id, media, supportsAllDrives: true })); else await tenta(() => drive.files.create({ requestBody: { name: NOME, parents: [P._RES] }, media, supportsAllDrives: true }));
+  console.log('amostras', out.length);
+}
