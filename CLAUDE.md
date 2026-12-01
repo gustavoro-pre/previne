@@ -185,3 +185,11 @@ Pedidos novos de 27/11 22h10:
 - rel.js: botão "PDF do painel" automático em toda tela com .kpis (modelo REL-GER-002).
 - Admissão da Mariane (TST): envio de teste apagado; data de admissão 01/12 mantida (envio real feito à contabilidade).
 - EPI da mobilização: epi_separacao + cartão no painel de Ferramentas & EPI + badge "EPI x/y" na admissão.
+
+## Feito em 30/11 (noite) — e-mails do Zoho e cadastro pelo extrato
+- E-mails exportados do Zoho (gustavo.rogel@ e engenharia@): zips em Drive compartilhado › E-MAILS ZOHO. `emails-zoho.yml` (índice: 13.878 e-mails, cache/emails, config/emails_estado)
+  e `emails-anexos.yml` (anexos separados em E-MAILS ZOHO/_ANEXOS: BOLETINS E HH (nome original, o bm-drive lê), CERTIFICADOS E DOCUMENTOS DE FUNCIONÁRIOS
+  ("NOME - TIPO - data - arquivo"), DESLIGAMENTOS (RESTRITO), FINANCEIRO E NF, APONTAMENTOS, BRO; ~8.500 anexos). Planilha: E-MAILS ZOHO/_RESULTADOS/"Índice dos anexos dos e-mails.xlsx".
+  Documentos válidos ainda NÃO foram lançados em treinamentos/cadastro (precisa OK do Gustavo). BRO: 317 e-mails — usar em 01/12.
+- Financeiro × Conta Azul: NF-e de produto entram pela importação; faltam NFS-e/boletos (Flash, CIEE, Amil jun–set, Vidalclin, Safety World) e baixas (Actec, Flash jul). Nada lançado.
+- funcionarios: +6 e +18 do extrato do 13º adiantado 11/2026 (codFolha, origem), CPF do Adriano Alvim. Área/subárea em branco. `func-extrato.yml` lê a lista de um JSON no Drive compartilhado.
