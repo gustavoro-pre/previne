@@ -45,7 +45,7 @@ for (const o of docs) {
   if (o.destino !== 'pessoa' || o.pst !== 'ativos') { cont.inativo++; continue; }
   const f = String(o.pkey || '').startsWith('cpf_') ? porCpf.get(o.pkey.slice(4)) : F.get(String(o.pkey || '').slice(2));
   if (!f) { cont.semPessoa++; continue; }
-  if (!o.data || o.data > HOJE || o.data < '2000-01-01') { cont.semData++; continue; }
+  const semData = !o.data || o.data > HOJE || o.data < '2000-01-01'; if (semData) cont.semData++; // sem data: entra como histórico sem validade (dataPendente)
   if (o.tipo === 'CERTIFICADO') { const T = norm(o.arquivo + ' ' + (o.tx || '').slice(0, 3000));
     if (/DISPENSA|RESERVISTA|SERVICO MILITAR|DIPLOMA|ENSINO (MEDIO|FUNDAMENTAL)|HISTORICO ESCOLAR|CERTIDAO|NASCIMENTO|CASAMENTO|CONCLUSAO DE CURSO TECNICO|GRADUACAO|BACHAREL/.test(T) || !/CARGA HORARIA|\bHORAS\b|TREINAMENTO|CAPACITACAO|RECICLAGEM|\bCURSO\b/.test(T)) { cont.naoTreino = (cont.naoTreino || 0) + 1; continue; } }
   // certificado com várias NRs no nome do arquivo (ex.: "NR 06 - 10 - 12 - 35"): um registro por NR
@@ -53,13 +53,14 @@ for (const o of docs) {
   const variantes = nrsArq.length > 1 ? nrsArq.map(nr => ({ ...o, nrs: [nr], _suf: '_' + nr })) : [{ ...o, _suf: '' }];
   for (const o2 of variantes) {
   const { t, nome, norma } = tipoDe(o2);
-  const chave = f.id + '|' + norm(nome) + '|' + o.data;
+  const dt = semData ? '' : o.data;
+  const chave = f.id + '|' + norm(nome) + '|' + (dt || ('md5:' + (o.md5 || o.id)));
   if (ja.has(chave) || vistos.has(chave) || (o.md5 && !o2._suf && vistos.has('md5|' + f.id + '|' + o.md5))) { cont.repetido++; continue; }
   vistos.add(chave); if (o.md5 && !o2._suf) vistos.add('md5|' + f.id + '|' + o.md5);
-  const validade = o.validade && o.validade > o.data ? o.validade : (t && +t.validadeMeses ? addMeses(o.data, +t.validadeMeses) : '');
+  const validade = !dt ? '' : o.validade && o.validade > o.data ? o.validade : (t && +t.validadeMeses ? addMeses(o.data, +t.validadeMeses) : '');
   const r = { origem: 'historico', funcionarioId: f.id, nome: String(f.nome || '').trim(), matricula: String(f.matricula || ''), cpf: String(f.cpf || ''), funcao: String(f.funcao || ''),
     tipoId: t ? t.id : '', tipoNome: nome, norma: String((t && t.norma) || norma || ''), cargaHoraria: t ? +t.cargaHoraria || 0 : 0, conteudo: '',
-    inicio: o.data, termino: o.data, validade, local: '', instrutor: '', codigo: 'HIST-' + o.id.slice(0, 8),
+    inicio: dt, termino: dt, validade, dataPendente: !dt, local: '', instrutor: '', codigo: 'HIST-' + o.id.slice(0, 8),
     arquivoDrive: { id: o.id, nome: o.arquivo, caminho: o.caminho || '' }, validadeOrigem: o.validade && o.validade > o.data ? 'certificado' : validade ? 'padrao do tipo' : '',
     criadoEm: new Date().toISOString(), por: 'importacao-drive (aprovado por Gustavo Rogel de Almeida em 27-28/11/2026)' };
   cont.gravados++; if (t) cont.comTipo++; if (validade) cont.comValidade++; if (validade && validade >= HOJE) cont.vigentes++;
