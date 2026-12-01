@@ -3,7 +3,7 @@
 function folhaParse(pages) {
   const brn = s => { const t = String(s || '').replace(/\./g, '').replace(',', '.'); const n = parseFloat(t); return isFinite(n) ? n : 0; };
   const isNum = s => /^-?[\d.]+,\d{2}$/.test(s);
-  let comp = '', cnpj = '', totalProv = 0, fim = false; const out = []; let cur = null;
+  let comp = '', cnpj = '', calc = '', totalProv = 0, fim = false; const out = []; let cur = null;
   const lines = [];
   pages.forEach((items, pi) => {
     const L = []; items.filter(i => String(i.s).trim()).sort((a, b) => b.y - a.y || a.x - b.x).forEach(i => { let l = L.find(l => Math.abs(l.y - i.y) <= 2); if (!l) { l = { y: i.y, it: [] }; L.push(l); } l.it.push(i); });
@@ -13,6 +13,7 @@ function folhaParse(pages) {
   for (const it of lines) {
     const txt = it.map(i => i.s).join(' | ');
     if (!comp) { const c = val(it, 'Competência:'); if (c && /^\d{2}\/\d{4}$/.test(c)) comp = c.slice(3) + '-' + c.slice(0, 2); }
+    if (!calc) { const c = val(it, 'Cálculo:'); if (c) calc = c; }
     if (!cnpj) { const c = val(it, 'CNPJ:'); if (c && /\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/.test(c)) cnpj = c; }
     if (it.some(i => /^Total Geral Proventos:|^Resumo por Rubrica/.test(i.s))) { const tp = val(it, 'Total Geral Proventos:'); if (tp) totalProv = brn(tp); cur = null; fim = true; continue; }
     if (fim) continue;
@@ -44,6 +45,12 @@ function folhaParse(pages) {
       cur.rub.push({ c: cod, n: nome.trim(), ref, v, t: tp, inf: inf || undefined });
     });
   }
-  return { comp, cnpj, totalProv, func: out };
+  /* tipo do cálculo: 'mensal' (folha do mês), '13a' (1ª parcela/adiantamento do 13º), '13' (13º integral/2ª parcela), 'outro' */
+  const cn = calc.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const so13 = out.length > 0 && out.every(f => f.rub.length && f.rub.every(r => /13/.test(r.n)));
+  let tipo = 'mensal';
+  if (/13/.test(cn) || so13) tipo = /adiant|1a|primeira/.test(cn) || (so13 && out.some(f => f.rub.some(r => /ADIANT/i.test(r.n)))) ? '13a' : '13';
+  else if (cn && !/mensal|folha/.test(cn)) tipo = 'outro';
+  return { comp, cnpj, calc, tipo, totalProv, func: out };
 }
 if (typeof module !== 'undefined') module.exports = { folhaParse };

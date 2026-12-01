@@ -194,16 +194,25 @@ function agrega(rub) {
   const a = {}; (rub || []).forEach(r => { if (r.inf) return; const n = str(r.n).toUpperCase(); RUB.forEach(([k, t, h]) => { if (!t(n)) return; a[k + 'v'] = Math.round((num(a[k + 'v']) + num(r.v)) * 100) / 100; if (h) a[k + 'h'] = Math.round((num(a[k + 'h']) + num(r.ref)) * 100) / 100; }); });
   a.heh = Math.round((num(a.he50h) + num(a.he70h) + num(a.he100h) + num(a.heNoth)) * 100) / 100; a.hev = Math.round((num(a.he50v) + num(a.he70v) + num(a.he100v) + num(a.heNotv) + num(a.dsrHev)) * 100) / 100; return a;
 }
+const CALC_NOME = { '13a': '13º salário – 1ª parcela', '13': '13º salário – 2ª parcela', outro: 'Cálculo à parte' };
+const so13 = x => (x.rub || []).length > 0 && x.rub.every(r => /13/.test(str(r.n)));
 const comps = () => [...new Set((D.folha || []).map(x => x.comp))].sort().reverse();
 const doMes = c => (D.folha || []).filter(x => x.comp === c && (!idsAreaF() || idsAreaF().has(x.funcionarioId)));
 function idsAreaF() { return (AREA_FIXA || V.area) ? new Set(daArea(D.func).map(f => f.id)) : null; }
 const custoF = x => num(x.proventos) + num(x.fgts);
 const ativoNaFolha = x => !/demit/i.test(str(x.situacao));
+function folhaXResumo() {
+  const g = {}; (D.folhaX || []).forEach(x => { const k = x.comp + '|' + x.calc; (g[k] = g[k] || { comp: x.comp, calc: x.calc, n: 0, prov: 0, liq: 0 }); g[k].n++; g[k].prov += num(x.proventos); g[k].liq += num(x.liquido); });
+  const err = [...new Set((D.folha || []).filter(so13).map(x => x.comp))].filter(c => (D.folha || []).filter(x => x.comp === c).every(so13));
+  const L = Object.values(g).sort((a, b) => str(b.comp).localeCompare(str(a.comp)));
+  return (err.length ? `<p class="note" style="margin:6px 0 0;color:var(--warn)">A folha de ${err.map(mesNome).join(', ')} gravada aqui só tem rubricas de 13º: é o extrato do 13º importado como folha do mês. Escolha o mesmo PDF de novo para corrigir.</p>` : '')
+    + (L.length ? `<p class="note" style="margin:6px 0 0">Guardados à parte: ${L.map(x => `<b>${esc(CALC_NOME[x.calc] || 'Cálculo à parte')}</b> (${mesNome(x.comp)}): ${x.n} pessoas, proventos ${brl2(x.prov)}, líquido ${brl2(x.liq)}`).join(' · ')}</p>` : '');
+}
 function tFolha() {
   (window.__FB && window.__FB.logAcesso ? window.__FB.logAcesso : () => {})('Folha e horas (painel)', V.comp || '');
   const C = comps(); if (!V.comp || !C.includes(V.comp)) V.comp = C[0] || '';
   const imp = `<div class="card"><div class="head" style="margin:0"><p class="ct" style="margin:0;margin-right:auto">Importar a folha do mês</p><label class="btn primary sm" style="margin:0;cursor:pointer">Escolher o extrato (PDF)<input type="file" id="fo-file" accept="application/pdf,.pdf" hidden></label></div>
-    <p class="note" style="margin:6px 0 0">Use o <b>Extrato Mensal</b> que a contabilidade manda (o PDF com todos os funcionários). Todo mês: importe o do mês fechado. Se importar o mesmo mês de novo, ele é substituído. CPF, matrícula e admissão que estiverem vazios no cadastro são preenchidos com os dados da folha.</p><div id="fo-prev"></div></div>`;
+    <p class="note" style="margin:6px 0 0">Use o <b>Extrato Mensal</b> que a contabilidade manda (o PDF com todos os funcionários). Todo mês: importe o do mês fechado. Se importar o mesmo mês de novo, ele é substituído. O extrato do <b>13º salário</b> (1ª ou 2ª parcela) é reconhecido pelo campo Cálculo e fica guardado à parte, sem misturar com a folha do mês. CPF, matrícula e admissão que estiverem vazios no cadastro são preenchidos com os dados da folha.</p>${folhaXResumo()}<div id="fo-prev"></div></div>`;
   if (!C.length) { PB().innerHTML = imp + '<div class="empty">Nenhuma folha importada ainda. Importe o extrato mensal acima para ver horas extras, horas noturnas, adicionais, faltas, salários por função e custo.</div>' + (window.ccCard ? ccCard() : '') + beneficiosCard(); return ligaImport(); }
   const L = doMes(V.comp); const M12 = C.slice(0, 12).reverse();
   const S = k => L.reduce((a, x) => a + num((x.ag || {})[k]), 0);
@@ -335,26 +344,34 @@ function ligaImport() {
     const outra = r.cnpj && soDig(r.cnpj) !== '03052261000143';
     const M = casar(r); const sem = M.filter(m => !m.f);
     const upd = M.filter(m => m.f).map(m => { const o = {}; if (soDig(m.f.cpf).length !== 11 && m.x.cpf.length === 11) o.cpf = fmtCpf(m.x.cpf); if (!str(m.f.matricula).trim()) o.matricula = m.x.cod; if (!m.f.admissao && m.x.adm) o.admissao = m.x.adm; return { f: m.f, o }; }).filter(u => Object.keys(u.o).length);
-    const soma = r.func.reduce((a, x) => a + num(x.proventos), 0); const ja = comps().includes(r.comp);
-    box.innerHTML = `<div class="card" style="margin:10px 0 0;border-color:#1f4e9c"><p class="ct">Conferência: folha de ${mesNome(r.comp)}</p>
+    const soma = r.func.reduce((a, x) => a + num(x.proventos), 0);
+    const ex = r.tipo && r.tipo !== 'mensal'; const pre = ex ? r.comp + '_' + r.tipo + '_' : r.comp + '_';
+    const rot = ex ? `${CALC_NOME[r.tipo] || 'Cálculo à parte'} (${mesNome(r.comp)})` : `folha de ${mesNome(r.comp)}`;
+    /* 13º gravado por engano como folha do mês (antes desta correção): só rubricas de 13º */
+    const errados = ex ? (D.folha || []).filter(x => x.comp === r.comp && so13(x)) : [];
+    const ja = ex ? (D.folhaX || []).some(x => x.comp === r.comp && x.calc === r.tipo) : comps().includes(r.comp);
+    box.innerHTML = `<div class="card" style="margin:10px 0 0;border-color:#1f4e9c"><p class="ct">Conferência: ${rot}</p>
+      ${ex ? `<p class="note">Cálculo no PDF: <b>${esc(r.calc || '—')}</b>. Fica guardado à parte e <b>não entra</b> nos indicadores da folha de ${mesNome(r.comp)}.</p>` : ''}
+      ${errados.length ? `<p class="note" style="color:var(--warn)">Este 13º tinha sido gravado como folha de ${mesNome(r.comp)} (${errados.length} pessoas). Ao importar, esses registros saem da folha do mês.</p>` : ''}
       ${outra ? `<p class="note" style="color:var(--bad)">Atenção: o CNPJ do PDF (${esc(r.cnpj)}) não é o da Previne.</p>` : ''}
       <dl class="kv"><dt>Funcionários no extrato</dt><dd>${r.func.length} (sócios ficam de fora)</dd><dt>Proventos somados</dt><dd>${brl2(soma)}</dd><dt>Encontrados no cadastro</dt><dd>${M.length - sem.length} (${M.filter(m => m.como === 'CPF').length} pelo CPF, ${M.filter(m => m.como === 'nome').length} pelo nome, ${M.filter(m => m.como === 'matrícula').length} pela matrícula)</dd>
       <dt>Cadastro a completar</dt><dd>${upd.length ? `${upd.filter(u => u.o.cpf).length} CPF · ${upd.filter(u => u.o.matricula).length} matrícula · ${upd.filter(u => u.o.admissao).length} admissão` : 'nada (já está completo)'}</dd></dl>
       ${sem.length ? `<details style="margin-top:6px"><summary class="note">${sem.length} da folha sem cadastro no portal (entram nos indicadores, sem ficha)</summary><p class="note">${sem.map(m => esc(m.x.nome) + ' (' + esc(m.x.cargo) + ', ' + esc(m.x.situacao) + ')').join('; ')}</p></details>` : ''}
-      ${ja ? `<p class="note" style="color:var(--warn)">A folha de ${mesNome(r.comp)} já foi importada: ela será substituída por esta.</p>` : ''}
-      <div class="actions" style="justify-content:flex-start;gap:8px"><button class="btn primary" id="fo-ok" type="button">Importar ${mesNome(r.comp)}</button><button class="btn ghost" id="fo-no" type="button">Cancelar</button></div><p class="note" id="fo-st"></p></div>`;
+      ${ja ? `<p class="note" style="color:var(--warn)">${ex ? rot : 'A folha de ' + mesNome(r.comp)} já foi importada: será substituída por esta.</p>` : ''}
+      <div class="actions" style="justify-content:flex-start;gap:8px"><button class="btn primary" id="fo-ok" type="button">Importar ${ex ? esc(rot) : mesNome(r.comp)}</button><button class="btn ghost" id="fo-no" type="button">Cancelar</button></div><p class="note" id="fo-st"></p></div>`;
     $('#fo-no').onclick = () => { box.innerHTML = ''; };
     $('#fo-ok').onclick = async () => {
       const b = $('#fo-ok'); b.disabled = true; $('#fo-no').disabled = true; const st = $('#fo-st'); const now = new Date().toISOString(), por = (window.__FB || {}).uid || '';
       try {
         const exM = {}; (D.folha || []).filter(x => x.comp === r.comp).forEach(x => { const o = {}; ['absExcl', 'heExcl', 'notExcl'].forEach(k => { if (x[k] === true) o[k] = true; }); if (Object.keys(o).length) exM[x.id] = o; });
-        if (ja) { const velhos = (D.folha || []).filter(x => x.comp === r.comp); for (let i = 0; i < velhos.length; i++) { await db.doc('folha/' + velhos[i].id).delete(); if (i % 20 === 0) st.textContent = `Limpando a importação anterior… ${i}/${velhos.length}`; } }
+        if (ja || errados.length) { const velhos = ex ? (D.folhaX || []).filter(x => x.comp === r.comp && x.calc === r.tipo).concat(errados) : (D.folha || []).filter(x => x.comp === r.comp); for (let i = 0; i < velhos.length; i++) { await db.doc('folha/' + velhos[i].id).delete(); if (i % 20 === 0) st.textContent = `Limpando a importação anterior… ${i}/${velhos.length}`; } }
         let i = 0; for (const m of M) { const x = m.x;
-          await db.doc('folha/' + r.comp + '_' + x.cod).set(JSON.parse(JSON.stringify({ ...(exM[r.comp + '_' + x.cod] || {}), comp: r.comp, cod: x.cod, nome: x.nome, cpf: x.cpf, adm: x.adm, situacao: x.situacao, demData: str(x.demData || ''), demMotivo: str(x.demMotivo || ''), demMotivoCod: str(x.demMotivoCod || ''), vinculo: str(x.vinculo), cargo: str(x.cargo), cbo: str(x.cbo), salario: num(x.salario), horasMes: num(x.horasMes), proventos: num(x.proventos), descontos: num(x.descontos), liquido: num(x.liquido), fgts: num(x.fgts), baseInss: num(x.baseInss), rub: x.rub, ag: agrega(x.rub), obs: str(x.obs), funcionarioId: m.f ? m.f.id : '', importadoEm: now, por, arquivo: file.name })));
+          await db.doc('folha/' + pre + x.cod).set(JSON.parse(JSON.stringify({ ...(ex ? { calc: r.tipo, calcNome: str(r.calc) } : (exM[r.comp + '_' + x.cod] || {})), comp: r.comp, cod: x.cod, nome: x.nome, cpf: x.cpf, adm: x.adm, situacao: x.situacao, demData: str(x.demData || ''), demMotivo: str(x.demMotivo || ''), demMotivoCod: str(x.demMotivoCod || ''), vinculo: str(x.vinculo), cargo: str(x.cargo), cbo: str(x.cbo), salario: num(x.salario), horasMes: num(x.horasMes), proventos: num(x.proventos), descontos: num(x.descontos), liquido: num(x.liquido), fgts: num(x.fgts), baseInss: num(x.baseInss), rub: x.rub, ag: agrega(x.rub), obs: str(x.obs), funcionarioId: m.f ? m.f.id : '', importadoEm: now, por, arquivo: file.name })));
           if (++i % 10 === 0) { st.textContent = `Gravando… ${i}/${M.length}`; await new Promise(z => setTimeout(z, 60)); } }
         let k = 0; for (const u of upd) { try { await db.doc('funcionarios/' + u.f.id).update(u.o); k++; } catch (e) { console.warn('cadastro', u.f.nome, e); } if (k % 10 === 0) st.textContent = `Completando o cadastro… ${k}/${upd.length}`; }
-        await db.doc('folha_imp/' + r.comp).set({ comp: r.comp, arquivo: file.name, n: M.length, semCadastro: sem.length, proventos: soma, cadastroCompletado: k, em: now, por });
-        toast(`Folha de ${mesNome(r.comp)} importada: ${M.length} pessoas; ${k} cadastros completados.`, 'ok'); V.comp = r.comp; carregar();
+        if (ex && errados.length && !(D.folha || []).some(x => x.comp === r.comp && !so13(x))) { try { await db.doc('folha_imp/' + r.comp).delete(); } catch (e) { } }
+        await db.doc('folha_imp/' + (ex ? r.comp + '_' + r.tipo : r.comp)).set({ ...(ex ? { calc: r.tipo } : {}), comp: r.comp, arquivo: file.name, n: M.length, semCadastro: sem.length, proventos: soma, cadastroCompletado: k, em: now, por });
+        toast(`${ex ? rot : 'Folha de ' + mesNome(r.comp)} importada: ${M.length} pessoas; ${k} cadastros completados.`, 'ok'); if (!ex) V.comp = r.comp; carregar();
       } catch (e) { b.disabled = false; $('#fo-no').disabled = false; st.innerHTML = '<span style="color:var(--bad)">Não foi possível gravar: ' + esc(e.message || e) + '. Seu usuário precisa ter a permissão Vê salários.</span>'; }
     };
   };

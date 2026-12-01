@@ -42,6 +42,8 @@ async function carregar() {
       .then(L => c === 'folha' ? L.filter(x => String(x.comp || '') >= m13) : L);
     const R = await Promise.all(C.map(([, c]) => ler(c).catch(() => [])));
     C.forEach(([k], i) => D[k] = R[i]);
+    /* 13º e outros cálculos ficam fora dos indicadores do mês (campo calc) */
+    if (D.folha) { D.folhaX = D.folha.filter(x => x.calc); D.folha = D.folha.filter(x => !x.calc); }
     if (typeof podeFolha === 'function' && podeFolha()) { try { const b = await db.doc('config/beneficios').get(); D.benef = b.exists ? b.data() : null; } catch (e) { D.benef = null; } }
     $('#ind-at').textContent = 'Atualizado ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     render();

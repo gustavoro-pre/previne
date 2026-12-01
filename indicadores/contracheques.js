@@ -3,7 +3,7 @@
    Cada PDF importado fica guardado inteiro (em partes) em cc_arq/{id}/p/{i}; cada recibo é um doc em contracheques
    apontando para as páginas dele (p0, np). Ao abrir, o navegador recorta as páginas com pdf-lib. */
 const CC_PARTE = 700000;
-const CC_TIPO = { folha: 'Folha mensal', complementar: 'Complementar', estagio: 'Bolsa estágio', comunicado: 'Comunicado', digitalizado: 'Via assinada (digitalizada)' };
+const CC_TIPO = { folha: 'Folha mensal', complementar: 'Complementar', estagio: 'Bolsa estágio', '13a': '13º salário – 1ª parcela', '13': '13º salário – 2ª parcela', comunicado: 'Comunicado', digitalizado: 'Via assinada (digitalizada)' };
 const ccMeses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const ccNum = s => s == null || s === '' ? null : Number(String(s).replace(/\./g, '').replace(',', '.'));
 const ccNorm = s => norm(s).replace(/\s+/g, ' ').trim();
@@ -34,6 +34,9 @@ async function ccLer(buf, nomeArq) {
     if ((m = T.match(/Valor L\S{1,3}quido[^\n]*\n[^\d\n]*([\d.]+,\d{2})/))) r.liq = ccNum(m[1]);
     if ((m = T.match(/Total de Descontos[^\n]*\n(?:[^\n]*\n){0,3}?[^\n]*?([\d.]+,\d{2})\s+([\d.]+,\d{2})/))) { r.venc = ccNum(m[1]); r.desc = ccNum(m[2]); }
     if (!r.cod && (m = T.match(/Prezad[oa]\(a\)\s+([A-ZÀ-Ú][A-ZÀ-Ú ]+)/))) { r.nome = m[1].trim(); r.tipo = 'comunicado'; if (!r.comp && (m = T.match(/compet.ncia (\d{2})\/(\d{4})/))) r.comp = m[2] + '-' + m[1]; }
+    /* 13º: recibo ou nome do arquivo falam em 13º (adiantamento = 1ª parcela) */
+    if (!r.tipo) { const t13 = /13\s*[oº°]?\.?\s*(SAL[AÁ]RIO|ADIANT|INTEGRAL|PARCELA)|D[EÉ]CIMO\s+TERCEIRO|ADIANTAMENTO\s+(DE\s+|DO\s+)?13/i; const a13 = /13[^\n]{0,25}ADIANT|ADIANT[^\n]{0,25}13|1\s*[aª]\.?\s*PARCELA|PRIMEIRA PARCELA/i;
+      if (t13.test(T) || t13.test(nomeArq) || /13/.test(nomeArq) && /parcela|adiant|sal/i.test(nomeArq)) r.tipo = a13.test(T) || a13.test(nomeArq) ? '13a' : '13'; }
     if (!r.tipo) r.tipo = /ESTAGI/i.test(T) && /BOLSA/i.test(T) ? 'estagio' : compl ? 'complementar' : 'folha';
     const p = out[out.length - 1];
     if (p && r.cod && p.cod === r.cod && p.comp === r.comp && p.liq == null && r.tipo !== 'comunicado') { p.np++; ['liq', 'venc', 'desc'].forEach(k => { if (r[k] != null) p[k] = r[k]; }); continue; }
@@ -75,13 +78,21 @@ function ligaCC() {
     $('#cc-ok').onclick = async () => {
       $('#cc-ok').disabled = true; $('#cc-no').disabled = true; const st = $('#cc-st'); const now = new Date().toISOString(), por = (window.__FB || {}).uid || '';
       try {
-        let n = 0;
+        let n = 0, corr = 0;
         for (const l of lotes) {
           const aref = db.collection('cc_arq').doc(); const b64 = ccB64(l.buf); const partes = Math.ceil(b64.length / CC_PARTE);
           for (let i = 0; i < partes; i++) { st.textContent = `Enviando ${l.file.name} (${i + 1}/${partes})…`; await db.doc(`cc_arq/${aref.id}/p/${i}`).set({ i, d: b64.slice(i * CC_PARTE, (i + 1) * CC_PARTE) }); }
           await aref.set({ nome: l.file.name, bytes: l.buf.length, partes, recibos: l.itens.length, em: now, por });
           for (const x of l.itens) {
             const doc = { funcionarioId: x.f ? x.f.id : '', cod: x.cod || '', nome: x.nome || '', cargo: x.cargo || '', comp: x.comp || '', tipo: x.tipo || 'folha', liq: x.liq == null ? null : x.liq, venc: x.venc == null ? null : x.venc, desc: x.desc == null ? null : x.desc, arq: aref.id, origem: x.origem || l.file.name, p0: x.p0, np: x.np || 1, atual: x.atual !== false, em: now, por };
+            /* 13º que já estava gravado como folha do mês (mesmo líquido): só corrige o tipo */
+            if (!man && (doc.tipo === '13a' || doc.tipo === '13') && doc.funcionarioId && doc.comp) {
+              const ant = await db.collection('contracheques').where('funcionarioId', '==', doc.funcionarioId).get(); let achou = false;
+              for (const a of ant.docs) { const v = a.data(); if (v.comp !== doc.comp) continue;
+                if (v.tipo === doc.tipo && v.liq === doc.liq) achou = true;
+                else if (v.tipo === 'folha' && v.liq === doc.liq && !achou) { await a.ref.update({ tipo: doc.tipo, atual: true }); achou = true; corr++; } }
+              if (achou) continue;
+            }
             if (!man && doc.tipo === 'folha' && doc.funcionarioId && doc.comp) {
               const ant = await db.collection('contracheques').where('funcionarioId', '==', doc.funcionarioId).get();
               for (const a of ant.docs) { const v = a.data(); if (v.comp === doc.comp && v.tipo === 'folha' && v.atual) { if (v.liq === doc.liq) { doc.dup = true; break; } await a.ref.update({ atual: false }); } }
@@ -91,7 +102,7 @@ function ligaCC() {
             if (++n % 10 === 0) { st.textContent = `Gravando recibos… ${n}/${T.length}`; await new Promise(z => setTimeout(z, 40)); }
           }
         }
-        st.innerHTML = `<span style="color:var(--ok)">Pronto: ${n} contracheques importados.</span>`; toast(`${n} contracheques importados.`, 'ok');
+        st.innerHTML = `<span style="color:var(--ok)">Pronto: ${n} contracheques importados${corr ? ' e ' + corr + ' corrigidos para 13º salário' : ''}.</span>`; toast(`${n} contracheques importados${corr ? ', ' + corr + ' corrigidos para 13º' : ''}.`, 'ok');
       } catch (e) { st.innerHTML = '<span style="color:var(--bad)">Não foi possível gravar: ' + esc(e.message || e) + '. Seu usuário precisa ter a permissão Vê salários.</span>'; }
     };
   };
