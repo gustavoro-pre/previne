@@ -209,7 +209,7 @@ Pedidos novos de 27/11 22h10:
   NR-01/NR-59 → desconsiderar=true (nada apagado). NR-05: 63 registros quase todos falsos (vieram de "Modelo 1.pdf" = formulário sindical, comprovantes) — aguardando o Gustavo. `trein-tipos.yml`.
 
 ## Feito em 02/12 — financeiro
-- Frota e combustível (frota/, Financeiro; coleções veiculos, abastecimentos): NF-e de posto (placa/km lidos da observação da nota) e cupons (NFC-e) lançados com foto/placa/km;
+- Frota e combustível (frota/, grupo Operações — só lá, pedido do Gustavo 02/12; os custos de frota vão entrar nos KPIs financeiros depois; coleções veiculos, abastecimentos): NF-e de posto (placa/km lidos da observação da nota) e cupons (NFC-e) lançados com foto/placa/km;
   só notas a partir de 01/12/2026 (decisão do Gustavo; as 104 anteriores ficam no banco mas o app ignora). Km/L = km entre dois abastecimentos com km ÷ todos os litros do intervalo.
   window.__frotaImportar(lista, origem) para a rotina. Abastecimentos sem placa → "Para classificar".
 - Resumo financeiro (financeiro/, coleções fin_resumo, fin_aprov): resumo do dia da rotina do Conta Azul + itens que aguardam o OK do Gustavo (Aprovar/Recusar).
