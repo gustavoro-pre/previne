@@ -93,4 +93,22 @@ if (novosAdm.length && apEm.length) {
   }
 }
 await estAdmRef.set({ ids: envP.map(d => d.id) });
+// resumo financeiro do dia (rotina do Conta Azul): avisa os administradores uma vez por resumo
+const finR = (await db.collection('fin_resumo').where('pushEnviado', '==', false).get()).docs;
+if (finR.length) {
+  const brl = v => (+v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); const soma = L => (L || []).reduce((a, x) => a + (+x.valor || 0), 0);
+  const nAp = (await db.collection('fin_aprov').where('status', '==', 'pendente').get()).size;
+  const adm = (await db.collection('usuarios').get()).docs.filter(d => d.data().papel === 'admin' && d.data().ativo !== false).map(d => d.id);
+  const alvo = toks.filter(t => adm.includes(t.uid));
+  for (const d of finR) {
+    const r = d.data(); const partes = [];
+    if ((r.vencHoje || []).length) partes.push('vence hoje ' + brl(soma(r.vencHoje)));
+    if ((r.vencidos || []).length) partes.push('vencido ' + brl(soma(r.vencidos)));
+    if ((r.lancados || []).length) partes.push((r.lancados || []).length + ' lançado(s)');
+    if (nAp) partes.push(nAp + ' aguardando seu OK');
+    const body = partes.length ? partes.join(' · ') : 'Rotina do dia concluída, nada pendente.';
+    for (const t of alvo) { try { await admin.messaging().send({ token: t.token, webpush: { headers: { Urgency: 'high', TTL: '86400' }, data: { title: 'Resumo financeiro do dia', body, url: nAp ? '/financeiro/#aprov' : '/financeiro/', tag: 'fin' } } }); } catch (e) { console.log('falha no envio (fin):', e.errorInfo && e.errorInfo.code || e.code || ''); } }
+    await d.ref.update({ pushEnviado: true }); console.log(`resumo financeiro ${d.id}: ${alvo.length} aparelho(s)`);
+  }
+}
 console.log('ok');
