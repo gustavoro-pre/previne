@@ -1,0 +1,185 @@
+/* Frota e combustível: veículos e abastecimentos tirados das notas fiscais dos postos (NF-e).
+   veiculos/{PLACA} = { placa, desc, combustivel, tipo, ativo, obs }
+   abastecimentos/{chave} = { chave, data, posto, cnpj, nf, valor, valorComb, litros, produto, placaNF, kmNF, placa, km,
+                              status: 'auto' (placa lida na nota) | 'pendente' | 'classificado' | 'outro', destino, origem, classPor, classEm }
+   Nota com placa na observação vira 'auto'; sem placa fica 'pendente' para alguém dizer de qual carro é.
+   Consumo: km/L = km rodados desde o abastecimento anterior com km ÷ litros deste abastecimento.
+   Só Administrador, Gestão e Gerente. */
+"use strict";
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const str = v => v == null ? '' : String(v);
+const num = v => { if (typeof v === 'number') return v; const t = str(v).replace(/[R$\s]/g, ''); const n = parseFloat(/,\d{1,3}$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '')); return isFinite(n) ? n : 0; };
+const fmtD = s => { const p = str(s).slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : '—'; };
+const brl = v => (+v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const n1 = (v, d = 1) => (+v || 0).toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const nomeMes = m => MES[+m.slice(5, 7) - 1] + '/' + m.slice(2, 4);
+let tt; const toast = (t, k) => { const e = $('#toast'); e.textContent = t; e.className = 'show ' + (k || ''); clearTimeout(tt); tt = setTimeout(() => e.className = '', 3200); };
+const sheet = h => { $('#sheet').innerHTML = h; $('#modal').hidden = false; $('#sheet').scrollTop = 0; };
+const fechar = () => { $('#modal').hidden = true; $('#sheet').innerHTML = ''; render(); };
+const kpi = (t, n, k) => `<div class="kpi ${k || ''}"><div class="n">${n}</div><div class="t">${t}</div></div>`;
+const D = { vei: [], ab: [] }; const V = { tab: 'painel', mes: '', placa: '', busca: '' }; let db = null, MEU = '';
+const placaOk = p => { const x = str(p).toUpperCase().replace(/[^A-Z0-9]/g, ''); return /^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(x) && x !== 'AAA0000' ? x : ''; };
+const fmtPlaca = p => { const x = placaOk(p); return x ? x.slice(0, 3) + '-' + x.slice(3) : str(p); };
+const veiDe = p => D.vei.find(v => v.id === p);
+const nomeVei = p => { const v = veiDe(p); return fmtPlaca(p) + (v && v.desc ? ' · ' + v.desc : ''); };
+const gasto = a => num(a.valor) || num(a.valorComb);
+const ehVeiculo = a => a.status === 'auto' || a.status === 'classificado';
+
+/* ---------- leitura da NF-e (XML) ---------- */
+function lerXml(txt) {
+  const x = new DOMParser().parseFromString(txt, 'text/xml'); const g = (el, t) => { const e = el && el.getElementsByTagName(t)[0]; return e ? e.textContent.trim() : ''; };
+  const inf = x.getElementsByTagName('infNFe')[0]; if (!inf) return null;
+  const chave = (inf.getAttribute('Id') || '').replace(/^NFe/, ''); const ide = x.getElementsByTagName('ide')[0], emit = x.getElementsByTagName('emit')[0];
+  const dets = [...x.getElementsByTagName('det')]; const comb = dets.filter(d => d.getElementsByTagName('comb').length || d.getElementsByTagName('cProdANP').length);
+  if (!comb.length) return null;
+  const obs = [g(x, 'infCpl')].concat(dets.map(d => g(d, 'infAdProd'))).join(' ');
+  const tot = num(g(x.getElementsByTagName('ICMSTot')[0], 'vNF'));
+  return montar({ chave, data: g(ide, 'dhEmi').slice(0, 10) || g(ide, 'dEmi'), posto: g(emit, 'xNome'), cnpj: g(emit, 'CNPJ'), nf: g(ide, 'serie') + '-' + g(ide, 'nNF'),
+    valorComb: comb.reduce((a, d) => a + num(g(d, 'vProd')) - num(g(d, 'vDesc')), 0), litros: comb.reduce((a, d) => a + num(g(d, 'qCom')), 0),
+    produto: [...new Set(comb.map(d => g(d, 'xProd')))].join(' / '), valor: tot, obs });
+}
+function montar(o) {
+  const t = str(o.obs).toUpperCase(); const pl = placaOk((t.match(/\b[A-Z]{3}[ -]?\d[A-Z0-9]\d{2}\b/g) || []).find(placaOk) || o.placaNF || '');
+  const km = num(o.kmNF) || num((str(o.obs).match(/K(?:M|ILOMETRAGEM|ILOMETRO|M ATUAL|M\.)[^0-9]{0,14}(\d[\d.]{2,8})/i) || [])[1]);
+  return { chave: str(o.chave), data: str(o.data).slice(0, 10), posto: str(o.posto), cnpj: str(o.cnpj || ''), nf: str(o.nf), valor: +(+o.valor || 0).toFixed(2), valorComb: +(+o.valorComb || 0).toFixed(2),
+    litros: +(+o.litros || 0).toFixed(3), produto: str(o.produto).slice(0, 120), obsNF: str(o.obs).slice(0, 400), placaNF: pl, kmNF: km || null };
+}
+async function importar(lista, origem) {
+  const exist = new Map(D.ab.map(a => [a.id, a])); let novos = 0, auto = 0, iguais = 0;
+  for (const o of lista) {
+    if (!o || !o.chave) continue; const id = o.chave; const e = exist.get(id);
+    if (e) { iguais++; continue; } // nunca sobrescreve o que já foi classificado
+    const d = Object.assign({}, o, { placa: o.placaNF || '', km: o.kmNF || null, status: o.placaNF ? 'auto' : 'pendente', origem: origem || 'xml', criadoEm: new Date().toISOString(), criadoPor: MEU });
+    await db.doc('abastecimentos/' + id).set(d); D.ab.push(Object.assign({ id }, d)); novos++; if (o.placaNF) auto++;
+    if (o.placaNF && !veiDe(o.placaNF)) { const v = { placa: o.placaNF, desc: '', combustivel: '', tipo: '', ativo: true, criadoEm: new Date().toISOString(), origem: 'nota' }; await db.doc('veiculos/' + o.placaNF).set(v); D.vei.push(Object.assign({ id: o.placaNF }, v)); }
+  }
+  return { novos, auto, pend: novos - auto, iguais };
+}
+window.__frotaImportar = (lista, origem) => importar((lista || []).map(montar), origem || 'contaazul'); // carga feita pelo Claude a partir do Conta Azul
+
+/* ---------- consumo ---------- */
+function consumo(placa) {
+  const L = D.ab.filter(a => ehVeiculo(a) && a.placa === placa).sort((a, b) => str(a.data).localeCompare(str(b.data)) || num(a.km) - num(b.km));
+  let ant = null; return L.map(a => { let rod = null, kml = null; if (num(a.km) && ant && num(ant.km) && num(a.km) > num(ant.km)) { rod = num(a.km) - num(ant.km); if (num(a.litros)) kml = rod / num(a.litros); } if (num(a.km)) ant = a; return Object.assign({}, a, { rod, kml }); });
+}
+function porVeiculo(mes) {
+  const placas = [...new Set(D.ab.filter(a => ehVeiculo(a) && a.placa).map(a => a.placa))];
+  return placas.map(p => { const C = consumo(p).filter(a => !mes || str(a.data).startsWith(mes)); const g = C.reduce((s, a) => s + gasto(a), 0), l = C.reduce((s, a) => s + num(a.litros), 0);
+    const rod = C.reduce((s, a) => s + (a.rod || 0), 0), lc = C.filter(a => a.rod).reduce((s, a) => s + num(a.litros), 0);
+    return { placa: p, n: C.length, g, l, rod, kml: lc ? rod / lc : null, rkm: rod ? C.filter(a => a.rod).reduce((s, a) => s + gasto(a), 0) / rod : null, ultKm: Math.max(0, ...consumo(p).map(a => num(a.km))) || null }; })
+    .filter(x => x.n).sort((a, b) => b.g - a.g);
+}
+const meses = () => [...new Set(D.ab.map(a => str(a.data).slice(0, 7)).filter(Boolean))].sort().reverse();
+
+/* ---------- telas ---------- */
+function render() {
+  $$('#seg button').forEach(b => { b.classList.toggle('on', b.dataset.tab === V.tab); if (b.dataset.tab === 'pend') { const n = D.ab.filter(a => a.status === 'pendente').length; b.textContent = 'Para classificar' + (n ? ' (' + n + ')' : ''); } });
+  const MS = meses(); if (!V.mes || (MS.length && !MS.includes(V.mes))) V.mes = MS[0] || new Date().toISOString().slice(0, 7);
+  ({ painel: rPainel, pend: rPend, ab: rAb, vei: rVei, imp: rImp })[V.tab]();
+}
+function selMes(id) { return `<select id="${id}" style="padding:8px;border:1px solid #cfd4dc;border-radius:8px">${meses().map(m => `<option value="${m}" ${V.mes === m ? 'selected' : ''}>${nomeMes(m)}</option>`).join('')}</select>`; }
+function rPainel() {
+  const M = D.ab.filter(a => str(a.data).startsWith(V.mes)); const g = M.reduce((s, a) => s + gasto(a), 0), l = M.reduce((s, a) => s + num(a.litros), 0);
+  const pend = D.ab.filter(a => a.status === 'pendente'); const ult = meses().slice(0, 12).reverse();
+  const serie = ult.map(m => { const X = D.ab.filter(a => str(a.data).startsWith(m)); return { m, g: X.reduce((s, a) => s + gasto(a), 0), l: X.reduce((s, a) => s + num(a.litros), 0), n: X.length }; });
+  const mx = Math.max(1, ...serie.map(s => s.g)); const PV = porVeiculo(V.mes);
+  const semVei = M.filter(a => !ehVeiculo(a)); const gSem = semVei.reduce((s, a) => s + gasto(a), 0);
+  $('#body').innerHTML = `<div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div class="ct" style="margin-right:auto">Gasto com combustível</div>${selMes('mes')}</div>
+    <p class="cs">Notas fiscais (NF-e) de posto lançadas no Conta Azul. Cupom fiscal (NFC-e) e pagamentos sem nota não entram aqui.</p></div>
+    <div class="kpis k5">${kpi('Gasto em ' + nomeMes(V.mes), brl(g))}${kpi('Litros', n1(l, 0))}${kpi('Preço médio/L', l ? brl(g / l) : '—')}${kpi('Abastecimentos', M.length)}${kpi('Para classificar', pend.length, pend.length ? 'warn' : '')}</div>
+    <div class="card"><div class="ct">Por mês</div><div style="display:flex;align-items:flex-end;gap:6px;height:150px;margin-top:10px">${serie.map(s => `<button data-m="${s.m}" type="button" title="${nomeMes(s.m)}: ${brl(s.g)} · ${n1(s.l, 0)} L" style="flex:1;border:0;background:none;padding:0;cursor:pointer;display:flex;flex-direction:column;justify-content:flex-end;height:100%">
+      <span style="font-size:10px;color:var(--muted)">${(s.g / 1000).toFixed(1).replace('.', ',')}k</span><span style="display:block;height:${Math.max(2, s.g / mx * 110)}px;background:${s.m === V.mes ? 'var(--accent)' : 'var(--s1,#2a78d6)'};border-radius:4px 4px 0 0"></span><span style="font-size:11px;margin-top:3px">${nomeMes(s.m)}</span></button>`).join('')}</div></div>
+    <div class="card" style="overflow:auto"><div class="ct">Por veículo em ${nomeMes(V.mes)}</div><table class="tb"><thead><tr><th style="text-align:left">Veículo</th><th>Abast.</th><th>Gasto</th><th>Litros</th><th>Km rodados</th><th>Km/L</th><th>R$/km</th><th>Último km</th></tr></thead><tbody>
+    ${PV.map(x => `<tr><td><button class="link" data-vei="${esc(x.placa)}">${esc(nomeVei(x.placa))}</button></td><td style="text-align:right">${x.n}</td><td style="text-align:right">${brl(x.g)}</td><td style="text-align:right">${n1(x.l, 0)}</td><td style="text-align:right">${x.rod ? n1(x.rod, 0) : '—'}</td><td style="text-align:right">${x.kml ? n1(x.kml) : '—'}</td><td style="text-align:right">${x.rkm ? brl(x.rkm) : '—'}</td><td style="text-align:right">${x.ultKm ? n1(x.ultKm, 0) : '—'}</td></tr>`).join('')}
+    ${gSem ? `<tr><td style="color:var(--muted)">Sem veículo (${semVei.length} para classificar ou outros usos)</td><td style="text-align:right">${semVei.length}</td><td style="text-align:right">${brl(gSem)}</td><td style="text-align:right">${n1(semVei.reduce((s, a) => s + num(a.litros), 0), 0)}</td><td colspan="4"></td></tr>` : ''}
+    ${!PV.length && !gSem ? '<tr><td colspan="8" style="color:var(--muted)">Sem abastecimentos no mês.</td></tr>' : ''}</tbody></table>
+    <p class="cs" style="margin-top:8px">Km/L só aparece quando a nota tem o km (peça no posto para escrever placa e km na nota).</p></div>`;
+  $('#mes').onchange = e => { V.mes = e.target.value; render(); }; $$('[data-m]').forEach(b => b.onclick = () => { V.mes = b.dataset.m; render(); });
+  $$('[data-vei]').forEach(b => b.onclick = () => { V.tab = 'ab'; V.placa = b.dataset.vei; render(); });
+}
+function optVei(sel) { return D.vei.filter(v => v.ativo !== false).sort((a, b) => a.id.localeCompare(b.id)).map(v => `<option value="${esc(v.id)}" ${sel === v.id ? 'selected' : ''}>${esc(nomeVei(v.id))}</option>`).join(''); }
+function rPend() {
+  const P = D.ab.filter(a => a.status === 'pendente').sort((a, b) => str(b.data).localeCompare(str(a.data)));
+  $('#body').innerHTML = `<div class="card"><div class="ct">Notas de posto sem placa</div><p class="cs">Diga de qual veículo é cada abastecimento (e o km, se souber). Se não for de veículo (galão, gerador, máquina), marque "Outro uso".</p></div>
+    ${P.map(a => `<div class="card" data-id="${esc(a.id)}"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:baseline"><b>${fmtD(a.data)}</b><span>${esc(a.posto)}</span><span style="color:var(--muted);font-size:13px">NF ${esc(a.nf)}</span><b style="margin-left:auto">${brl(gasto(a))}</b></div>
+      <div style="font-size:13px;color:var(--muted)">${esc(a.produto)} · ${n1(a.litros, 2)} L${a.obsNF ? ' · obs. da nota: ' + esc(a.obsNF.slice(0, 120)) : ''}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><select class="pv" style="flex:2;min-width:180px;padding:8px;border:1px solid #cfd4dc;border-radius:8px"><option value="">Veículo…</option>${optVei('')}<option value="__outro">Outro uso (não é veículo)</option><option value="__novo">+ Cadastrar veículo novo</option></select>
+      <input class="pk" inputmode="numeric" placeholder="Km (opcional)" style="flex:1;min-width:110px;padding:8px;border:1px solid #cfd4dc;border-radius:8px"><button class="btn sm primary ps" type="button">Salvar</button></div></div>`).join('') || '<div class="card" style="color:var(--muted)">Nenhuma nota para classificar. 👍</div>'}`;
+  $$('[data-id]').forEach(c => { const s = c.querySelector('.pv'); s.onchange = () => { if (s.value === '__novo') { s.value = ''; editVei(null, p => { render(); }); } };
+    c.querySelector('.ps').onclick = async () => { const v = s.value; if (!v) return toast('Escolha o veículo', 'bad'); const a = D.ab.find(x => x.id === c.dataset.id);
+      const up = v === '__outro' ? { status: 'outro', placa: '', destino: prompt('Para que foi? (ex.: galão para gerador)') || 'Outro uso' } : { status: 'classificado', placa: v, km: num(c.querySelector('.pk').value) || a.km || null };
+      Object.assign(up, { classPor: MEU, classEm: new Date().toISOString() }); await db.doc('abastecimentos/' + a.id).update(up); Object.assign(a, up); toast('Salvo', 'ok'); render(); }; });
+}
+function rAb() {
+  let L = D.ab.slice().sort((a, b) => str(b.data).localeCompare(str(a.data)));
+  if (V.placa) L = consumo(V.placa).reverse(); else L = L.filter(a => str(a.data).startsWith(V.mes));
+  if (V.busca) { const q = V.busca.toLowerCase(); L = L.filter(a => [a.posto, a.nf, a.produto, a.placa].join(' ').toLowerCase().includes(q)); }
+  $('#body').innerHTML = `<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="fp" style="padding:8px;border:1px solid #cfd4dc;border-radius:8px"><option value="">Todos (mês)</option>${optVei(V.placa)}</select>${V.placa ? '' : selMes('mes')}
+    <input id="busca" placeholder="Buscar posto, NF, produto" value="${esc(V.busca)}" style="flex:1;min-width:150px;padding:8px;border:1px solid #cfd4dc;border-radius:8px"><button class="btn sm ghost" id="exp" type="button">Exportar</button></div></div>
+    <div class="card" style="overflow:auto"><table class="tb"><thead><tr><th style="text-align:left">Data</th><th style="text-align:left">Posto / NF</th><th style="text-align:left">Produto</th><th>Litros</th><th>Valor</th><th style="text-align:left">Veículo</th><th>Km</th>${V.placa ? '<th>Rodou</th><th>Km/L</th>' : ''}<th></th></tr></thead><tbody>
+    ${L.map(a => `<tr><td>${fmtD(a.data)}</td><td>${esc(a.posto)}<br><span style="font-size:11px;color:var(--muted)">NF ${esc(a.nf)}</span></td><td style="font-size:12px">${esc(a.produto)}</td><td style="text-align:right">${n1(a.litros, 2)}</td><td style="text-align:right">${brl(gasto(a))}</td>
+      <td>${a.status === 'pendente' ? '<span style="color:var(--warn)">Para classificar</span>' : a.status === 'outro' ? esc(a.destino || 'Outro uso') : esc(fmtPlaca(a.placa))}${a.status === 'auto' ? ' <span title="Placa lida na nota" style="font-size:11px;color:var(--ok)">●</span>' : ''}</td>
+      <td style="text-align:right">${a.km ? n1(a.km, 0) : '—'}</td>${V.placa ? `<td style="text-align:right">${a.rod ? n1(a.rod, 0) : '—'}</td><td style="text-align:right">${a.kml ? n1(a.kml) : '—'}</td>` : ''}<td><button class="link" data-ed="${esc(a.id)}">Editar</button></td></tr>`).join('') || '<tr><td colspan="9" style="color:var(--muted)">Nada encontrado.</td></tr>'}</tbody></table></div>`;
+  $('#fp').onchange = e => { V.placa = e.target.value; render(); }; if ($('#mes')) $('#mes').onchange = e => { V.mes = e.target.value; render(); };
+  const b = $('#busca'); b.oninput = () => { clearTimeout(b._t); b._t = setTimeout(() => { V.busca = b.value; render(); const n = $('#busca'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300); };
+  $$('[data-ed]').forEach(x => x.onclick = () => editAb(D.ab.find(a => a.id === x.dataset.ed)));
+  $('#exp').onclick = () => window.PrevRel && PrevRel.escolher({ modelo: 'rel_painel', titulo: 'Abastecimentos' + (V.placa ? ' · ' + fmtPlaca(V.placa) : ' · ' + nomeMes(V.mes)),
+    cols: [{ t: 'Data' }, { t: 'Posto' }, { t: 'NF' }, { t: 'Produto' }, { t: 'Litros', tipo: 'num' }, { t: 'Valor', tipo: 'brl' }, { t: 'Veículo' }, { t: 'Km', tipo: 'int' }],
+    linhas: L.map(a => [fmtD(a.data), a.posto, a.nf, a.produto, num(a.litros), gasto(a), a.status === 'outro' ? (a.destino || 'Outro uso') : fmtPlaca(a.placa), num(a.km) || '']), arquivo: 'Abastecimentos' });
+}
+function editAb(a) {
+  sheet(`<h3 style="margin-top:0">Abastecimento · NF ${esc(a.nf)}</h3><p class="cs">${fmtD(a.data)} · ${esc(a.posto)} · ${esc(a.produto)} · ${n1(a.litros, 2)} L · ${brl(gasto(a))}</p>
+    ${a.obsNF ? `<p class="cs">Observação da nota: ${esc(a.obsNF)}</p>` : ''}
+    <label>Veículo</label><select id="ev"><option value="">— Para classificar —</option>${optVei(a.placa)}<option value="__outro" ${a.status === 'outro' ? 'selected' : ''}>Outro uso (não é veículo)</option></select>
+    <label>Km</label><input id="ek" inputmode="numeric" value="${a.km || ''}"><label>Outro uso (descrição)</label><input id="ed" value="${esc(a.destino || '')}">
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn primary" id="es" type="button">Salvar</button><button class="btn ghost" id="ec" type="button">Cancelar</button></div>`);
+  $('#ec').onclick = fechar;
+  $('#es').onclick = async () => { const v = $('#ev').value; const up = { km: num($('#ek').value) || null, classPor: MEU, classEm: new Date().toISOString() };
+    if (v === '__outro') Object.assign(up, { status: 'outro', placa: '', destino: $('#ed').value || 'Outro uso' }); else if (v) Object.assign(up, { status: v === a.placaNF ? 'auto' : 'classificado', placa: v, destino: '' }); else Object.assign(up, { status: 'pendente', placa: '' });
+    await db.doc('abastecimentos/' + a.id).update(up); Object.assign(a, up); toast('Salvo', 'ok'); fechar(); };
+}
+function rVei() {
+  const R = porVeiculo(''); const sug = [...new Set(D.ab.map(a => a.placaNF).filter(p => p && !veiDe(p)))];
+  $('#body').innerHTML = `<div class="card"><div style="display:flex;align-items:center"><div class="ct" style="margin-right:auto">Veículos</div><button class="btn sm primary" id="nv" type="button">+ Veículo</button></div>
+    <p class="cs">Placas lidas nas notas entram aqui sozinhas; complete a descrição (modelo, uso).</p></div>
+    <div class="card" style="overflow:auto"><table class="tb"><thead><tr><th style="text-align:left">Placa</th><th style="text-align:left">Descrição</th><th style="text-align:left">Combustível</th><th>Abast.</th><th>Gasto total</th><th>Km/L médio</th><th>Último km</th><th></th></tr></thead><tbody>
+    ${D.vei.slice().sort((a, b) => (b.ativo !== false) - (a.ativo !== false) || a.id.localeCompare(b.id)).map(v => { const r = R.find(x => x.placa === v.id) || {};
+      return `<tr style="${v.ativo === false ? 'opacity:.5' : ''}"><td><b>${esc(fmtPlaca(v.id))}</b></td><td>${esc(v.desc || '—')}</td><td>${esc(v.combustivel || '—')}</td><td style="text-align:right">${r.n || 0}</td><td style="text-align:right">${brl(r.g)}</td><td style="text-align:right">${r.kml ? n1(r.kml) : '—'}</td><td style="text-align:right">${r.ultKm ? n1(r.ultKm, 0) : '—'}</td><td><button class="link" data-v="${esc(v.id)}">Editar</button></td></tr>`; }).join('') || '<tr><td colspan="8" style="color:var(--muted)">Nenhum veículo.</td></tr>'}</tbody></table></div>
+    ${sug.length ? `<div class="card"><div class="ct">Placas nas notas sem cadastro</div><p class="cs">${sug.map(esc).join(', ')}</p></div>` : ''}`;
+  $('#nv').onclick = () => editVei(null, render); $$('[data-v]').forEach(b => b.onclick = () => editVei(veiDe(b.dataset.v), render));
+}
+function editVei(v, depois) {
+  sheet(`<h3 style="margin-top:0">${v ? 'Veículo ' + esc(fmtPlaca(v.id)) : 'Novo veículo'}</h3>
+    <label>Placa</label><input id="vp" value="${v ? esc(v.id) : ''}" ${v ? 'disabled' : ''} placeholder="ABC1D23" style="text-transform:uppercase">
+    <label>Descrição (modelo, uso)</label><input id="vd" value="${esc(v && v.desc || '')}" placeholder="Ex.: Doblô 1.8 – equipe elétrica">
+    <div class="grid2"><div><label>Combustível</label><select id="vc">${['', 'Gasolina', 'Etanol', 'Flex', 'Diesel', 'GNV', 'Flex + GNV'].map(c => `<option ${v && v.combustivel === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+    <div><label>Tipo</label><select id="vt">${['', 'Carro', 'Utilitário', 'Caminhonete', 'Caminhão', 'Ônibus/Van', 'Moto', 'Máquina'].map(c => `<option ${v && v.tipo === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div></div>
+    <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="va" ${!v || v.ativo !== false ? 'checked' : ''}> Ativo</label>
+    <label>Observação</label><input id="vo" value="${esc(v && v.obs || '')}">
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn primary" id="vs" type="button">Salvar</button><button class="btn ghost" id="vx" type="button">Cancelar</button></div>`);
+  $('#vx').onclick = fechar;
+  $('#vs').onclick = async () => { const p = v ? v.id : placaOk($('#vp').value); if (!p) return toast('Placa inválida', 'bad');
+    const d = { placa: p, desc: $('#vd').value.trim(), combustivel: $('#vc').value, tipo: $('#vt').value, ativo: $('#va').checked, obs: $('#vo').value.trim(), atualizadoEm: new Date().toISOString(), atualizadoPor: MEU };
+    await db.doc('veiculos/' + p).set(d, { merge: true }); const e = veiDe(p); if (e) Object.assign(e, d); else D.vei.push(Object.assign({ id: p }, d)); toast('Veículo salvo', 'ok'); $('#modal').hidden = true; depois && depois(p); };
+}
+function rImp() {
+  $('#body').innerHTML = `<div class="card"><div class="ct">Importar notas de posto (XML)</div>
+    <p class="cs">Escolha um ou vários arquivos XML de NF-e. Só entram as notas com combustível. Placa e km são lidos da observação da nota; as que não tiverem placa vão para "Para classificar". Nota já importada não é alterada.</p>
+    <input type="file" id="fx" accept=".xml,text/xml" multiple><div id="res" class="cs" style="margin-top:10px"></div></div>`;
+  $('#fx').onchange = async e => { const F = [...e.target.files]; const L = []; let semComb = 0;
+    for (const f of F) { try { const o = lerXml(await f.text()); if (o) L.push(o); else semComb++; } catch (x) { semComb++; } }
+    $('#res').textContent = 'Gravando…'; const r = await importar(L, 'xml');
+    $('#res').innerHTML = `<b>${r.novos}</b> abastecimentos novos (${r.auto} com placa, ${r.pend} para classificar) · ${r.iguais} já existiam · ${semComb} arquivos sem combustível ou inválidos.`; };
+}
+
+(async () => {
+  db = await claude.use('db'); const u = await claude.use('user'); MEU = (u && (u.nome || u.email)) || '';
+  const pega = async (c, k) => { try { D[k] = (await db.collection(c).get()).docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) { D[k] = []; toast('Sem acesso a ' + c, 'bad'); } };
+  await Promise.all([pega('veiculos', 'vei'), pega('abastecimentos', 'ab')]);
+  const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok';
+  $$('#seg button').forEach(b => b.onclick = () => { V.tab = b.dataset.tab; if (V.tab !== 'ab') V.placa = ''; render(); });
+  $('#modal').onclick = e => { if (e.target.id === 'modal') fechar(); };
+  render();
+})();

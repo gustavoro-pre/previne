@@ -239,13 +239,14 @@ const GRUPOS = [
   { id: 'rh', icone: '👥', nome: 'RH', desc: 'Admissão, desligamento, avaliação de desempenho e indicadores de pessoas (folha, salários, horas, contracheques, turnover).', hrefs: ['admissao/', 'desligamento/', 'avaliacao/', 'indicadores/'] },
   { id: 'sst', icone: '🦺', nome: 'Segurança do Trabalho', desc: 'Ferramentas e EPI, treinamentos, matriz por função, DDS e inspeções, apadrinhamento, ocorrências, carteirinhas e compra de EPI.', hrefs: ['ferramentas/', 'treinamentos/', 'matriz/', 'campo/', 'apadrinhamento/', 'ocorrencias/', 'carteirinhas/', 'compras/'] },
   { id: 'op', icone: '🗓️', nome: 'Operações', desc: 'Alocação em OM e medição × roleta × ponto do contrato de HH.', hrefs: ['alocacao/'] },
-  { id: 'fin', icone: '💰', nome: 'Financeiro', desc: 'Pedidos do cliente, boletins de medição, BRO, NF e saldo a medir.', hrefs: ['pedidos/'] },
+  { id: 'fin', icone: '💰', nome: 'Financeiro', desc: 'Pedidos do cliente, boletins de medição, BRO, NF e saldo a medir. Frota e combustível.', hrefs: ['pedidos/', 'frota/'] },
   { id: 'com', icone: '📈', nome: 'Comercial', desc: 'Propostas técnicas e comerciais no modelo Previne.', hrefs: ['propostas/'] },
   { id: 'doc', icone: '📁', nome: 'Documentação', desc: 'Procedimentos, padrões, formulários, laudos, ARTs, contratos e certificados com código, revisão e aprovação (ISO 9001, 14001 e 45001).', hrefs: ['documentos/'], abre: true },
   { id: 'ges', icone: '🏛️', nome: 'Gestão', desc: 'Requisitos legais e licenças, painel da direção, arquivos do Drive, registro de acessos e usuários.', hrefs: ['legais/', 'direcao/', 'inventario/', 'acessos/'] },
   { id: 'aluno', icone: '👷', nome: 'Portal do Aluno', desc: 'Onde o funcionário entra com a matrícula para fazer os cursos on-line e assinar padrões e documentos.', hrefs: ['aluno/'] }
 ];
 const EXTRA = [
+  { cond: d => ['admin', 'gestao', 'gerente'].includes(d.papel), icone: '⛽', nome: 'Frota e combustível', desc: 'Gasto com posto por mês, consumo (km/L) de cada veículo pelas notas fiscais e notas sem placa para classificar.', href: 'frota/' },
   { cond: d => ['admin', 'gestao', 'gerente'].includes(d.papel), icone: '🧾', nome: 'Pedidos e medições', desc: 'Pedidos do cliente, boletins de medição (%), de acordo, BRO, NF e saldo a medir de cada pedido.', href: 'pedidos/' },
   { cond: d => ['admin', 'gestao', 'gerente', 'rh'].includes(d.papel), icone: '📋', nome: 'Avaliação de desempenho', desc: 'Fim da experiência (45 e 90 dias) e avaliação anual por competência, com lista de quem falta avaliar.', href: 'avaliacao/' },
   { cond: d => ['admin', 'gerente', 'gestao'].includes(d.papel), icone: '🗂️', nome: 'Arquivos do Drive', desc: 'Andamento da leitura das pastas antigas: lidos, OCR, identificados, copiados e prontos para excluir. Roletas importadas para a Medição.', href: 'inventario/' },
