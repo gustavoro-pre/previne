@@ -15,7 +15,9 @@ const fechar = () => { $('#modal').hidden = true; $('#sheet').innerHTML = ''; re
 const D = { func: [], cart: {}, tel: '(24) 98855-7273', logo: '' };
 const V = { tab: 'etq', busca: '', sel: new Set(), copias: 2 };
 let db = null, PODE = false;
-const ativos = () => D.func.filter(f => f.ativo !== false && f.situacao !== 'Em admissão').sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt'));
+/* ativos + quem está em admissão (a etiqueta precisa estar pronta para o 1º dia) */
+const emAdm = f => f.situacao === 'Em admissão';
+const ativos = () => D.func.filter(f => f.ativo !== false || emAdm(f)).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt'));
 const C = id => D.cart[id] || {};
 const matTag = f => C(f.id).matTag || str(f.pn || f.matriculaAM || f.matricula);
 const funcaoTag = f => C(f.id).funcaoTag || str(f.funcao);
@@ -121,7 +123,7 @@ function render() {
       <input type="checkbox" data-sel="${esc(f.id)}" ${V.sel.has(f.id) ? 'checked' : ''}>
       ${etq ? (c.foto ? `<img src="${c.foto}" style="width:34px;height:44px;object-fit:cover;border-radius:4px">` : '<span style="width:34px;height:44px;border:1px dashed #bbb;border-radius:4px;display:inline-block"></span>')
         : (crc.frente ? `<img src="${crc.frente}" style="width:60px;height:38px;object-fit:cover;border-radius:4px">` : '<span style="width:60px;height:38px;border:1px dashed #bbb;border-radius:4px;display:inline-block"></span>')}
-      <span style="flex:1;min-width:0"><b>${esc(f.nome)}</b><br><span class="cs" style="font-size:12px;color:var(--muted)">${etq ? `Matrícula ${esc(matTag(f) || '—')} · ${esc(funcaoTag(f) || '—')}${c.foto ? '' : ' · <span style="color:var(--bad)">sem foto</span>'}`
+      <span style="flex:1;min-width:0"><b>${esc(f.nome)}</b>${emAdm(f) ? ' <span style="font-size:11px;background:#fff3cd;color:#7a5b00;border-radius:8px;padding:1px 7px">em admissão</span>' : ''}<br><span class="cs" style="font-size:12px;color:var(--muted)">${etq ? `Matrícula ${esc(matTag(f) || '—')} · ${esc(funcaoTag(f) || '—')}${c.foto ? '' : ' · <span style="color:var(--bad)">sem foto</span>'}`
         : crc.frente ? `CRC${crc.numero ? ' nº ' + esc(crc.numero) : ''}${crc.validade ? ' · validade ' + fmtD(crc.validade) : ''}${venc ? ' · <b style="color:var(--bad)">vencida</b>' : ''}${crc.verso ? ' · frente e verso' : ''}` : '<span style="color:var(--bad)">sem CRC guardada</span>'}</span></span>
       ${PODE ? `<button class="btn sm ghost" data-edit="${esc(f.id)}" type="button">${etq ? 'Foto e dados' : 'Guardar CRC'}</button>` : ''}</label>`; };
   const nSel = [...V.sel].filter(id => L.some(f => f.id === id)).length;
