@@ -21,7 +21,7 @@ const ativos = () => D.func.filter(f => f.ativo !== false || emAdm(f)).sort((a, 
 const C = id => D.cart[id] || {};
 const matTag = f => C(f.id).matTag || str(f.pn || f.matriculaAM || f.matricula);
 const funcaoTag = f => C(f.id).funcaoTag || str(f.funcao);
-const nomeTag = f => str(f.nome).toLowerCase().replace(/(^|\s)(\S)/g, (m, a, b) => a + b.toUpperCase()).replace(/\s(D[aeo]s?|E)\s/g, m => m.toLowerCase());
+const nomeTag = f => str(f.nome).trim().toUpperCase();
 
 /* ---------- imagens ---------- */
 function reduzir(file, max, q) {
