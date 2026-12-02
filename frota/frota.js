@@ -53,6 +53,7 @@ async function importar(lista, origem) {
   for (const o of lista) {
     if (!o || !o.chave) continue; if (str(o.data) < DESDE) { antigos++; continue; } const id = o.chave; const e = exist.get(id);
     if (e) { iguais++; continue; } // nunca sobrescreve o que já foi classificado
+    if (/^(ca_|cupom_)/.test(id) && D.ab.some(a => a.data === o.data && Math.abs(gasto(a) - (+o.valor || +o.valorComb || 0)) < 0.01)) { iguais++; continue; } // cupom já lançado por outra via
     const d = Object.assign({}, o, { placa: o.placaNF || '', km: o.kmNF || null, status: o.placaNF ? 'auto' : 'pendente', origem: origem || 'xml', criadoEm: new Date().toISOString(), criadoPor: MEU });
     await db.doc('abastecimentos/' + id).set(d); D.ab.push(Object.assign({ id }, d)); novos++; if (o.placaNF) auto++;
     if (o.placaNF && !veiDe(o.placaNF)) { const v = { placa: o.placaNF, desc: '', combustivel: '', tipo: '', ativo: true, criadoEm: new Date().toISOString(), origem: 'nota' }; await db.doc('veiculos/' + o.placaNF).set(v); D.vei.push(Object.assign({ id: o.placaNF }, v)); }
@@ -60,6 +61,36 @@ async function importar(lista, origem) {
   return { novos, auto, pend: novos - auto, iguais, antigos };
 }
 window.__frotaImportar = (lista, origem) => importar((lista || []).map(montar), origem || 'contaazul'); // carga feita pelo Claude a partir do Conta Azul
+
+function reduzir(file) {
+  return new Promise((ok, err) => { const fr = new FileReader(); fr.onerror = err; fr.onload = () => { const im = new Image(); im.onerror = err; im.onload = () => {
+    const k = Math.min(1, 900 / Math.max(im.width, im.height)); const c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+    c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', 0.6)); }; im.src = fr.result; }; fr.readAsDataURL(file); });
+}
+/* cupom fiscal (NFC-e) ou abastecimento sem nota: lançado à mão, de preferência no posto, com foto, placa e km */
+function novoCupom() {
+  const hj = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' }); let foto = '';
+  sheet(`<h3 style="margin-top:0">Lançar cupom fiscal de posto</h3><p class="cs">Para cupom (NFC-e) ou abastecimento sem nota fiscal. Tire a foto do cupom e informe placa e km.</p>
+    <div class="grid2"><div><label>Data</label><input id="cd" type="date" value="${hj}" min="${DESDE}"></div><div><label>Valor (R$)</label><input id="cv" inputmode="decimal" placeholder="0,00"></div></div>
+    <div class="grid2"><div><label>Litros</label><input id="cl" inputmode="decimal" placeholder="0,000"></div><div><label>Combustível</label><select id="cp">${['Gasolina', 'Etanol', 'Diesel S10', 'GNV', 'Arla 32', 'Óleo/lubrificante', 'Outro'].map(c => `<option>${c}</option>`).join('')}</select></div></div>
+    <label>Posto</label><input id="cpo" placeholder="Nome do posto">
+    <div class="grid2"><div><label>Veículo</label><select id="cve"><option value="">— Para classificar —</option>${optVei('')}<option value="__outro">Outro uso (não é veículo)</option></select></div><div><label>Km do painel</label><input id="ck" inputmode="numeric"></div></div>
+    <label>Chave do cupom (44 números, opcional)</label><input id="cch" inputmode="numeric" placeholder="Evita lançar o mesmo cupom duas vezes">
+    <label>Foto do cupom</label><input id="cf" type="file" accept="image/*" capture="environment"><div id="cfv"></div>
+    <div style="display:flex;gap:8px;margin-top:14px"><button class="btn primary" id="cs" type="button">Salvar</button><button class="btn ghost" id="cx" type="button">Cancelar</button></div>`);
+  $('#cx').onclick = fechar;
+  $('#cf').onchange = async e => { const f = e.target.files[0]; if (!f) return; foto = await reduzir(f); $('#cfv').innerHTML = `<img src="${foto}" style="max-width:140px;margin-top:6px;border-radius:6px">`; };
+  $('#cs').onclick = async () => { const data = $('#cd').value, valor = num($('#cv').value), litros = num($('#cl').value), ve = $('#cve').value, ch = str($('#cch').value).replace(/\D/g, '');
+    if (!data || data < DESDE) return toast('Data a partir de ' + fmtD(DESDE), 'bad'); if (!valor) return toast('Informe o valor', 'bad');
+    if (ch && ch.length !== 44) return toast('A chave tem 44 números', 'bad');
+    const id = 'cupom_' + (ch || (data.replace(/-/g, '') + '_' + Math.round(valor * 100) + '_' + Math.random().toString(36).slice(2, 6)));
+    if (D.ab.some(a => a.id === id || (a.data === data && Math.abs(gasto(a) - valor) < 0.01)) && !confirm('Já existe um abastecimento nesse dia com esse valor. Lançar mesmo assim?')) return;
+    const d = { chave: ch, data, posto: $('#cpo').value.trim(), nf: 'cupom', valor, valorComb: valor, litros, produto: $('#cp').value, placaNF: '', kmNF: null, obsNF: '',
+      placa: ve && ve !== '__outro' ? ve : '', km: num($('#ck').value) || null, status: ve === '__outro' ? 'outro' : ve ? 'classificado' : 'pendente', destino: ve === '__outro' ? 'Outro uso' : '',
+      origem: 'cupom', foto, criadoEm: new Date().toISOString(), criadoPor: MEU };
+    try { await db.doc('abastecimentos/' + id).set(d); D.ab.push(Object.assign({ id }, d)); toast('Cupom lançado', 'ok'); fechar(); } catch (e) { toast('Não foi possível salvar (foto grande demais?)', 'bad'); } };
+}
+window.__frotaNovoCupom = novoCupom;
 
 /* ---------- consumo ---------- */
 function consumo(placa) {
@@ -91,8 +122,8 @@ function rPainel() {
   const serie = ult.map(m => { const X = D.ab.filter(a => str(a.data).startsWith(m)); return { m, g: X.reduce((s, a) => s + gasto(a), 0), l: X.reduce((s, a) => s + num(a.litros), 0), n: X.length }; });
   const mx = Math.max(1, ...serie.map(s => s.g)); const PV = porVeiculo(V.mes);
   const semVei = M.filter(a => !ehVeiculo(a)); const gSem = semVei.reduce((s, a) => s + gasto(a), 0);
-  $('#body').innerHTML = `<div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div class="ct" style="margin-right:auto">Gasto com combustível</div>${selMes('mes')}</div>
-    <p class="cs">Notas fiscais (NF-e) de posto a partir de ${fmtD(DESDE)}. Cupom fiscal (NFC-e) e pagamentos sem nota não entram aqui.</p></div>
+  $('#body').innerHTML = `<div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div class="ct" style="margin-right:auto">Gasto com combustível</div><button class="btn sm accent" id="ncup" type="button">+ Lançar cupom</button>${selMes('mes')}</div>
+    <p class="cs">Notas fiscais (NF-e) e cupons fiscais (NFC-e) de posto a partir de ${fmtD(DESDE)}. Cupom: lance pelo botão (foto, placa e km) — os cupons lançados no Conta Azul também entram e ficam para classificar.</p></div>
     <div class="kpis k5">${kpi('Gasto em ' + nomeMes(V.mes), brl(g))}${kpi('Litros', n1(l, 0))}${kpi('Preço médio/L', l ? brl(g / l) : '—')}${kpi('Abastecimentos', M.length)}${kpi('Para classificar', pend.length, pend.length ? 'warn' : '')}</div>
     <div class="card"><div class="ct">Por mês</div><div style="display:flex;align-items:flex-end;gap:6px;height:150px;margin-top:10px">${serie.map(s => `<button data-m="${s.m}" type="button" title="${nomeMes(s.m)}: ${brl(s.g)} · ${n1(s.l, 0)} L" style="flex:1;border:0;background:none;padding:0;cursor:pointer;display:flex;flex-direction:column;justify-content:flex-end;height:100%">
       <span style="font-size:10px;color:var(--muted)">${(s.g / 1000).toFixed(1).replace('.', ',')}k</span><span style="display:block;height:${Math.max(2, s.g / mx * 110)}px;background:${s.m === V.mes ? 'var(--accent)' : 'var(--s1,#2a78d6)'};border-radius:4px 4px 0 0"></span><span style="font-size:11px;margin-top:3px">${nomeMes(s.m)}</span></button>`).join('')}</div></div>
@@ -101,7 +132,7 @@ function rPainel() {
     ${gSem ? `<tr><td style="color:var(--muted)">Sem veículo (${semVei.length}: a classificar ou outros usos)</td><td style="text-align:right">${semVei.length}</td><td style="text-align:right">${brl(gSem)}</td><td style="text-align:right">${n1(semVei.reduce((s, a) => s + num(a.litros), 0), 0)}</td><td colspan="4"></td></tr>` : ''}
     ${!PV.length && !gSem ? '<tr><td colspan="8" style="color:var(--muted)">Sem abastecimentos no mês.</td></tr>' : ''}</tbody></table>
     <p class="cs" style="margin-top:8px">Km/L: km rodados entre dois abastecimentos com km ÷ todos os litros colocados nesse intervalo (os sem km entram na conta). Peça no posto para escrever placa e km na nota.</p></div>`;
-  $('#mes').onchange = e => { V.mes = e.target.value; render(); }; $$('[data-m]').forEach(b => b.onclick = () => { V.mes = b.dataset.m; render(); });
+  $('#ncup').onclick = novoCupom; $('#mes').onchange = e => { V.mes = e.target.value; render(); }; $$('[data-m]').forEach(b => b.onclick = () => { V.mes = b.dataset.m; render(); });
   $$('[data-vei]').forEach(b => b.onclick = () => { V.tab = 'ab'; V.placa = b.dataset.vei; render(); });
 }
 function optVei(sel) { return D.vei.filter(v => v.ativo !== false).sort((a, b) => a.id.localeCompare(b.id)).map(v => `<option value="${esc(v.id)}" ${sel === v.id ? 'selected' : ''}>${esc(nomeVei(v.id))}</option>`).join(''); }
@@ -122,12 +153,12 @@ function rAb() {
   if (V.placa) L = consumo(V.placa).reverse(); else L = L.filter(a => str(a.data).startsWith(V.mes));
   if (V.busca) { const q = V.busca.toLowerCase(); L = L.filter(a => [a.posto, a.nf, a.produto, a.placa].join(' ').toLowerCase().includes(q)); }
   $('#body').innerHTML = `<div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap"><select id="fp" style="padding:8px;border:1px solid #cfd4dc;border-radius:8px"><option value="">Todos (mês)</option>${optVei(V.placa)}</select>${V.placa ? '' : selMes('mes')}
-    <input id="busca" placeholder="Buscar posto, NF, produto" value="${esc(V.busca)}" style="flex:1;min-width:150px;padding:8px;border:1px solid #cfd4dc;border-radius:8px"><button class="btn sm ghost" id="exp" type="button">Exportar</button></div></div>
+    <input id="busca" placeholder="Buscar posto, NF, produto" value="${esc(V.busca)}" style="flex:1;min-width:150px;padding:8px;border:1px solid #cfd4dc;border-radius:8px"><button class="btn sm accent" id="ncup2" type="button">+ Cupom</button><button class="btn sm ghost" id="exp" type="button">Exportar</button></div></div>
     <div class="card" style="overflow:auto"><table class="tb"><thead><tr><th style="text-align:left">Data</th><th style="text-align:left">Posto / NF</th><th style="text-align:left">Produto</th><th>Litros</th><th>Valor</th><th style="text-align:left">Veículo</th><th>Km</th>${V.placa ? '<th>Rodou</th><th>Km/L</th>' : ''}<th></th></tr></thead><tbody>
-    ${L.map(a => `<tr><td>${fmtD(a.data)}</td><td>${esc(a.posto)}<br><span style="font-size:11px;color:var(--muted)">NF ${esc(a.nf)}</span></td><td style="font-size:12px">${esc(a.produto)}</td><td style="text-align:right">${n1(a.litros, 2)}</td><td style="text-align:right">${brl(gasto(a))}</td>
+    ${L.map(a => `<tr><td>${fmtD(a.data)}</td><td>${esc(a.posto)}<br><span style="font-size:11px;color:var(--muted)">${a.origem === 'cupom' || /^ca_/.test(a.id) ? 'Cupom' : 'NF ' + esc(a.nf)}${a.foto ? ` · <a href="${a.foto}" target="_blank" rel="noopener">foto</a>` : ''}</span></td><td style="font-size:12px">${esc(a.produto)}</td><td style="text-align:right">${n1(a.litros, 2)}</td><td style="text-align:right">${brl(gasto(a))}</td>
       <td>${a.status === 'pendente' ? (aClassificar(a) ? '<span style="color:var(--warn)">Para classificar</span>' : '<span style="color:var(--muted)">Sem veículo</span>') : a.status === 'outro' ? esc(a.destino || 'Outro uso') : esc(fmtPlaca(a.placa))}${a.status === 'auto' ? ' <span title="Placa lida na nota" style="font-size:11px;color:var(--ok)">●</span>' : ''}</td>
       <td style="text-align:right">${a.km ? n1(a.km, 0) : '—'}</td>${V.placa ? `<td style="text-align:right">${a.rod ? n1(a.rod, 0) : '—'}</td><td style="text-align:right">${a.kml ? n1(a.kml) : '—'}</td>` : ''}<td><button class="link" data-ed="${esc(a.id)}">Editar</button></td></tr>`).join('') || '<tr><td colspan="9" style="color:var(--muted)">Nada encontrado.</td></tr>'}</tbody></table></div>`;
-  $('#fp').onchange = e => { V.placa = e.target.value; render(); }; if ($('#mes')) $('#mes').onchange = e => { V.mes = e.target.value; render(); };
+  $('#ncup2').onclick = novoCupom; $('#fp').onchange = e => { V.placa = e.target.value; render(); }; if ($('#mes')) $('#mes').onchange = e => { V.mes = e.target.value; render(); };
   const b = $('#busca'); b.oninput = () => { clearTimeout(b._t); b._t = setTimeout(() => { V.busca = b.value; render(); const n = $('#busca'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300); };
   $$('[data-ed]').forEach(x => x.onclick = () => editAb(D.ab.find(a => a.id === x.dataset.ed)));
   $('#exp').onclick = () => window.PrevRel && PrevRel.escolher({ modelo: 'rel_painel', titulo: 'Abastecimentos' + (V.placa ? ' · ' + fmtPlaca(V.placa) : ' · ' + nomeMes(V.mes)),
