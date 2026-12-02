@@ -1,0 +1,32 @@
+name: "Conferir cadastro de funcionários com a relação da contabilidade"
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "teste (só relatório) ou gravar (aplica decisões aprovadas)"
+        required: true
+        default: teste
+      arq:
+        description: "ID do JSON da relação (modo teste)"
+        required: false
+      dec:
+        description: "ID do JSON de decisões aprovadas (modo gravar)"
+        required: false
+permissions:
+  contents: read
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: ${{ github.event.inputs.modo }}
+          ARQ: ${{ github.event.inputs.arq }}
+          DEC: ${{ github.event.inputs.dec }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && node func-conferir.mjs
