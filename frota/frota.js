@@ -19,7 +19,7 @@ let tt; const toast = (t, k) => { const e = $('#toast'); e.textContent = t; e.cl
 const sheet = h => { $('#sheet').innerHTML = h; $('#modal').hidden = false; $('#sheet').scrollTop = 0; };
 const fechar = () => { $('#modal').hidden = true; $('#sheet').innerHTML = ''; render(); };
 const kpi = (t, n, k) => `<div class="kpi ${k || ''}"><div class="n">${n}</div><div class="t">${t}</div></div>`;
-const D = { vei: [], ab: [] }; const V = { tab: 'painel', mes: '', placa: '', busca: '' }; let db = null, MEU = '';
+const D = { vei: [], ab: [], man: [] }; const V = { tab: 'painel', mes: '', placa: '', busca: '' }; let db = null, MEU = '';
 const placaOk = p => { const x = str(p).toUpperCase().replace(/[^A-Z0-9]/g, ''); return /^[A-Z]{3}\d[A-Z0-9]\d{2}$/.test(x) && x !== 'AAA0000' ? x : ''; };
 const fmtPlaca = p => { const x = placaOk(p); return x ? x.slice(0, 3) + '-' + x.slice(3) : str(p); };
 const veiDe = p => D.vei.find(v => v.id === p);
@@ -146,7 +146,7 @@ const meses = () => [...new Set(D.ab.map(a => str(a.data).slice(0, 7)).filter(Bo
 function render() {
   $$('#seg button').forEach(b => { b.classList.toggle('on', b.dataset.tab === V.tab); if (b.dataset.tab === 'pend') { const n = D.ab.filter(aClassificar).length; b.textContent = 'Para classificar' + (n ? ' (' + n + ')' : ''); } });
   const MS = meses(); if (!V.mes || (MS.length && !MS.includes(V.mes))) V.mes = MS[0] || new Date().toISOString().slice(0, 7);
-  ({ painel: rPainel, pend: rPend, ab: rAb, vei: rVei, postos: rPostos, imp: rImp })[V.tab]();
+  ({ painel: rPainel, pend: rPend, ab: rAb, vei: rVei, man: () => window.rMan(), postos: rPostos, imp: rImp })[V.tab]();
 }
 function selMes(id) { return `<select id="${id}" style="padding:8px;border:1px solid #cfd4dc;border-radius:8px">${meses().map(m => `<option value="${m}" ${V.mes === m ? 'selected' : ''}>${nomeMes(m)}</option>`).join('')}</select>`; }
 function rPainel() {
@@ -213,11 +213,11 @@ function rVei() {
   const R = porVeiculo(''); const sug = [...new Set(D.ab.map(a => a.placaNF).filter(p => p && !veiDe(p)))];
   $('#body').innerHTML = `<div class="card"><div style="display:flex;align-items:center"><div class="ct" style="margin-right:auto">Veículos</div><button class="btn sm primary" id="nv" type="button">+ Veículo</button></div>
     <p class="cs">Placas lidas nas notas entram aqui sozinhas; complete a descrição (modelo, uso).</p></div>
-    <div class="card" style="overflow:auto"><table class="tb"><thead><tr><th style="text-align:left">Placa</th><th style="text-align:left">Descrição</th><th style="text-align:left">Combustível</th><th>Abast.</th><th>Gasto total</th><th>Km/L por combustível</th><th>Último km</th><th></th></tr></thead><tbody>
+    <div class="card" style="overflow:auto"><table class="tb"><thead><tr><th style="text-align:left">Placa</th><th style="text-align:left">Descrição</th><th style="text-align:left">Combustível</th><th>Abast.</th><th>Combustível (total)</th><th>Km/L por combustível</th><th>Último km</th><th></th></tr></thead><tbody>
     ${D.vei.slice().sort((a, b) => (b.ativo !== false) - (a.ativo !== false) || a.id.localeCompare(b.id)).map(v => { const r = R.find(x => x.placa === v.id) || {};
-      return `<tr style="${v.ativo === false ? 'opacity:.5' : ''}"><td><b>${esc(fmtPlaca(v.id))}</b></td><td>${esc(v.desc || '—')}</td><td>${esc(v.combustivel || '—')}</td><td style="text-align:right">${r.n || 0}</td><td style="text-align:right">${brl(r.g)}</td><td style="text-align:right">${kmlPorFam(v.id) || '—'}</td><td style="text-align:right">${r.ultKm ? n1(r.ultKm, 0) : '—'}</td><td><button class="link" data-v="${esc(v.id)}">Editar</button></td></tr>`; }).join('') || '<tr><td colspan="8" style="color:var(--muted)">Nenhum veículo.</td></tr>'}</tbody></table></div>
+      return `<tr style="${v.ativo === false ? 'opacity:.5' : ''}"><td><b>${esc(fmtPlaca(v.id))}</b></td><td>${esc(v.desc || '—')}</td><td>${esc(v.combustivel || '—')}</td><td style="text-align:right">${r.n || 0}</td><td style="text-align:right">${brl(r.g)}</td><td style="text-align:right">${kmlPorFam(v.id) || '—'}</td><td style="text-align:right">${r.ultKm ? n1(r.ultKm, 0) : '—'}</td><td style="white-space:nowrap"><button class="link" data-fv="${esc(v.id)}">Ficha</button><button class="link" data-v="${esc(v.id)}">Editar</button></td></tr>`; }).join('') || '<tr><td colspan="8" style="color:var(--muted)">Nenhum veículo.</td></tr>'}</tbody></table></div>
     ${sug.length ? `<div class="card"><div class="ct">Placas nas notas sem cadastro</div><p class="cs">${sug.map(esc).join(', ')}</p></div>` : ''}`;
-  $('#nv').onclick = () => editVei(null, render); $$('[data-v]').forEach(b => b.onclick = () => editVei(veiDe(b.dataset.v), render));
+  $('#nv').onclick = () => editVei(null, render); $$('[data-v]').forEach(b => b.onclick = () => editVei(veiDe(b.dataset.v), render)); $$('[data-fv]').forEach(b => b.onclick = () => window.fichaVei(b.dataset.fv));
 }
 function editVei(v, depois) {
   sheet(`<h3 style="margin-top:0">${v ? 'Veículo ' + esc(fmtPlaca(v.id)) : 'Novo veículo'}</h3>
@@ -260,7 +260,7 @@ function rImp() {
 (async () => {
   db = await claude.use('db'); const u = await claude.use('user'); MEU = (u && (u.nome || u.email)) || '';
   const pega = async (c, k) => { try { D[k] = (await db.collection(c).get()).docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) { D[k] = []; toast('Sem acesso a ' + c, 'bad'); } };
-  await Promise.all([pega('veiculos', 'vei'), pega('abastecimentos', 'ab')]);
+  await Promise.all([pega('veiculos', 'vei'), pega('abastecimentos', 'ab'), pega('manutencoes', 'man')]);
   D.ab = D.ab.filter(a => str(a.data) >= DESDE); // notas antes de 01/12/2026 ficam guardadas, mas o app não usa (decisão do Gustavo, 02/12)
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok';
   $$('#seg button').forEach(b => b.onclick = () => { V.tab = b.dataset.tab; if (V.tab !== 'ab') V.placa = ''; render(); });

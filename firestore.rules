@@ -106,6 +106,7 @@ service cloud.firestore {
     // frota e combustível (notas de posto); sem exclusão
     match /veiculos/{id} { allow read, create, update: if tem(['admin', 'gestao', 'gerente']); }
     match /abastecimentos/{id} { allow read, create, update: if tem(['admin', 'gestao', 'gerente']); }
+    match /manutencoes/{id} { allow read, create, update: if tem(['admin', 'gestao', 'gerente']); }
     // resumo da rotina financeira diária e itens que aguardam o OK do Gustavo
     match /fin_resumo/{id} { allow read, create, update: if tem(['admin', 'gestao', 'gerente']); }
     match /fin_aprov/{id} { allow read, create, update: if tem(['admin', 'gestao', 'gerente']); }
