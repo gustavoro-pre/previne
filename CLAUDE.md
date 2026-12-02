@@ -207,3 +207,13 @@ Pedidos novos de 27/11 22h10:
 - 01/12 06h: tipos novos em trein_tipos (decisão do Gustavo): integracao_am (≥19/09/2025 indeterminada, antes 24 m; validadeIndeterminada), takecare (níveis 1–3, sem validade, campo nivel),
   safety (níveis 1–2), nr34 trabalho a quente 24 m, nr11 ponte rolante 24 m, nr18 construção civil 24 m, cert_prof (qualificação, histórico), escolaridade (sem controle).
   NR-01/NR-59 → desconsiderar=true (nada apagado). NR-05: 63 registros quase todos falsos (vieram de "Modelo 1.pdf" = formulário sindical, comprovantes) — aguardando o Gustavo. `trein-tipos.yml`.
+
+## Feito em 02/12 — financeiro
+- Frota e combustível (frota/, Financeiro; coleções veiculos, abastecimentos): NF-e de posto (placa/km lidos da observação da nota) e cupons (NFC-e) lançados com foto/placa/km;
+  só notas a partir de 01/12/2026 (decisão do Gustavo; as 104 anteriores ficam no banco mas o app ignora). Km/L = km entre dois abastecimentos com km ÷ todos os litros do intervalo.
+  window.__frotaImportar(lista, origem) para a rotina. Abastecimentos sem placa → "Para classificar".
+- Resumo financeiro (financeiro/, coleções fin_resumo, fin_aprov): resumo do dia da rotina do Conta Azul + itens que aguardam o OK do Gustavo (Aprovar/Recusar).
+  window.__finGravar / __finDecididos / __finMarcar. push.mjs avisa os administradores quando um resumo novo é gravado. Regras publicadas pelo Gustavo: veiculos/abastecimentos (02/12); fin_resumo/fin_aprov a publicar.
+- Rotina financeira diária: tarefa agendada "Rotina financeira diária – Conta Azul" (08h51, todo dia, precisa do notebook; se fechado tenta de 30 em 30 min até 20h).
+  Procedimento no Drive (previneime): "_ROTINA FINANCEIRA DIÁRIA - procedimento (Claude).md" (id 1l6aWP5tiRzKRRTJU5qMCJ6pEVn464vGW). Regra: recorrente lança sozinho; estranho vai para fin_aprov.
+  E-mail nf@previneeletrica.com.br: acesso a liberar pelo Gustavo.
