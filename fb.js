@@ -147,7 +147,10 @@ function cached(col, next, err, opts) {
     const M = new Map(base.map(o => [o.id, o])); let pronto = false; const out = () => next(Array.from(M.values()), { origem: 'cache', em: meta.em, pronto });
     out();
     const ap = query(collection(fs, 'apagados'), where('_upd', '>', meta.em)); // filtra a coleção aqui (evita índice composto)
-    parar.push(onSnapshot(query(collection(fs, col), where('_upd', '>', meta.em)), s => { s.docChanges().forEach(ch => { if (ch.type === 'removed') { M.delete(ch.doc.id); return; } M.set(ch.doc.id, Object.assign({}, ch.doc.data(), { id: ch.doc.id })); }); pronto = true; out(); }, e => { pronto = true; out(); err && err(mapErr(e)); }));
+    // "pronto" só com a resposta do servidor: a 1ª resposta pode vir do cache local do aparelho (sem as mudanças de hoje) e a leitura única (cachedGet) parava nela
+    const tPronto = setTimeout(() => { if (!pronto) { pronto = true; out(); } }, navigator.onLine ? 8000 : 1500);
+    parar.push(() => clearTimeout(tPronto));
+    parar.push(onSnapshot(query(collection(fs, col), where('_upd', '>', meta.em)), { includeMetadataChanges: true }, s => { s.docChanges().forEach(ch => { if (ch.type === 'removed') { M.delete(ch.doc.id); return; } M.set(ch.doc.id, Object.assign({}, ch.doc.data(), { id: ch.doc.id })); }); if (!s.metadata.fromCache || !navigator.onLine) pronto = true; out(); }, e => { pronto = true; out(); err && err(mapErr(e)); }));
     parar.push(onSnapshot(ap, s => { let mud = false; s.docChanges().forEach(ch => { const x = ch.doc.data(); if (ch.type !== 'removed' && x.col === col && M.delete(x.id)) mud = true; }); if (mud) out(); }, () => {}));
   })();
   return () => { vivo = false; parar.forEach(u => { try { u(); } catch (e) {} }); };
