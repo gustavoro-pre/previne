@@ -337,7 +337,7 @@ function rMod() {
 
 /* ---------- dados ---------- */
 function ouvir() {
-  db.collection('admissoes').onSnapshot(s => { D.adm = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); syncSep(); render();
+  db.collection('admissoes').onSnapshot(s => { D.adm = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); syncSep(); render(); (async () => { for (const a of D.adm) await ADM.fotoCart(db, a); })();
     const qs = new URLSearchParams(location.search), dl = qs.get('a'), dap = qs.get('aprov');
     if (qs.get('deacordo') && !window.__deep) { window.__deep = 1; setTimeout(() => telaDeAcordo(), 300); }
     if (dap && !window.__deep && D.adm.some(x => (x.envios || []).some(e => e.id === dap))) { window.__deep = 1; setTimeout(() => telaAprov(dap), 300); }

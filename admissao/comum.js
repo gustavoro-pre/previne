@@ -132,5 +132,18 @@ Eu, {nome}, CPF {cpf}, declaro estar ciente de que a {empresa}, inscrita no CNPJ
     return String(tpl || '').replace(/\{(\w+)\}/g, (m, k) => vars[k] != null && vars[k] !== '' ? String(vars[k]) : m === '{salario}' ? 'a combinar' : '—');
   }
   async function sha256(txt) { const b = new TextEncoder().encode(txt); const h = await crypto.subtle.digest('SHA-256', b); return [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, '0')).join(''); }
-  window.ADM = { CARTA_PADRAO, LGPD_PADRAO, BENEF_PADRAO, BENEF_PJ, moeda, preencher, sha256, SLOTS, slotsDe, rand, dig, cpfOk, fmtCpf, preparar, gravar, ler, docsSt, ultimoEnvio, qualidade };
+  /* foto de rosto da admissão → etiqueta de bloqueio (cart/{funcionarioId}.foto). Só preenche se ainda não houver foto e ninguém a recusou. */
+  const _fc = new Set();
+  async function fotoCart(db, a) {
+    const fid = a && a.funcionarioId, ft = (((a || {}).cand || {}).docs || {}).foto; if (!fid || !ft || !ft[0] || a.status === 'cancelado' || _fc.has(fid)) return false; _fc.add(fid);
+    try { const c = await db.doc('cart/' + fid).get(); const d = c.exists ? c.data() : {}; if (d.foto || d.fotoRecusada) return false;
+      const blob = await ler(ft[0], 'foto', id => db.doc('admissoes/' + a.id + '/p/' + id).get().then(x => x.exists ? x.data().d : null));
+      const url = URL.createObjectURL(blob); let foto;
+      try { const im = await new Promise((ok, er) => { const i = new Image(); i.onload = () => ok(i); i.onerror = er; i.src = url; });
+        const k = Math.min(1, 520 / Math.max(im.width, im.height)), cv = document.createElement('canvas'); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
+        const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(im, 0, 0, cv.width, cv.height); foto = cv.toDataURL('image/jpeg', .85); } finally { URL.revokeObjectURL(url); }
+      await db.doc('cart/' + fid).set({ foto, fotoRevisar: false, fotoOrigem: 'admissao', atualizadoEm: new Date().toISOString() }, { merge: true }); return true;
+    } catch (e) { _fc.delete(fid); return false; }
+  }
+  window.ADM = { CARTA_PADRAO, LGPD_PADRAO, BENEF_PADRAO, BENEF_PJ, moeda, preencher, sha256, SLOTS, slotsDe, rand, dig, cpfOk, fmtCpf, preparar, gravar, ler, docsSt, ultimoEnvio, qualidade, fotoCart };
 })();

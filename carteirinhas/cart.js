@@ -209,6 +209,9 @@ let tb; document.addEventListener('input', e => { if (e.target.id === 'busca') {
   db.doc('cart_cfg/geral').onSnapshot(s => { if (s.exists && s.data().telefone) { D.tel = s.data().telefone; render(); } }, () => {});
   db.cached('funcionarios', L => { D.func = L; render(); }, () => toast('Sem permissão para ver os funcionários.', 'bad'));
   db.collection('cart').onSnapshot(s => { D.cart = {}; s.docs.forEach(d => D.cart[d.id] = d.data()); render(); }, () => {});
+  /* quem veio da admissão e ainda não tem foto: puxa a foto de rosto enviada pelo candidato (só para quem tem acesso à admissão) */
+  const puxarFotos = async () => { if (!window.ADM || !PODE) return; for (const f of D.func) { if (!f.admissaoId || C(f.id).foto || C(f.id).fotoRecusada || (f.ativo === false && !emAdm(f))) continue; try { const a = await db.doc('admissoes/' + f.admissaoId).get(); if (a.exists) await ADM.fotoCart(db, Object.assign({ funcionarioId: f.id }, a.data(), { id: a.id })); } catch (e) { return; } } };
+  setTimeout(puxarFotos, 4000);
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok';
   render();
 })();
