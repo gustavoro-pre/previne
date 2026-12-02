@@ -1,0 +1,21 @@
+name: "Consumo do Firestore (só contagens)"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  consumo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install google-auth-library@9 --no-audit --no-fund >/dev/null
+          node consumo-fb.mjs
