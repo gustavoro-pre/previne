@@ -250,24 +250,24 @@ function lixeiraSimular() {
   Logger.log('SIMULAÇÃO (nada foi mexido). Iriam para a lixeira: ' + L.length + ' = ' + JSON.stringify(c));
 }
 function lixeiraExecutar() {
-  const t0 = Date.now(); const L = invLista().filter(o => LIX_SITS.indexOf(o.sit) >= 0);
+  const t0 = Date.now(); const L = invLista().filter(o => LIX_SITS.indexOf(o.sit) >= 0).sort((a, b) => a.id < b.id ? -1 : 1);
   const it = DriveApp.getFolderById(PASTA.raiz).getFilesByName(LIX_PLANILHA); let ss;
   if (it.hasNext()) ss = SpreadsheetApp.open(it.next());
   else { ss = SpreadsheetApp.create(LIX_PLANILHA); DriveApp.getFileById(ss.getId()).moveTo(DriveApp.getFolderById(PASTA.raiz));
     ss.getSheets()[0].getRange(1, 1, 1, 5).setValues([['Data', 'ID do arquivo', 'Nome', 'Situação', 'Caminho de origem']]).setFontWeight('bold'); }
   const sh = ss.getSheets()[0]; const props = PropertiesService.getScriptProperties();
-  const feitos = JSON.parse(props.getProperty('lixeira_feitos') || '{}');
-  let n = 0, jaFoi = 0, erros = 0, resto = 0; const linhas = [];
-  for (const o of L) {
-    if (feitos[o.id]) { jaFoi++; continue; }
-    if (Date.now() - t0 > INV_LIMITE_MS) { resto++; continue; }
+  let pos = +(props.getProperty('lixeira_pos') || 0); // posição na lista ordenada por id (rodadas seguintes continuam de onde parou)
+  let n = 0, erros = 0; const linhas = [];
+  while (pos < L.length && Date.now() - t0 < INV_LIMITE_MS) {
+    const o = L[pos++];
     try {
       const f = DriveApp.getFileById(o.id);
-      if (!f.isTrashed()) f.setTrashed(true);
-      feitos[o.id] = 1; n++; linhas.push([new Date(), o.id, f.getName(), o.sit, o.caminho || '']);
-    } catch (e) { erros++; feitos[o.id] = 0; delete feitos[o.id]; }
+      if (!f.isTrashed()) { f.setTrashed(true); n++; linhas.push([new Date(), o.id, f.getName(), o.sit, o.caminho || '']); }
+    } catch (e) { erros++; }
+    if (linhas.length >= 200) { sh.getRange(sh.getLastRow() + 1, 1, linhas.length, 5).setValues(linhas); linhas.length = 0; props.setProperty('lixeira_pos', String(pos)); }
   }
   if (linhas.length) sh.getRange(sh.getLastRow() + 1, 1, linhas.length, 5).setValues(linhas);
-  props.setProperty('lixeira_feitos', JSON.stringify(feitos));
-  Logger.log((resto ? 'AINDA FALTA: rodar de novo. ' : 'FIM. ') + 'Enviados agora: ' + n + ' · já enviados antes: ' + jaFoi + ' · sem permissão/erro: ' + erros + ' · restam: ' + resto);
+  props.setProperty('lixeira_pos', String(pos));
+  Logger.log((pos < L.length ? 'AINDA FALTA: rodar de novo. ' : 'FIM. ') + 'Enviados agora: ' + n + ' · sem permissão/erro: ' + erros + ' · posição: ' + pos + ' de ' + L.length);
 }
+function lixeiraRecomecar() { PropertiesService.getScriptProperties().deleteProperty('lixeira_pos'); Logger.log('Posição zerada.'); }
