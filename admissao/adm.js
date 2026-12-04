@@ -26,7 +26,7 @@ let tt; const toast = (t, k) => { const e = $('#toast'); e.textContent = t; e.cl
 const kpi = (t, n, k, s) => `<div class="kpi ${k || ''}"><div class="n">${n}</div><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
 const PRAZO = 8;
 
-const D = { adm: [], func: [], areas: [], kits: [], cursos: [], cfg: {}, emp: {}, sep: {}, sepOk: false };
+const D = { adm: [], func: [], areas: [], kits: [], tipos: [], mz: {}, cursos: [], cfg: {}, emp: {}, sep: {}, sepOk: false };
 const V = { tab: 'and', q: '', per: '180' };
 let db = null, PODE = false, MEU = ''; const VS = () => ((window.__FB || {}).perfil || {}).verSalarios === true;
 
@@ -355,6 +355,8 @@ function ouvir() {
   db.cached('kits', L => { D.kits = L; }, () => {});
   db.collection('epi_separacao').onSnapshot(s => { D.sep = {}; s.docs.forEach(d => D.sep[d.id] = d.data()); D.sepOk = true; syncSep(); if (V.tab === 'and') render(); }, () => {});
   db.collection('cursos').onSnapshot(s => { D.cursos = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })).filter(c => c.ativo !== false).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')); render(); }, () => {});
+  db.collection('trein_tipos').onSnapshot(s => { D.tipos = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); if ($('#n-exig')) exigAtual(false); }, () => {});
+  db.collection('matriz_funcao').onSnapshot(s => { D.mz = {}; s.docs.forEach(d => D.mz[d.id] = d.data()); if ($('#n-exig')) exigAtual(false); }, () => {});
   db.doc('config/admissao').onSnapshot(s => { D.cfg = s.exists ? s.data() : {}; }, () => {});
   if (PODE) db.collection('contab_mail').where('status', '==', 'sem_candidato').onSnapshot(s => { D.ctSolto = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); if (V.tab === 'and') render(); }, () => {});
 }
@@ -436,6 +438,7 @@ function rNova() {
   $('#body').innerHTML = `<div class="card"><p class="ct">Abrir admissão</p><p class="cs">O candidato recebe um link para preencher os dados e mandar os documentos. Função, salário e área ficam só com o RH.</p>
     <div class="grid2"><div><label class="req" for="n-nome">Nome completo</label><input id="n-nome"></div><div><label class="req" for="n-cpf">CPF</label><input id="n-cpf" inputmode="numeric"></div></div>
     <div class="grid2"><div><label class="req" for="n-tel">Celular (WhatsApp)</label><input id="n-tel" inputmode="tel" placeholder="(24) 99999-9999"></div><div><label class="req" for="n-fun">Função</label><input id="n-fun" list="n-funl"><datalist id="n-funl">${funcoes().map(f => `<option value="${esc(f)}">`).join('')}</datalist></div></div>
+    <div id="n-exig"></div>
     <div class="grid3"><div${VS() ? '' : ' hidden'}><label for="n-sal">Salário (R$)</label><input id="n-sal" inputmode="decimal"></div><div><label class="req" for="n-area">Área</label><select id="n-area">${optAreas('')}</select></div><div><label for="n-sub" style="display:flex;justify-content:space-between;align-items:center">Sub-área ${PODE ? '<button class="link" id="n-subn" type="button" style="font-size:12px">+ nova sub-área</button>' : ''}</label><select id="n-sub">${optSubs('')}</select></div></div>
     <div class="grid3"><div><label for="n-un">Unidade</label><input id="n-un" placeholder="Ex.: Barra Mansa"></div><div><label for="n-int">Previsão de integração</label><input type="date" id="n-int" value="${addDays(PRAZO - 1)}"></div><div><label for="n-alt">Trabalho em altura</label><select id="n-alt"><option value="">Não</option><option value="1">Sim</option></select></div></div>
     <div class="grid3"><div><label class="req" for="n-adc">Adicional</label><select id="n-adc"><option value="">Escolha…</option>${['Sem adicional', 'Com insalubridade', 'Com periculosidade'].map(o => `<option>${o}</option>`).join('')}</select></div></div>
@@ -444,8 +447,28 @@ function rNova() {
     <p class="ct" style="margin-top:16px">Treinamentos admissionais (EaD)</p>${cursosPick(new Set(D.cfg.cursos || []), 'n')}
     <div class="actions"><button class="btn primary big" id="n-save">Abrir admissão e gerar link</button></div></div>`;
   $('#n-area').onchange = () => $('#n-sub').innerHTML = optSubs($('#n-area').value);
+  { const fi = $('#n-fun'); fi.oninput = () => { clearTimeout(fi._t); fi._t = setTimeout(() => exigAtual(true), 250); }; fi.onchange = () => exigAtual(true); }
   const sn = $('#n-subn'); if (sn) sn.onclick = () => novaSub($('#n-area').value);
   $('#n-save').onclick = criar;
+}
+/* treinamentos que a função exige: trein_tipos.obrig (ou a matriz aprovada) e o que está escrito na OS do kit */
+function exigFuncao(fn) {
+  const k = norm(fn); if (!k) return null;
+  const kit = kitDe(fn); const nomes = new Set([k].concat(kit ? [kit.funcao].concat(kit.funcoesAlt || []).map(norm) : []));
+  const slug = x => norm(x).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+  const mz = [...nomes].map(n => (D.mz || {})[slug(n)]).find(m => m && Array.isArray(m.nrs));
+  const tipos = (D.tipos || []).filter(t => t.ativo !== false && (mz ? mz.nrs.includes(t.id) : (t.obrig || []).some(o => nomes.has(norm(o)))));
+  return { tipos, kitTxt: kit ? str(kit.os && kit.os.treinamentos).trim() : '', temKit: !!kit };
+}
+function exigAtual(marcar) {
+  const box = $('#n-exig'); if (!box) return; const fn = ($('#n-fun') || {}).value || '';
+  const e = exigFuncao(fn); if (!e) { box.innerHTML = ''; return; }
+  const nomeT = t => [t.norma, t.nome].filter(Boolean).join(' · ') || t.nome;
+  const linhas = e.tipos.map(t => { const cs = D.cursos.filter(c => c.tipoId === t.id); if (marcar) cs.forEach(c => { const i = document.querySelector('.n-cur[data-cur="' + c.id + '"]'); if (i) i.checked = true; });
+    return `<li><b>${esc(nomeT(t))}</b> ${cs.length ? `<span class="badge b-ok">curso EaD: ${esc(cs.map(c => c.nome).join(', '))}</span>` : '<span class="badge b-mut">sem curso EaD (presencial / certificado externo)</span>'}</li>`; }).join('');
+  box.innerHTML = `<div class="card" style="margin:8px 0"><p class="ct" style="margin:0 0 4px">Treinamentos exigidos para ${esc(fn.trim().toUpperCase())}</p>`
+    + (e.tipos.length ? `<ul style="margin:4px 0 6px 18px;padding:0">${linhas}</ul><p class="note" style="margin:0">Os que têm curso EaD já ficam marcados na lista de treinamentos abaixo.</p>` : '<p class="note" style="margin:0">Nenhum treinamento obrigatório cadastrado para essa função (Treinamentos → Matriz ou Matriz por função).</p>')
+    + (e.kitTxt ? `<p class="note" style="margin:6px 0 0"><b>Pela OS da função:</b> ${esc(e.kitTxt).replace(/\n/g, '; ')}</p>` : (e.temKit ? '' : '<p class="note" style="margin:6px 0 0">Essa função ainda não tem kit de OS/EPI.</p>')) + '</div>';
 }
 function cursosPick(sel, px, excluir) {
   const L = D.cursos.filter(c => !(excluir || []).includes(c.id));
