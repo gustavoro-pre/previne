@@ -122,9 +122,43 @@ function render() {
   const ex = $('#exp'); if (ex) ex.onclick = () => PrevRel.escolher({ modelo: 'rel_painel', titulo: 'Histórico de assinaturas e aprovações', cols: [{ t: 'Tipo' }, { t: 'Assunto' }, { t: 'Detalhe' }, { t: 'Assinado / aprovado por' }, { t: 'Data e hora' }, { t: 'Nº de verificação' }],
     linhas: L.map(x => [(TIPOS[x.tipo] || ['', ''])[1], x.titulo, x.det, x.quem || '', fmtDH(x.em), x.ver || '']), filtros: V.busca || 'Tudo', arquivo: 'Historico de assinaturas' });
 }
+/* de acordo da prática: emite o certificado do curso EaD já com a assinatura de quem deu o de acordo (instrutor / RT / TST do certificado).
+   Mesmo cálculo de hash do módulo Treinamentos (certCanon), para o de acordo valer lá também. */
+const dig = v => str(v).replace(/\D/g, '');
+const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(x => x.toString(16).padStart(2, '0')).join('');
+const canon = r => ['PREVINE-CERT-v1', r.codigo, r.nome, dig(r.cpf), r.tipoNome, r.norma, +r.cargaHoraria || 0, r.inicio, r.termino, r.validade, r.instrutor, r.instrutorQualif, r.rt, r.rtQualif, r.tst, r.tstRegistro, str(r.conteudo).replace(/\s+/g, ' ').trim()].map(str).join('|');
+const addM = (d, n) => { const x = new Date(str(d).slice(0, 10) + 'T12:00:00'); x.setMonth(x.getMonth() + n); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+async function praticaOk(mid) {
+  const dd = async p => { const s = await db.doc(p).get(); return s.exists ? s.data() : null; };
+  const m = await dd('matriculas/' + mid); if (!m) throw new Error('matrícula não encontrada');
+  const cu = await dd('cursos/' + m.cursoId), em = new Date().toISOString(), hoje = em.slice(0, 10), nome = str(F.nome), k = nr(nome).replace(/[^a-z0-9]+/g, '_');
+  let certId = m.certId || '';
+  if (!certId && cu) {
+    const [t, f, e] = await Promise.all([dd('trein_tipos/' + cu.tipoId), dd('funcionarios/' + m.funcionarioId), dd('config/empresa')]);
+    if (t && f) {
+      const E = e || {}, pad = cu.instrPadrao !== false && !!str(E.instrutorNome), termino = hoje, inicio = str(m.inicioCert || m.inicioEm || m.liberadoEm || termino).slice(0, 10), tf = str(m.terminoCert || termino).slice(0, 10);
+      const r = { turma: 'EAD-' + m.cursoId.slice(0, 6).toUpperCase(), origem: 'ead', cursoId: m.cursoId, funcionarioId: m.funcionarioId, nome: str(f.nome).trim(), matricula: str(f.matricula), cpf: str(f.cpf), funcao: str(f.funcao), tipoId: cu.tipoId, tipoNome: str(t.nome), norma: str(t.norma), cargaHoraria: +cu.cargaHoraria || 0, conteudo: str(t.conteudo),
+        inicio, termino: tf, validade: +t.validadeMeses ? addM(tf, +t.validadeMeses) : '', local: 'Portal do Aluno + prática presencial', instrutor: pad ? str(E.instrutorNome) : str(cu.instrutor), instrutorQualif: pad ? str(E.instrutorQualif) : str(cu.instrutorQualif), rt: pad ? str(E.instrutorNome) : str(cu.instrutor), rtQualif: pad ? str(E.instrutorQualif) : str(cu.instrutorQualif), tst: str(E.tstNome), tstRegistro: str(E.tstRegistro),
+        codigo: 'E' + tf.replace(/-/g, '').slice(2) + '-' + mid.slice(-6).toUpperCase(), criadoEm: em, por: UID, assinAluno: m.assinCert || null };
+      // quem dá o de acordo entre os aprovadores do certificado (o seu nome aparece como instrutor / RT / TST)
+      const papeis = []; const add = (n, p) => { if (str(n).trim() && !papeis.some(x => nr(x.n) === nr(n))) papeis.push({ n: str(n).trim(), p }); };
+      add(r.instrutor, nr(r.rt) === nr(r.instrutor) ? 'Instrutor e Responsável Técnico' : 'Instrutor'); if (nr(r.rt) !== nr(r.instrutor)) add(r.rt, 'Responsável Técnico'); add(r.tst, 'Técnico de Segurança do Trabalho');
+      const meu = papeis.find(x => nr(x.n) === EU);
+      if (meu) {
+        const h = await sha(canon(r)); const item = { id: 'ead_' + mid, codigo: r.codigo, participante: r.nome, cpf: str(r.cpf), treinamento: r.tipoNome, carga: r.cargaHoraria, inicio: r.inicio, termino: r.termino, validade: r.validade, papel: meu.p, hash: h };
+        const hashLote = await sha(JSON.stringify({ nome, uid: UID, em, itens: [[item.id, h]] })); const lref = db.collection('aprov_lotes').doc();
+        await lref.set({ nome, uid: UID, em, ua: navigator.userAgent, qtd: 1, itens: [item], hashLote, origem: 'prática presencial' });
+        r.aprov = { [k]: { nome, papel: meu.p, uid: UID, em, hash: h, lote: lref.id } };
+      }
+      await db.doc('treinamentos/ead_' + mid).set(r); certId = 'ead_' + mid;
+    }
+  }
+  await db.doc('matriculas/' + mid).update(Object.assign({ praticaOk: true, praticaEm: hoje, praticaPor: UID, praticaNome: nome, praticaAcordo: { nome, uid: UID, em, ua: navigator.userAgent } }, certId ? { certId } : {}));
+  return !!certId;
+}
 document.addEventListener('click', async e => { const bt = e.target.closest('[data-acao]'); if (!bt) return; const id = bt.dataset.mid, hoje = new Date().toISOString().slice(0, 10); bt.disabled = true;
   try {
-    if (bt.dataset.acao === 'pra-ok') { await db.doc('matriculas/' + id).update({ praticaOk: true, praticaEm: hoje, praticaPor: UID, praticaNome: str(F.nome) }); toast('De acordo registrado. O certificado é gerado em seguida.', 'ok'); }
+    if (bt.dataset.acao === 'pra-ok') { const ok = await praticaOk(id); toast(ok ? 'De acordo registrado. Certificado emitido com a sua assinatura.' : 'De acordo da prática registrado.', 'ok'); }
     else if (bt.dataset.acao === 'pra-nao') { await db.doc('matriculas/' + id).update({ praticaNegadaEm: hoje, praticaNegadaPor: str(F.nome) }); toast('Anotado: a prática ainda não houve. Pergunto de novo em 7 dias.', 'ok'); }
     carregar();
   } catch (er) { bt.disabled = false; toast('Não foi possível registrar (permissão?).', 'bad'); } });
