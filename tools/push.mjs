@@ -111,4 +111,19 @@ if (finR.length) {
     await d.ref.update({ pushEnviado: true }); console.log(`resumo financeiro ${d.id}: ${alvo.length} aparelho(s)`);
   }
 }
+// prática presencial dos cursos EaD (NR-10, NR-35…): teoria concluída e prática sem de acordo → avisa os administradores uma vez por matrícula
+{
+  const cp = new Set((await db.collection('cursos').get()).docs.filter(d => d.data().pratica).map(d => d.id));
+  const mP = (await db.collection('matriculas').where('concluidoEm', '>', '').get()).docs.filter(d => cp.has(d.data().cursoId) && !d.data().praticaOk);
+  const estPrRef = db.doc('push_estado/pratica'); const estPr = new Set(((await estPrRef.get()).data() || {}).ids || []);
+  const novos = mP.filter(d => !estPr.has(d.id));
+  if (novos.length) {
+    const adm = (await db.collection('usuarios').get()).docs.filter(d => d.data().papel === 'admin' && d.data().ativo !== false).map(d => d.id);
+    const alvo = toks.filter(t => adm.includes(t.uid));
+    const body = novos.length === 1 ? `${novos[0].data().nome || 'Aluno'} terminou a teoria. Houve a prática? Toque para dar o de acordo.` : `${novos.length} alunos terminaram a teoria e aguardam o seu de acordo da prática.`;
+    console.log(`prática: ${novos.length} nova(s), ${alvo.length} aparelho(s)`);
+    for (const t of alvo) { try { await admin.messaging().send({ token: t.token, webpush: { headers: { Urgency: 'high', TTL: '86400' }, data: { title: 'Confirmar prática presencial', body, url: '/assinaturas/', tag: 'pratica' } } }); } catch (e) { const c = e.errorInfo && e.errorInfo.code || e.code || ''; console.log('falha no envio (prática):', c); if (/registration-token-not-registered|invalid-argument|invalid-registration-token/.test(c)) await db.doc('push_tokens/' + t.id).delete().catch(() => {}); } }
+  }
+  await estPrRef.set({ ids: mP.map(d => d.id) });
+}
 console.log('ok');

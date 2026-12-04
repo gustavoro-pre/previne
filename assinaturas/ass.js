@@ -48,7 +48,8 @@ async function carregar() {
   if (tem('treinamentos') && ['admin', 'gerente', 'gestao'].includes(PAPEL)) jobs.push((async () => {
     const [M, C] = await Promise.all([get('matriculas'), get('cursos')]); if (!M || !C) return;
     const cp = {}; C.filter(c => c.pratica).forEach(c => cp[c.id] = c);
-    M.filter(m => cp[m.cursoId] && m.concluidoEm && !m.praticaOk).forEach(m => mim.push({ tipo: 'pra', titulo: 'Houve a prática de ' + str(cp[m.cursoId].nome).split(' · ')[0] + '? ' + str(m.nome), det: 'Teoria concluída em ' + fmtDH(m.concluidoEm) + ' · confirme em Cursos EaD › abrir a matrícula › "Prática feita"; só depois sai o certificado', em: m.concluidoEm, href: '../treinamentos/#cursos' }));
+    const hoje = new Date().toISOString().slice(0, 10);
+    M.filter(m => cp[m.cursoId] && m.concluidoEm && !m.praticaOk && !(m.praticaNegadaEm && m.praticaNegadaEm > new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10))).forEach(m => mim.push({ tipo: 'pra', mid: m.id, titulo: 'Houve a prática de ' + str(cp[m.cursoId].nome).split(' · ')[0] + '? ' + str(m.nome), det: 'Teoria concluída em ' + fmtDH(m.concluidoEm) + ' · só depois do seu de acordo sai o certificado', em: m.concluidoEm, acoes: [['pra-ok', 'De acordo: houve a prática', 'primary'], ['pra-nao', 'Ainda não houve', 'ghost']] }));
     M.filter(m => cp[m.cursoId] && m.praticaOk && (ADM || nr(m.praticaNome) === EU)).forEach(m => hist.push({ tipo: 'pra', titulo: 'Prática confirmada: ' + str(cp[m.cursoId].nome).split(' · ')[0] + ' – ' + str(m.nome), det: 'Prática presencial', quem: m.praticaNome || '', em: m.praticaEm, href: '../treinamentos/#cursos' }));
   })());
   // documentos da Documentação
@@ -97,6 +98,9 @@ async function carregar() {
 }
 function linha(x, aba) {
   const [ic, tp] = TIPOS[x.tipo] || ['📝', ''];
+  if (x.acoes && aba === 'mim') return `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)"><div style="font-size:20px;width:28px;text-align:center">${ic}</div>
+    <div style="flex:1;min-width:200px"><div style="font-size:12px;color:var(--muted)">${esc(tp)}</div><b>${esc(x.titulo)}</b><div style="font-size:12px;color:var(--muted)">${esc(x.det || '')}${x.em ? ' · ' + fmtDH(x.em) : ''}</div></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">${x.acoes.map(([a, r, c]) => `<button class="btn sm ${c}" data-acao="${a}" data-mid="${esc(x.mid)}" type="button">${esc(r)}</button>`).join('')}</div></div>`;
   return `<a href="${esc(x.href)}" style="display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);text-decoration:none;color:inherit">
     <div style="font-size:20px;width:28px;text-align:center">${ic}</div>
     <div style="flex:1;min-width:0"><div style="font-size:12px;color:var(--muted)">${esc(tp)}</div><b>${esc(x.titulo)}</b>
@@ -118,6 +122,12 @@ function render() {
   const ex = $('#exp'); if (ex) ex.onclick = () => PrevRel.escolher({ modelo: 'rel_painel', titulo: 'Histórico de assinaturas e aprovações', cols: [{ t: 'Tipo' }, { t: 'Assunto' }, { t: 'Detalhe' }, { t: 'Assinado / aprovado por' }, { t: 'Data e hora' }, { t: 'Nº de verificação' }],
     linhas: L.map(x => [(TIPOS[x.tipo] || ['', ''])[1], x.titulo, x.det, x.quem || '', fmtDH(x.em), x.ver || '']), filtros: V.busca || 'Tudo', arquivo: 'Historico de assinaturas' });
 }
+document.addEventListener('click', async e => { const bt = e.target.closest('[data-acao]'); if (!bt) return; const id = bt.dataset.mid, hoje = new Date().toISOString().slice(0, 10); bt.disabled = true;
+  try {
+    if (bt.dataset.acao === 'pra-ok') { await db.doc('matriculas/' + id).update({ praticaOk: true, praticaEm: hoje, praticaPor: UID, praticaNome: str(F.nome) }); toast('De acordo registrado. O certificado é gerado em seguida.', 'ok'); }
+    else if (bt.dataset.acao === 'pra-nao') { await db.doc('matriculas/' + id).update({ praticaNegadaEm: hoje, praticaNegadaPor: str(F.nome) }); toast('Anotado: a prática ainda não houve. Pergunto de novo em 7 dias.', 'ok'); }
+    carregar();
+  } catch (er) { bt.disabled = false; toast('Não foi possível registrar (permissão?).', 'bad'); } });
 document.addEventListener('click', e => { const t = e.target.closest('#seg [data-tab]'); if (t) { V.tab = t.dataset.tab; V.busca = ''; history.replaceState(null, '', '#' + V.tab); render(); } });
 (async () => {
   db = await claude.use('db'); F = window.__FB || {}; EU = nr(F.nome); UID = F.uid || ''; EMAIL = str(F.email || (F.user || {}).email).toLowerCase(); PAPEL = (F.perfil || {}).papel || F.papelGeral || '';
