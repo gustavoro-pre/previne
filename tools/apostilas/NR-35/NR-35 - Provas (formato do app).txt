@@ -1,0 +1,95 @@
+PROVAS · NR-35 · Trabalho em Altura
+Cole o bloco de cada módulo no campo “Prova do módulo” do curso (Treinamentos → Cursos EaD), com nota mínima de 70%. A alternativa correta tem * antes da letra.
+
+===== MÓDULO 1: Normas, análise de risco e condições impeditivas =====
+1) Trabalho em altura é atividade acima de:
+a) 1 metro
+*b) 2 metros do nível inferior com risco de queda
+c) 5 metros
+d) 10 metros
+
+2) Desde julho de 2026, o treinamento de NR-35 deve ser:
+a) 100% a distância
+*b) Presencial
+c) Opcional
+d) Feito por vídeo
+
+3) Atividades não rotineiras em altura exigem:
+a) Só avisar o colega
+*b) Permissão de trabalho
+c) Nada
+d) Foto no celular
+
+4) Qual é uma condição impeditiva?
+a) Céu limpo
+*b) Ancoragem sem resistência conhecida
+c) Cinturão inspecionado
+d) Equipe treinada
+
+5) A cada quanto tempo é o treinamento periódico de NR-35?
+a) 6 meses
+b) 1 ano
+*c) 2 anos
+d) 5 anos
+
+===== MÓDULO 2: Sistemas de proteção contra quedas =====
+1) O SPIQ é formado por:
+a) Capacete e luva
+*b) Ancoragem, elemento de ligação e cinturão paraquedista
+c) Escada e corda
+d) Rede e andaime
+
+2) Onde NÃO se deve ancorar?
+a) Ponto de ancoragem projetado
+*b) Tubulação ou eletrocalha
+c) Linha de vida certificada
+d) Estrutura com resistência conhecida
+
+3) A ancoragem mais segura fica:
+a) Nos pés
+*b) Acima da cabeça
+c) Na cintura
+d) Tanto faz
+
+4) Um talabarte cujo absorvedor foi acionado:
+a) Pode ser reutilizado
+*b) Deve ser retirado de uso
+c) Deve ser costurado
+d) Vale por mais um mês
+
+5) Para que serve o talabarte duplo?
+a) Dobrar a resistência do cinto
+*b) Manter ao menos um conectado durante o deslocamento
+c) Carregar ferramentas
+d) Enfeitar
+
+===== MÓDULO 3: Acidentes típicos, emergência e resgate =====
+1) O plano de resgate deve existir:
+a) Depois do acidente
+*b) Antes do início do trabalho
+c) Só em obras grandes
+d) Não é necessário
+
+2) Um trabalhador suspenso após queda deve ser resgatado:
+a) No fim do turno
+*b) O mais rápido possível, por equipe treinada
+c) Só pelos bombeiros, sem pressa
+d) Quando ele pedir
+
+3) Vítima de queda com suspeita de lesão na coluna:
+a) Deve ser sentada
+*b) Não deve ser movida sem necessidade
+c) Deve andar até a ambulância
+d) Deve tomar água
+
+4) Causa típica de queda:
+a) Ancoragem projetada
+*b) Desconexão durante o deslocamento
+c) Uso de talabarte duplo
+d) Guarda-corpo instalado
+
+5) Como evitar queda de ferramentas?
+a) Jogar para o colega
+*b) Amarrar as ferramentas e isolar a área abaixo
+c) Usar ferramentas leves
+d) Não há como

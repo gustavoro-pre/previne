@@ -1,0 +1,188 @@
+PROVAS · NR-10 Básico · Segurança em Instalações e Serviços em Eletricidade
+Cole o bloco de cada módulo no campo “Prova do módulo” do curso (Treinamentos → Cursos EaD), com nota mínima de 70%. A alternativa correta tem * antes da letra.
+
+===== MÓDULO 1: Introdução à segurança com eletricidade =====
+1) Qual grandeza elétrica causa a lesão no corpo humano?
+a) A tensão
+*b) A corrente que atravessa o corpo
+c) A potência do equipamento
+d) A frequência
+
+2) Pela NR-10, baixa tensão em corrente alternada vai de:
+a) 0 a 50 V
+*b) acima de 50 V até 1.000 V
+c) acima de 1.000 V
+d) 220 V a 13,8 kV
+
+3) Extra-baixa tensão em corrente contínua é até:
+a) 24 V
+b) 50 V
+*c) 120 V
+d) 1.500 V
+
+4) Uma distribuição interna de 13,8 kV é classificada como:
+a) Extra-baixa tensão
+b) Baixa tensão
+*c) Alta tensão
+d) Não é classificada
+
+5) Pela lei de Ohm, se a resistência do corpo diminui e a tensão é a mesma, a corrente:
+a) Diminui
+*b) Aumenta
+c) Não muda
+d) Zera
+
+===== MÓDULO 2: Riscos em instalações e serviços com eletricidade =====
+1) O que é tetanização?
+a) Infecção por ferrugem
+*b) Contração muscular que impede de soltar o condutor
+c) Queimadura leve
+d) Desligamento do disjuntor
+
+2) Contato indireto é tocar:
+a) Um barramento energizado
+*b) Uma carcaça que ficou energizada por falha
+c) Um cabo desligado e aterrado
+d) Uma tomada desligada
+
+3) Principal causa de morte no choque elétrico:
+a) Fratura
+*b) Fibrilação ventricular
+c) Queimadura de primeiro grau
+d) Dor de cabeça
+
+4) Qual caminho da corrente é mais perigoso?
+a) Dedo a dedo da mesma mão
+*b) Que atravessa o tórax, como mão a mão
+c) Pé a pé
+d) Não importa
+
+5) O arco elétrico pode causar lesão sem contato?
+a) Não
+*b) Sim, por calor, radiação, pressão e metal fundido
+c) Só em alta tensão
+d) Só em dias úmidos
+
+===== MÓDULO 3: Análise de risco e medidas de controle =====
+1) Qual é o primeiro passo da desenergização pela NR-10?
+a) Aterramento temporário
+*b) Seccionamento
+c) Sinalização
+d) Constatação da ausência de tensão
+
+2) Qual é o terceiro passo?
+*a) Constatação da ausência de tensão
+b) Sinalização
+c) Seccionamento
+d) Proteção de elementos energizados
+
+3) O cadeado de bloqueio deve ser:
+a) Coletivo, com várias chaves
+*b) Pessoal, com uma chave que fica com quem o colocou
+c) Retirado por qualquer um
+d) Opcional
+
+4) Por que testar o detector antes e depois da medição?
+a) Para gastar bateria
+*b) Para garantir que ele não está com defeito mostrando zero
+c) Por exigência estética
+d) Não é necessário
+
+5) Ao instalar o aterramento temporário, conecta-se primeiro:
+a) Às fases
+*b) Ao terra
+c) Ao neutro do outro painel
+d) Tanto faz
+
+===== MÓDULO 4: Normas técnicas e regulamentação do MTE =====
+1) Trabalhador habilitado é:
+a) Qualquer eletricista experiente
+*b) Qualificado com registro no conselho de classe
+c) Quem fez o curso de 40 horas
+d) Quem tem crachá
+
+2) Trabalhador qualificado é quem:
+*a) Comprova curso específico na área elétrica reconhecido pelo sistema oficial de ensino
+b) Tem 5 anos de empresa
+c) Fez integração
+d) Tem ASO
+
+3) Quem pode intervir em instalações elétricas?
+a) Qualquer funcionário
+*b) O trabalhador autorizado formalmente pela empresa
+c) O vigia
+d) Visitantes
+
+4) A capacitação feita na empresa anterior vale na nova empresa?
+a) Sim, sempre
+*b) Não, a capacitação vale apenas para a empresa que a realizou
+c) Só se for recente
+d) Só em baixa tensão
+
+5) A reciclagem da NR-10 deve ser feita a cada:
+a) 1 ano
+*b) 2 anos
+c) 5 anos
+d) Nunca
+
+===== MÓDULO 5: EPC, EPI, procedimentos e documentação =====
+1) A luva isolante classe 00 é para tensões até:
+*a) 500 V
+b) 1.000 V
+c) 7.500 V
+d) 17.000 V
+
+2) A luva isolante classe 0 é para tensões até:
+a) 500 V
+*b) 1.000 V
+c) 7.500 V
+d) 36.000 V
+
+3) Para 13,8 kV, a classe mínima de luva isolante é:
+a) Classe 00
+b) Classe 0
+*c) Classe 1
+d) Classe 2
+
+4) O que se veste por fora da luva isolante?
+a) Nada
+*b) Luva de cobertura de couro
+c) Luva de látex
+d) Fita isolante
+
+5) Antes de cada uso da luva isolante faz-se:
+*a) Teste de inflação
+b) Lavagem com solvente
+c) Pintura
+d) Nada
+
+===== MÓDULO 6: Incêndio, acidentes, primeiros socorros e responsabilidades =====
+1) Incêndio classe C é em:
+a) Madeira e papel
+b) Líquidos inflamáveis
+*c) Equipamentos elétricos energizados
+d) Metais pirofóricos
+
+2) Qual extintor NÃO deve ser usado em equipamento energizado?
+a) CO₂
+b) Pó químico BC
+*c) Água
+d) Pó químico ABC
+
+3) O jato do extintor deve ser dirigido:
+a) Às chamas mais altas
+*b) À base do fogo
+c) Ao teto
+d) Às pessoas
+
+4) Se o fogo não for controlado em poucos segundos:
+a) Insista até o fim do extintor
+*b) Afaste-se e acione a brigada
+c) Jogue água
+d) Abra o painel
+
+5) Ao encontrar alguém recebendo choque, o primeiro passo é:
+a) Puxar a pessoa com as mãos
+*b) Desligar a fonte de energia
+c) Jogar água
+d) Dar tapas no rosto
