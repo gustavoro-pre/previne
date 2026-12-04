@@ -31,7 +31,7 @@ const tem = id => papelMod(F.perfil, id) !== 'nenhum';
 const get = async c => { try { return (await db.collection(c).get()).docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) { return null; } };
 
 /* item: { tipo, titulo, det, quem, em, href, st, ver } */
-const TIPOS = { cert: ['🎓', 'De acordo em certificado'], doc: ['📁', 'Aprovação de documento'], adm: ['🪪', 'Envio da admissão à contabilidade'], aut: ['🧰', 'Autorização de EPI / ferramenta'], mat: ['🧩', 'Matriz por função'] };
+const TIPOS = { cert: ['🎓', 'De acordo em certificado'], doc: ['📁', 'Aprovação de documento'], adm: ['🪪', 'Envio da admissão à contabilidade'], aut: ['🧰', 'Autorização de EPI / ferramenta'], mat: ['🧩', 'Matriz por função'], pra: ['🦺', 'Confirmar prática presencial'] };
 async function carregar() {
   const mim = [], env = [], hist = []; const ADM = PAPEL === 'admin';
   const k = EU.replace(/[^a-z0-9]+/g, '_');
@@ -43,6 +43,13 @@ async function carregar() {
       if (P.length) mim.push({ tipo: 'cert', titulo: P.length + (P.length === 1 ? ' certificado aguardando' : ' certificados aguardando') + ' o seu de acordo', det: [...new Set(P.map(r => str(r.tipoNome)))].slice(0, 4).join(', ') + (P.length > 1 ? ' · ' + P.slice(0, 3).map(r => str(r.nome).split(' ')[0]).join(', ') + (P.length > 3 ? '…' : '') : ' · ' + str(P[0].nome)), em: P.map(r => str(r.termino || r.inicio)).sort().pop(), href: '../treinamentos/#aprov', n: P.length });
     }
     const L = await get('aprov_lotes'); if (L) L.filter(l => ADM || l.uid === UID || nr(l.nome) === EU).forEach(l => hist.push({ tipo: 'cert', titulo: 'De acordo em ' + (l.qtd || (l.itens || []).length) + ' certificado(s)', det: [...new Set((l.itens || []).map(x => str(x.treinamento)))].slice(0, 3).join(', '), quem: l.nome, em: l.em, ver: str(l.hashLote).slice(0, 12).toUpperCase(), href: '../treinamentos/#aprov' }));
+  })());
+  // prática presencial: teoria do EaD concluída e prática ainda não confirmada (só quem aprova: admin, gerente, gestor)
+  if (tem('treinamentos') && ['admin', 'gerente', 'gestao'].includes(PAPEL)) jobs.push((async () => {
+    const [M, C] = await Promise.all([get('matriculas'), get('cursos')]); if (!M || !C) return;
+    const cp = {}; C.filter(c => c.pratica).forEach(c => cp[c.id] = c);
+    M.filter(m => cp[m.cursoId] && m.concluidoEm && !m.praticaOk).forEach(m => mim.push({ tipo: 'pra', titulo: 'Houve a prática de ' + str(cp[m.cursoId].nome).split(' · ')[0] + '? ' + str(m.nome), det: 'Teoria concluída em ' + fmtDH(m.concluidoEm) + ' · confirme em Cursos EaD › abrir a matrícula › "Prática feita"; só depois sai o certificado', em: m.concluidoEm, href: '../treinamentos/#cursos' }));
+    M.filter(m => cp[m.cursoId] && m.praticaOk && (ADM || nr(m.praticaNome) === EU)).forEach(m => hist.push({ tipo: 'pra', titulo: 'Prática confirmada: ' + str(cp[m.cursoId].nome).split(' · ')[0] + ' – ' + str(m.nome), det: 'Prática presencial', quem: m.praticaNome || '', em: m.praticaEm, href: '../treinamentos/#cursos' }));
   })());
   // documentos da Documentação
   if (tem('documentos')) jobs.push((async () => {
