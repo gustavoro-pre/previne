@@ -386,7 +386,7 @@ function render() {
    Cada admissão em andamento vira um pedido em epi_separacao/{id}. O almoxarifado vê no painel de Ferramentas & EPI
    (com o kit da função) e marca item a item: separado ou falta. Liberado = ASO apto. */
 const kitDe = f => D.kits.find(k => !k.adicional && [k.funcao].concat(k.funcoesAlt || []).map(norm).includes(norm(f)));
-function sepDados(a) { const aso = etp(a).aso || {}; return { nome: str(a.nome), funcao: str(a.funcao), area: [a.area, a.subarea].filter(Boolean).join(' → '), unidade: str(a.unidade), abertoEm: str(a.abertoEm).slice(0, 10), asoApto: !!(aso.data && aso.apto !== false), asoData: str(aso.data), mobilizado: !!fimMob(a), status: a.status === 'aberto' ? 'aberto' : str(a.status || 'fechado') }; }
+function sepDados(a) { const aso = etp(a).aso || {}; return { nome: str(a.nome), funcao: str(a.funcao), area: [a.area, a.subarea].filter(Boolean).join(' → '), unidade: str(a.unidade), abertoEm: str(a.abertoEm).slice(0, 10), asoApto: !!(aso.data && aso.apto !== false), asoData: str(aso.data), tamCamisa: str(((a.cand || {}).dados || {}).tamCamisa), tamCalca: str(((a.cand || {}).dados || {}).tamCalca), tamCalcado: str(((a.cand || {}).dados || {}).tamCalcado), mobilizado: !!fimMob(a), status: a.status === 'aberto' ? 'aberto' : str(a.status || 'fechado') }; }
 let sepT = null;
 function syncSep() {
   if (!PODE || !D.sepOk) return; clearTimeout(sepT);

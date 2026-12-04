@@ -188,7 +188,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
   <div id="onb"></div>
   <div class="kpis" id="kpis"></div>
   <div id="p-tr-wrap"><h3>Treinamentos vencidos ou vencendo (60 dias)</h3><div id="p-tr" class="list"></div></div>
-  <div id="p-sep-wrap" class="hidden"><h3>Separar EPI · funcionários em mobilização</h3><p class="note" style="margin-top:0">Lista gerada pela Admissão com o kit de cada função. Marque o que já separou e o que está faltando. Quem tem ASO apto (liberado) aparece primeiro.</p><div id="p-sep-res" class="note" style="margin:0 0 6px"></div><div class="actions" style="margin:0 0 8px;justify-content:flex-start"><button class="btn sm ghost" id="sep-lista" type="button">Lista para o almoxarifado separar</button><button class="btn sm primary" id="sep-compra" type="button">Lista para comprar o que falta</button></div><div id="p-sep" class="list"></div></div>
+  <div id="p-sep-wrap" class="hidden"><h3>Separar EPI · funcionários em mobilização</h3><p class="note" style="margin-top:0">Lista gerada pela Admissão com o kit de cada função. Marque o que já separou e o que está faltando. Quem tem ASO apto (liberado) aparece primeiro.</p><div id="p-sep-res" class="note" style="margin:0 0 6px"></div><div class="actions" style="margin:0 0 8px;justify-content:flex-start"><button class="btn sm ghost" id="sep-lista" type="button">Lista para o almoxarifado separar</button><button class="btn sm ghost" id="sep-resumo" type="button">Resumo por EPI e tamanho</button><button class="btn sm primary" id="sep-compra" type="button">Lista para comprar o que falta</button></div><div id="p-sep" class="list"></div></div>
   <div id="p-aut-wrap"><h3>Autorizações de EPI pendentes</h3><div id="p-aut" class="list"></div></div>
   <h3>Cautelas de ferramentas em atraso</h3>
   <div id="p-atraso" class="list"></div>
@@ -561,7 +561,7 @@ function sepConsolida() {
   L.forEach(x => { const k = S.kits.find(k => !k.adicional && kitFuncs(k).includes(norm(x.funcao))); const m = x.marc || {};
     if (!k || !(k.epis || []).length) { semKit.push(x); return; }
     k.epis.forEach(e => { if (m[e.epiId] === 'ok') return; const p = S.epis.find(y => y.id === e.epiId) || {}; const q = num(e.qtd) || 1;
-      pessoas.push({ x, p, q, marcFalta: m[e.epiId] === 'falta' });
+      pessoas.push({ x, p, q, kit: str(k.nome).replace(/^OS\s+/i, ''), marcFalta: m[e.epiId] === 'falta' });
       const g = porEpi.get(e.epiId) || { p, need: 0, nomes: [], marcFalta: false }; g.need += q; g.nomes.push(str(x.nome).split(' ')[0] + (q > 1 ? ' (' + q + ')' : '')); if (m[e.epiId] === 'falta') g.marcFalta = true; porEpi.set(e.epiId, g); }); });
   const compra = [...porEpi.entries()].map(([id, g]) => { const est = g.p.id ? totalEpi(g.p) : 0; return { id, g, est, falta: Math.max(0, g.need - est) }; }).filter(c => c.falta > 0 || c.g.marcFalta).sort((a, b) => str(a.g.p.nome).localeCompare(str(b.g.p.nome), 'pt'));
   return { L, pessoas, compra, semKit };
@@ -569,7 +569,15 @@ function sepConsolida() {
 function sepListas() {
   const C = sepConsolida(); const res = $('#p-sep-res');
   if (res) res.innerHTML = `${C.L.length} em mobilização · ${C.pessoas.length} item(ns) de EPI ainda sem separar · ${C.compra.length ? `<b style="color:var(--bad)">${C.compra.length} EPI(s) com falta de estoque para comprar</b>` : '<b style="color:var(--ok)">estoque cobre tudo</b>'}${C.semKit.length ? ` · <b style="color:var(--bad)">${C.semKit.length} função(ões) sem kit</b>` : ''}`;
-  const b1 = $('#sep-lista'), b2 = $('#sep-compra');
+  const b1 = $('#sep-lista'), b2 = $('#sep-compra'), b3 = $('#sep-resumo');
+  if (b3) b3.onclick = () => { if (!C.pessoas.length) return toast('Nada para separar: tudo já foi separado.', 'ok');
+    const tamDe = (p, x) => { const n = norm(p.nome); return /botina|bota|calcad/.test(n) ? str(x.tamCalcado) : /blusa|blusao|camisa|jaleco/.test(n) ? str(x.tamCamisa) : /calca/.test(n) ? str(x.tamCalca) : ''; };
+    const gr = new Map();
+    C.pessoas.forEach(({ x, p, q, kit }) => { const t = tamDe(p, x) || (tamDe(p, { tamCalcado: 'x', tamCamisa: 'x', tamCalca: 'x' }) ? 'sem tamanho informado' : '—'); const id = p.id || p.nome; const g = gr.get(id) || { p, linhas: new Map(), total: 0 }; const k2 = kit + '|' + t; g.linhas.set(k2, { kit, t, q: ((g.linhas.get(k2) || {}).q || 0) + q }); g.total += q; gr.set(id, g); });
+    const rows = [['EPI', 'CA', 'Kit / função', 'Tamanho', 'Quantidade', 'Total do EPI', 'Em estoque', 'Falta comprar']];
+    [...gr.values()].sort((a, b) => str(a.p.nome).localeCompare(str(b.p.nome), 'pt')).forEach(g => { const est = g.p.id ? totalEpi(g.p) : 0;
+      [...g.linhas.values()].sort((a, b) => a.kit.localeCompare(b.kit, 'pt') || String(a.t).localeCompare(String(b.t), 'pt', { numeric: true })).forEach((l, i) => rows.push([g.p.nome || 'EPI removido do cadastro', g.p.ca || '', l.kit, l.t, l.q, i ? '' : g.total, i ? '' : est, i ? '' : Math.max(0, g.total - est)])); });
+    saveCSV('resumo_epi_tamanho_' + todayStr() + '.csv', rows, { titulo: 'Resumo de EPI por função e tamanho – mobilização', arquivo: 'Resumo de EPI por tamanho' }); };
   if (b1) b1.onclick = () => { if (!C.pessoas.length) return toast('Nada para separar: tudo já foi separado.', 'ok');
     const rows = [['Funcionário', 'Função', 'Liberado (ASO apto)', 'EPI', 'CA', 'Qtd', 'Estoque', 'Situação', 'Separado (visto)']];
     C.pessoas.slice().sort((a, b) => (b.x.asoApto - a.x.asoApto) || str(a.x.nome).localeCompare(str(b.x.nome), 'pt')).forEach(({ x, p, q }) => rows.push([x.nome, x.funcao, x.asoApto ? 'Sim' : 'Aguardando ASO', p.nome || 'EPI removido do cadastro', p.ca || '', q, p.id ? totalEpi(p) : '—', p.id && totalEpi(p) >= q ? 'Separar' : 'Estoque insuficiente', '']));
