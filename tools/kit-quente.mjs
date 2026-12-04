@@ -22,13 +22,13 @@ const L = a => a.join('\n');
 const os = {
   atividades: 'Atividades de soldagem, corte, esmerilhamento e outras que geram chama, faísca ou calor (solda elétrica, oxicorte, maçarico e lixadeira), em oficinas, áreas da planta e obras.',
   riscos: L([
-    'Acidente | Incêndio e explosão por faíscas, respingos e chama | Queimaduras graves, danos ao patrimônio | Alto | Análise de risco e permissão de trabalho a quente; remover ou proteger combustíveis; extintor ao alcance e vigia de fogo quando exigido',
-    'Acidente | Queimaduras por metal quente, respingos e peças recém-soldadas | Queimaduras de 1º a 3º grau | Alto | Vestimenta de raspa, luvas, perneiras e avental; sinalizar peças quentes',
-    'Físico | Radiação do arco de solda e luminosidade | Lesão nos olhos, queimadura da pele | Alto | Máscara com filtro adequado; pele coberta; biombos no entorno',
-    'Químico | Fumos metálicos e gases da soldagem | Doenças respiratórias, intoxicação | Alto | Ventilação e exaustão; protetor respiratório adequado',
-    'Acidente | Vazamento, retrocesso de chama e queda de cilindros de gás | Explosão, incêndio, impacto | Alto | Cilindros em pé, fixos e afastados do calor; válvulas e mangueiras inspecionadas; válvula corta-chama',
-    'Acidente | Choque elétrico no equipamento de solda | Queimadura, parada cardíaca | Alto | Cabos, garras e porta-eletrodo íntegros; aterramento da máquina',
-    'Físico | Ruído e projeção de partículas no esmerilhamento e corte | Perda auditiva, lesão nos olhos | Médio | Protetor auricular e protetor facial; disco e proteção da lixadeira adequados']),
+    'Incêndio e explosão por faíscas, respingos e chama',
+    'Queimaduras por metal quente, respingos e peças recém-soldadas',
+    'Radiação do arco de solda e lesão nos olhos',
+    'Fumos metálicos e gases da soldagem',
+    'Vazamento, retrocesso de chama e queda de cilindros de gás',
+    'Choque elétrico no equipamento de solda',
+    'Ruído e projeção de partículas no esmerilhamento e corte']),
   medidas: L([
     'Executar somente com treinamento NR-34 válido, aptidão no ASO e autorização',
     'Fazer análise de risco (APR) e emitir a permissão de trabalho a quente antes de iniciar',
