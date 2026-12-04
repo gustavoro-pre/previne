@@ -13,7 +13,7 @@ admin.initializeApp({ credential: admin.credential.cert(sa) });
 const db = admin.firestore(); db.settings({ ignoreUndefinedProperties: true });
 const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive.readonly'] });
 const drive = google.drive({ version: 'v3', auth });
-const PASTA = process.env.PASTA || '1eJVP3uFaBkiUDqZffJ5Qg0Igi3D7Qife';
+const PASTA = process.env.PASTA || '14oxwsXYKm4qabkHuFI4XxqbsipnswhCp';
 const REFAZER = process.env.REFAZER === 'sim';
 
 // núcleo da tela (sem DOM)
