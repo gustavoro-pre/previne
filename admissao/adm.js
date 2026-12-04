@@ -635,6 +635,8 @@ async function baixarPacote(a, btn) {
       return true;
     };
     btn.textContent = 'Juntando documentos…';
+    // foto do funcionário: vai como imagem (JPG), sem converter para PDF
+    try { const ft = docs.foto; if (ft && ft.length) { const fb = await ADM.ler(ft[0], 'foto', getPart(a.id)); zip.file(limpa('Foto - ' + a.nome) + ext(ft[0]), fb); } else falta.push('Foto do funcionário'); } catch (e) { falta.push('Foto do funcionário (não foi possível ler)'); }
     if (!await add('01 CPF', 'CPF', docs.cpf, 'cpf')) falta.push('CPF (arquivo separado não enviado; o número costuma estar no RG/CNH)');
     if (!await add('02 RG ou CNH', 'RG-CNH', docs.rg, 'rg')) falta.push('RG ou CNH');
     if (!await add('03 ASO', 'ASO admissional', (etp(a).aso || {}).arq, 'aso')) falta.push('ASO');
