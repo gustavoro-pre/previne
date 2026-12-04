@@ -12,7 +12,7 @@ const KITS = [
   ['OS MECÂNICO', ['NR-06', 'NR-12', 'NR-34', 'NR-35']],
   ['OS MANTENEDOR', ['NR-06', 'NR-10B', 'NR-12', 'NR-35']]
 ];
-const tipos = (await db.collection('trein_tipos').get()).docs.map(d => ({ ref: d.ref, ...d.data() }));
+const tipos = (await db.collection("trein_tipos").get()).docs.map(d => ({ ref: d.ref, id: d.id, ...d.data() }));
 const achar = c => { const n = c.replace(/\D/g, ''); const L = tipos.filter(t => t.ativo !== false && new RegExp('\\bnr-?0?' + n + '\\b', 'i').test(String(t.norma || '') + ' ' + String(t.nome || '')) && (c !== 'NR-10B' || /b[áa]sico/i.test(String(t.nome || ''))) && (c === 'NR-10B' || !/reciclagem|sep|complementar/i.test(String(t.nome || ''))));
   return L.length === 1 ? L[0] : (console.log('ATENÇÃO tipo', c, '→', L.length, 'candidatos'), null); };
 const kitsDb = (await db.collection('kits').get()).docs.map(d => d.data());
