@@ -9,23 +9,23 @@ const agora = new Date().toISOString();
 const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 const epis = (await db.collection('epis').get()).docs.map(d => ({ id: d.id, ...d.data() }));
 const porCA = ca => epis.find(p => String(p.ca || '').trim() === ca);
-const idDe = { perneira: (porCA('16032') || {}).id, pff2: (porCA('38504') || {}).id, auric: (porCA('5745') || {}).id };
-const NOVOS = [['mascara', 'Máscara de solda (escurecimento automático)'], ['luva', 'Luva de raspa para soldador'], ['avental', 'Avental de raspa'], ['mangote', 'Mangote de raspa']];
+const idDe = { facial: (porCA('36318') || {}).id };
+const NOVOS = [['blusao', 'Blusão de manga longa de raspa'], ['avental', 'Avental de raspa']];
 for (const [chave, nome] of NOVOS) {
   const ex = epis.find(p => norm(p.nome) === norm(nome));
   if (ex) { idDe[chave] = ex.id; console.log('EPI já existe', nome); continue; }
   console.log(GRAVAR ? 'EPI novo (sem CA)' : 'EPI novo seria criado (sem CA)', nome);
   if (GRAVAR) { const r = db.collection('epis').doc(); await r.set({ nome, ca: '', validadeCA: '', caSituacao: '', categoria: 'EPI', vidaUtilDias: 0, custo: 0, estoque: 0, estoqueMin: 0, criadoEm: agora, _upd: admin.firestore.FieldValue.serverTimestamp() }); idDe[chave] = r.id; } else idDe[chave] = 'NOVO_' + chave;
 }
-if (!idDe.perneira || !idDe.pff2 || !idDe.auric) console.log('ATENÇÃO: EPI existente não achado pelo CA', JSON.stringify({ perneira: !!idDe.perneira, pff2: !!idDe.pff2, auric: !!idDe.auric }));
+if (!idDe.facial) console.log('ATENÇÃO: protetor facial (CA 36318) não achado');
 const L = a => a.join('\n');
 const os = {
   atividades: 'Atividades de soldagem, corte, esmerilhamento e outras que geram chama, faísca ou calor (solda elétrica, oxicorte, maçarico e lixadeira), em oficinas, áreas da planta e obras.',
   riscos: L([
     'Incêndio e explosão por faíscas, respingos e chama',
     'Queimaduras por metal quente, respingos e peças recém-soldadas',
-    'Radiação do arco de solda e lesão nos olhos',
-    'Fumos metálicos e gases da soldagem',
+    'Projeção de faíscas e partículas nos olhos e no rosto',
+    'Fumos e gases gerados pelo calor',
     'Vazamento, retrocesso de chama e queda de cilindros de gás',
     'Choque elétrico no equipamento de solda',
     'Ruído e projeção de partículas no esmerilhamento e corte']),
@@ -34,18 +34,18 @@ const os = {
     'Fazer análise de risco (APR) e emitir a permissão de trabalho a quente antes de iniciar',
     'Remover ou proteger materiais combustíveis no entorno; isolar e sinalizar a área; manter extintor adequado ao alcance',
     'Manter vigia de fogo quando exigido e vistoriar a área ao final, com observação contra reignição',
-    'Garantir ventilação e exaustão; usar protetor respiratório nos fumos de solda',
-    'Inspecionar cabos, porta-eletrodo, mangueiras, maçarico, válvulas e cilindros antes do uso',
-    'Usar vestimenta de raspa, máscara de solda, luvas, perneiras, avental e mangote, limpos e sem óleo ou graxa']),
+    'Garantir ventilação e exaustão do local',
+    'Inspecionar cabos, mangueiras, maçarico, válvulas e cilindros antes do uso',
+    'Usar blusão de manga longa de raspa, avental de raspa e protetor facial incolor, limpos e sem óleo ou graxa']),
   proibicoes: L([
     'Executar trabalho a quente sem permissão de trabalho e sem remover os combustíveis do entorno',
     'Soldar ou cortar recipiente que continha inflamável sem liberação formal',
     'Usar equipamento com cabo, mangueira, válvula ou cilindro danificado',
     'Deixar o local sem vistoriar o risco de reignição',
-    'Soldar sem proteção ocular e respiratória adequadas']),
+    'Executar trabalho a quente sem blusão de raspa, avental de raspa e protetor facial']),
   treinamentos: 'NR-34 (trabalho a quente, 24 h) com reciclagem conforme a validade; NR-06; NR-35 quando o serviço for em altura'
 };
-const epiLinhas = [['mascara', 1], ['luva', 2], ['avental', 1], ['mangote', 1], ['perneira', 1], ['pff2', 1], ['auric', 1]].filter(([c]) => idDe[c]).map(([c, q]) => ({ epiId: idDe[c], qtd: q }));
+const epiLinhas = [['blusao', 1], ['avental', 1], ['facial', 1]].filter(([c]) => idDe[c]).map(([c, q]) => ({ epiId: idDe[c], qtd: q }));
 const ex = (await db.collection('kits').get()).docs.find(d => d.data().adicional === 'quente');
 const doc = { nome: 'Adicional · Trabalho a quente (NR-34)', funcao: '', funcoesAlt: [], epis: epiLinhas, ferramentas: [], os, adicional: 'quente', _upd: admin.firestore.FieldValue.serverTimestamp() };
 console.log(ex ? 'ATUALIZA' : 'CRIA', doc.nome, '· EPIs', epiLinhas.length);
