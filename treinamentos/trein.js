@@ -921,7 +921,7 @@ async function tAutoCert() {
     const c = T.cursos.find(x => x.id === m.cursoId); if (!c || m.certId || !m.concluidoEm || (c.pratica && !m.praticaOk) || tCertFeito.has(m.id)) continue;
     const t = S.tt.find(x => x.id === c.tipoId); const f = funcDe(m.funcionarioId); if (!t || !f) continue;
     tCertFeito.add(m.id);
-    const termino = str(m.praticaEm || m.concluidoEm).slice(0, 10), inicio = str(m.inicioEm || m.liberadoEm || termino).slice(0, 10); const id = 'ead_' + m.id; const e = S.emp || {}; const pad = c.instrPadrao !== false && !!str(e.instrutorNome);
+    const termino = str(m.terminoCert || m.praticaEm || m.concluidoEm).slice(0, 10), inicio = str(m.inicioCert || m.inicioEm || m.liberadoEm || termino).slice(0, 10); const id = 'ead_' + m.id; const e = S.emp || {}; const pad = c.instrPadrao !== false && !!str(e.instrutorNome);
     try {
       await db.doc('treinamentos/' + id).set({ turma: 'EAD-' + c.id.slice(0, 6).toUpperCase(), origem: 'ead', cursoId: c.id, funcionarioId: f.id, nome: str(f.nome).trim(), matricula: str(f.matricula), cpf: str(f.cpf), funcao: str(f.funcao), tipoId: t.id, tipoNome: str(t.nome), norma: str(t.norma), cargaHoraria: num(c.cargaHoraria), conteudo: str(t.conteudo),
         inicio, termino, validade: addMonths(termino, num(t.validadeMeses)), local: 'Portal do Aluno' + (c.pratica ? ' + prática presencial' : ''), instrutor: pad ? str(e.instrutorNome) : str(c.instrutor), instrutorQualif: pad ? str(e.instrutorQualif) : str(c.instrutorQualif), rt: pad ? str(e.instrutorNome) : str(c.instrutor), rtQualif: pad ? str(e.instrutorQualif) : str(c.instrutorQualif), tst: str(e.tstNome), tstRegistro: str(e.tstRegistro),

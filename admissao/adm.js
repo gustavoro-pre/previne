@@ -8,10 +8,18 @@ const norm = s => str(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').
 const z2 = n => String(n).padStart(2, '0');
 const ymd = d => d.getFullYear() + '-' + z2(d.getMonth() + 1) + '-' + z2(d.getDate());
 const hoje = () => ymd(new Date());
+/* término do treinamento pela carga horária: 8 h por dia, só dias úteis (seg–sex), contando o dia de início */
+function fimPorCarga(ini, horas) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ini || ''))) return '';
+  let falta = Math.max(1, Math.ceil((+horas || 8) / 8)); const d = new Date(ini + 'T12:00:00');
+  while (true) { const w = d.getDay(); if (w !== 0 && w !== 6) { falta--; if (falta <= 0) break; } d.setDate(d.getDate() + 1); }
+  return ymd(d);
+}
 const addDays = (n, b) => { const d = b ? new Date(b + 'T12:00:00') : new Date(); d.setDate(d.getDate() + n); return ymd(d); };
 const addMonths = (b, m) => { const d = new Date(b + 'T12:00:00'); d.setMonth(d.getMonth() + m); return ymd(d); };
 const fmtD = s => { s = str(s).slice(0, 10); const p = s.split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : '—'; };
 const diasEntre = (a, b) => Math.round((new Date(str(b).slice(0, 10) + 'T12:00:00') - new Date(str(a).slice(0, 10) + 'T12:00:00')) / 864e5);
+const num = v => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : 0; };
 const numBR = t => { t = str(t).replace(/[^\d,.]/g, ''); if (!t) return null; t = t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : (/\.\d{3}$/.test(t) ? t.replace(/\./g, '') : t); const v = parseFloat(t); return isFinite(v) ? v : null; };
 const brl = v => (+v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 let tt; const toast = (t, k) => { const e = $('#toast'); e.textContent = t; e.className = 'show ' + (k || ''); clearTimeout(tt); tt = setTimeout(() => e.className = '', 3400); };
@@ -443,7 +451,8 @@ function cursosPick(sel, px, excluir) {
   const L = D.cursos.filter(c => !(excluir || []).includes(c.id));
   if (!D.cursos.length) return '<p class="note">Nenhum curso EaD cadastrado ainda. Cadastre em Treinamentos → Cursos EaD; depois eles aparecem aqui.</p>';
   if (!L.length) return '<p class="note">Todos os cursos já foram liberados.</p>';
-  return `<p class="note" style="margin:0 0 6px">Os marcados são liberados no portal do aluno junto com o link dos documentos. Login: CPF do candidato.</p><div class="pick" style="max-height:220px">${L.map(c => `<label><input type="checkbox" data-cur="${esc(c.id)}" class="${px}-cur" ${sel.has(c.id) ? 'checked' : ''}><span class="main"><b>${esc(c.nome)}</b><div class="t2">${c.cargaHoraria ? c.cargaHoraria + ' h' : ''}${c.pratica ? ' · tem prática presencial' : ''}${c.prazoDias ? ' · prazo ' + c.prazoDias + ' dias' : ''}</div></span></label>`).join('')}</div>
+  return `<p class="note" style="margin:0 0 6px">Os marcados são liberados no portal do aluno junto com o link dos documentos. Login: CPF do candidato.</p><div class="pick" style="max-height:220px">${L.map(c => `<label><input type="checkbox" data-cur="${esc(c.id)}" class="${px}-cur" ${sel.has(c.id) ? 'checked' : ''}><span class="main"><b>${esc(c.nome)}</b><div class="t2">${c.cargaHoraria ? c.cargaHoraria + ' h' : ''}${c.pratica ? ' · tem prática presencial' : ''}${c.prazoDias ? ' · prazo ' + c.prazoDias + ' dias' : ''}</div><div class="t2" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px">Início <input type="date" class="${px}-ini" data-cid="${esc(c.id)}" data-ch="${num(c.cargaHoraria)}" value="${hoje()}" style="width:auto"> término <b class="${px}-fim" data-cid="${esc(c.id)}">${fmtD(fimPorCarga(hoje(), c.cargaHoraria))}</b></div></span></label>`).join('')}</div>
+    <p class="note" style="margin:6px 0 0">A data de início e o término (pela carga horária, 8 h por dia útil) saem no certificado. Dá para ajustar depois, no detalhe da admissão.</p>
     ${px === 'n' ? '<label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="n-padrao" style="width:18px;height:18px"> Usar estes como padrão nas próximas admissões</label>' : ''}`;
 }
 /* funcionário "em admissão" (inativo) para o candidato ter acesso ao portal do aluno antes da contratação */
@@ -453,14 +462,14 @@ async function garantirFunc(a) {
   if (f) { await db.doc('funcionarios/' + f.id).update(Object.assign(base, { situacao: 'Em admissão', ativo: false })); return f.id; }
   const r = db.collection('funcionarios').doc(); await r.set(Object.assign(base, { matricula: '', situacao: 'Em admissão', ativo: false, criadoEm: new Date().toISOString() })); return r.id;
 }
-async function liberarTrein(a, ids, novaSenha) {
+async function liberarTrein(a, ids, novaSenha, datas) {
   if (!ids.length && !novaSenha) return;
   if (!window.__FB || !window.__FB.criarAluno) throw new Error('Liberar treinamentos só funciona no app publicado.');
   const fid = await garantirFunc(a); const tr = Object.assign({ cursos: [] }, a.trein || {});
   if (!tr.senha || novaSenha) { const r = await window.__FB.criarAluno({ funcionarioId: fid, nome: a.nome, chave: a.cpf }); tr.senha = r.senha; tr.login = a.cpf; }
   const hj = hoje();
   for (const id of ids) { if (tr.cursos.some(c => c.id === id)) continue; const c = D.cursos.find(x => x.id === id); if (!c) continue;
-    await db.doc('matriculas/' + id + '_' + fid).set({ cursoId: id, funcionarioId: fid, nome: a.nome, matricula: '', liberadoEm: hj, prazo: c.prazoDias ? addDays(+c.prazoDias) : '', prog: {}, tempo: 0, por: MEU, admissaoId: a.id });
+    await db.doc('matriculas/' + id + '_' + fid).set(Object.assign({ cursoId: id, funcionarioId: fid, nome: a.nome, matricula: '', liberadoEm: hj, prazo: c.prazoDias ? addDays(+c.prazoDias) : '', prog: {}, tempo: 0, por: MEU, admissaoId: a.id }, (datas || {})[id] && datas[id].ini ? { inicioCert: datas[id].ini, terminoCert: fimPorCarga(datas[id].ini, c.cargaHoraria) } : {}));
     tr.cursos.push({ id, nome: c.nome }); }
   tr.liberadoEm = tr.liberadoEm || hj;
   const e = JSON.parse(JSON.stringify(etp(a))); e.trein = Object.assign({}, e.trein); if (!e.trein.enviado && tr.cursos.length) e.trein.enviado = hj;
@@ -479,7 +488,7 @@ async function criar() {
     status: 'aberto', abertoEm: agora, abertoPor: MEU, etapas: { integ: { agendada: $('#n-int').value, agendadaEm: $('#n-int').value ? agora.slice(0, 10) : '' } }, rev: {}, cand: { dados: {}, docs: {} }, obs: $('#n-obs').value.trim() };
   /* lê tudo do formulário ANTES de gravar: a gravação dispara o snapshot, que redesenha a tela e limpa os campos */
   const salTxt = $('#n-sal').value; const sal = numBR(salTxt); if (salTxt.trim() && sal == null) return toast('Salário inválido. Ex.: 2500,00', 'bad');
-  const cur = $$('.n-cur').filter(c => c.checked).map(c => c.dataset.cur); const usarPadrao = !!($('#n-padrao') && $('#n-padrao').checked);
+  const cur = $$('.n-cur').filter(c => c.checked).map(c => c.dataset.cur); const datasCur = {}; $$('.n-ini').forEach(i => { if (i.value) datasCur[i.dataset.cid] = { ini: i.value }; }); const usarPadrao = !!($('#n-padrao') && $('#n-padrao').checked);
   const b = $('#n-save'); b.disabled = true; V.criando = true;
   try {
     if (VS()) await db.doc('admissoes_priv/' + tk).set({ salario: sal != null ? sal : null, em: agora });
@@ -488,7 +497,7 @@ async function criar() {
     b.textContent = 'Gerando carta e termo LGPD…'; await gerarTextos(obj, sal);
     if (usarPadrao) db.doc('config/admissao').set(Object.assign({}, D.cfg, { cursos: cur })).catch(() => {});
     let aviso = '';
-    if (cur.length) { b.textContent = 'Liberando treinamentos…'; try { await liberarTrein(obj, cur); } catch (er) { aviso = ' Os treinamentos não foram liberados: ' + ((er && er.message) || er) + ' Tente de novo no detalhe.'; } }
+    if (cur.length) { b.textContent = 'Liberando treinamentos…'; try { await liberarTrein(obj, cur, false, datasCur); } catch (er) { aviso = ' Os treinamentos não foram liberados: ' + ((er && er.message) || er) + ' Tente de novo no detalhe.'; } }
     b.textContent = 'Gerando OS e termo de EPI (uns 20 s)…'; try { const m = await prepararOsEpi(obj); if (m.modelo) aviso += ' A OS usou o texto-modelo da função: revise o kit em Ferramentas & EPI e gere de novo no detalhe.'; } catch (er) { aviso += ' A OS e o termo de EPI não foram gerados: ' + ((er && er.message) || er) + ' Gere no detalhe.'; }
     V.criando = false; V.tab = 'and'; render(); detalhe(tk); toast('Admissão aberta: ' + (cur.length ? 'treinamentos liberados, ' : '') + 'OS e termo de EPI prontos para assinar. Envie o link ao candidato.' + aviso, aviso ? 'bad' : 'ok');
   } catch (e) { V.criando = false; b.disabled = false; toast('Não foi possível abrir: ' + ((e && e.message) || e), 'bad'); }
@@ -497,6 +506,9 @@ async function criar() {
 /* ---------- detalhe ---------- */
 let ABERTO = '', SUJO = false; /* SUJO: o RH mexeu em campos ainda não salvos; não redesenha por cima */
 document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#sheet')) SUJO = true; });
+document.addEventListener('change', e => { const t = e.target; if (!t || !t.classList) return;
+  if (t.classList.contains('n-ini') || t.classList.contains('l-ini')) { const px = t.classList.contains('n-ini') ? 'n' : 'l'; const b = document.querySelector(`.${px}-fim[data-cid="${t.dataset.cid}"]`); if (b) b.textContent = fmtD(fimPorCarga(t.value, t.dataset.ch)) || '—'; }
+  if (t.dataset && t.dataset.ci) { const f = document.querySelector(`[data-cf="${t.dataset.ci}"]`); if (f) f.value = fimPorCarga(t.value, t.dataset.ch); } });
 const sheet = h => { $('#sheet').innerHTML = h; $('#modal').hidden = false; };
 const fechar = () => { ABERTO = ''; SUJO = false; $('#modal').hidden = true; $('#sheet').innerHTML = ''; render(); };
 /* ---------- envio à contabilidade por e-mail ----------
@@ -807,13 +819,18 @@ async function treinBox(a, ro) {
   if (!$('#m-trein')) return;
   const alunoUrl = new URL('../aluno/', location.href).href;
   const certs = linhas.filter(l => l.m && l.m.certId).map(l => l.m.certId);
-  box.innerHTML = (linhas.length ? linhas.map(l => `<div class="bt" style="padding:5px 0;border-bottom:1px solid var(--line);gap:8px;align-items:center"><span style="flex:1">${esc(l.c.nome)}</span>${l.st}${!ro && l.m && !l.m.concluidoEm && Object.values(l.m.prog || {}).some(p => p && !p.ok && +p.tent > 0) ? `<button class="btn sm ghost" data-mrt="${esc(l.c.id)}" type="button" title="Zera as tentativas das provas que ainda não foram aprovadas">Nova tentativa</button>` : ''}${l.m && l.m.certId ? `<button class="btn sm ghost" data-cpdf="${esc(l.m.certId)}" type="button">Certificado PDF</button>` : ''}</div>`).join('') + (certs.length > 1 ? `<div class="actions" style="margin-top:6px"><button class="btn sm ghost" id="l-certs" type="button">Todos os certificados (PDF)</button></div>` : '') + (tr.senha ? `<p class="note" style="margin:8px 0 0">Portal do aluno: <b>${esc(alunoUrl)}</b> · login: CPF · senha provisória: <b class="code">${esc(tr.senha)}</b>. Isso também aparece no link do candidato.</p>` : '') : '<p class="note" style="margin:0">Nenhum treinamento liberado ainda.</p>')
+  const dsH = l => { const m = l.m; if (!m) return ''; const ini = str(m.inicioCert || m.liberadoEm).slice(0, 10), fim = str(m.terminoCert) || fimPorCarga(ini, l.cu.cargaHoraria), trav = !!m.certId || ro, ch = num(l.cu.cargaHoraria);
+    return `<div class="note" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:4px">Certificado: início <input type="date" data-ci="${esc(l.c.id)}" data-ch="${ch}" value="${esc(ini)}" ${trav ? 'disabled' : ''} style="width:auto"> término <input type="date" data-cf="${esc(l.c.id)}" value="${esc(fim)}" ${trav ? 'disabled' : ''} style="width:auto">${trav ? (m.certId ? ' · certificado já emitido' : '') : `<button class="btn sm ghost" data-cds="${esc(l.c.id)}" type="button">Salvar datas</button>`}</div>`; };
+  box.innerHTML = (linhas.length ? linhas.map(l => `<div style="padding:5px 0;border-bottom:1px solid var(--line)"><div class="bt" style="gap:8px;align-items:center"><span style="flex:1">${esc(l.c.nome)}</span>${l.st}${!ro && l.m && !l.m.concluidoEm && Object.values(l.m.prog || {}).some(p => p && !p.ok && +p.tent > 0) ? `<button class="btn sm ghost" data-mrt="${esc(l.c.id)}" type="button" title="Zera as tentativas das provas que ainda não foram aprovadas">Nova tentativa</button>` : ''}${l.m && l.m.certId ? `<button class="btn sm ghost" data-cpdf="${esc(l.m.certId)}" type="button">Certificado PDF</button>` : ''}</div>${dsH(l)}</div>`).join('') + (certs.length > 1 ? `<div class="actions" style="margin-top:6px"><button class="btn sm ghost" id="l-certs" type="button">Todos os certificados (PDF)</button></div>` : '') + (tr.senha ? `<p class="note" style="margin:8px 0 0">Portal do aluno: <b>${esc(alunoUrl)}</b> · login: CPF · senha provisória: <b class="code">${esc(tr.senha)}</b>. Isso também aparece no link do candidato.</p>` : '') : '<p class="note" style="margin:0">Nenhum treinamento liberado ainda.</p>')
     + (ro ? '' : `<details style="margin-top:8px"><summary class="link" style="cursor:pointer">Liberar treinamentos</summary>${cursosPick(new Set(), 'l', (tr.cursos || []).map(c => c.id))}<div class="actions"><button class="btn sm primary" id="l-go">Liberar marcados</button>${tr.senha ? '<button class="btn sm ghost" id="l-senha">Gerar nova senha</button>' : ''}</div></details>`);
+  $$('#m-trein [data-cds]').forEach(b => b.onclick = async () => { const id = b.dataset.cds, l = linhas.find(x => x.c.id === id); if (!l || !l.m) return;
+    const ini = $(`#m-trein [data-ci="${id}"]`).value, fim = $(`#m-trein [data-cf="${id}"]`).value; if (!ini || !fim) return toast('Informe início e término.', 'bad'); if (fim < ini) return toast('O término não pode ser antes do início.', 'bad');
+    b.disabled = true; try { await db.doc(`matriculas/${id}_${a.funcionarioId}`).update({ inicioCert: ini, terminoCert: fim }); toast('Datas do certificado salvas.', 'ok'); SUJO = false; } catch (er) { toast('Não foi possível salvar as datas (permissão?).', 'bad'); } b.disabled = false; });
   $$('#m-trein [data-cpdf]').forEach(b => b.onclick = () => baixarCerts(a, [b.dataset.cpdf], b));
   $$('#m-trein [data-mrt]').forEach(b => b.onclick = async () => { const l = linhas.find(x => x.c.id === b.dataset.mrt); if (!l || !l.m) return; const prog = JSON.parse(JSON.stringify(l.m.prog || {})); Object.values(prog).forEach(p => { if (p && !p.ok) p.tent = 0; });
     b.disabled = true; try { await db.doc(`matriculas/${l.c.id}_${a.funcionarioId}`).update({ prog }); toast('Tentativas liberadas: o candidato já pode refazer a prova no portal do aluno.', 'ok'); SUJO = false; detalhe(a.id); } catch (er) { b.disabled = false; toast('Não foi possível liberar (permissão?).', 'bad'); } }); const lc = $('#l-certs'); if (lc) lc.onclick = () => baixarCerts(a, certs, lc);
-  const go = $('#l-go'); if (go) go.onclick = async () => { const ids = $$('.l-cur').filter(c => c.checked).map(c => c.dataset.cur); if (!ids.length) return toast('Marque ao menos um curso.', 'bad'); go.disabled = true; go.textContent = 'Liberando…';
-    try { await liberarTrein(a, ids); toast('Treinamentos liberados.', 'ok'); SUJO = false; detalhe(a.id); } catch (er) { go.disabled = false; go.textContent = 'Liberar marcados'; toast((er && er.message) || 'Não foi possível liberar.', 'bad'); } };
+  const go = $('#l-go'); if (go) go.onclick = async () => { const ids = $$('.l-cur').filter(c => c.checked).map(c => c.dataset.cur); if (!ids.length) return toast('Marque ao menos um curso.', 'bad'); const dts = {}; $$('.l-ini').forEach(i => { if (i.value) dts[i.dataset.cid] = { ini: i.value }; }); go.disabled = true; go.textContent = 'Liberando…';
+    try { await liberarTrein(a, ids, false, dts); toast('Treinamentos liberados.', 'ok'); SUJO = false; detalhe(a.id); } catch (er) { go.disabled = false; go.textContent = 'Liberar marcados'; toast((er && er.message) || 'Não foi possível liberar.', 'bad'); } };
   const ns = $('#l-senha'); if (ns) { let armed = false; ns.onclick = async () => { if (!armed) { armed = true; ns.textContent = 'Toque de novo: a senha antiga deixa de valer'; return; } try { await liberarTrein(a, [], true); toast('Nova senha gerada.', 'ok'); SUJO = false; detalhe(a.id); } catch (er) { toast((er && er.message) || 'Erro.', 'bad'); } }; }
   /* todos concluídos: marca a etapa sozinho */
   const e = etp(a); if (!ro && linhas.length && linhas.every(l => l.fim) && !(e.trein || {}).concluido) { const ne = JSON.parse(JSON.stringify(e)); ne.trein = Object.assign({}, ne.trein, { concluido: linhas.map(l => l.fim).sort().pop() });

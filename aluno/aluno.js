@@ -124,7 +124,7 @@ function padAss(box) {
 /* ---------- curso ---------- */
 /* prévia do certificado (sem as assinaturas da empresa), para o funcionário conferir antes de assinar */
 function previaCert(c, m) {
-  const cpf = str(A.f.cpf), ini = str(m.inicioEm || m.liberadoEm || m.concluidoEm).slice(0, 10), fim = str(m.concluidoEm).slice(0, 10);
+  const cpf = str(A.f.cpf), ini = str(m.inicioCert || m.inicioEm || m.liberadoEm || m.concluidoEm).slice(0, 10), fim = str(m.terminoCert || m.concluidoEm).slice(0, 10);
   const per = ini && ini !== fim ? `no período de ${fmtD(ini)} a ${fmtD(fim)}` : `em ${fmtD(fim)}`;
   return `<div style="border:3px double #14213d;outline:1px solid #f2a900;outline-offset:-7px;border-radius:6px;background:#fcfaf4;padding:16px 14px;margin:10px 0;text-align:center">
     <div style="font-size:11px;font-weight:700;color:#14213d">${esc(str(A.emp.nome))}</div>${A.emp.cnpj ? `<div style="font-size:10px;color:#6b7280">CNPJ ${esc(A.emp.cnpj)}</div>` : ''}
