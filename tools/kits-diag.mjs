@@ -1,13 +1,11 @@
-// PREVINE · Diagnóstico: quem aparece como responsável pela entrega nas fichas (só contagens e booleanos). Só lê.
+// PREVINE · Diagnóstico: kits adicionais e EPIs de trabalho a quente (só nomes de catálogo). Só lê.
 import admin from 'firebase-admin';
 const sa = JSON.parse(process.env.FIREBASE_SA || '{}');
 if (!sa.project_id) { console.log('Segredo FIREBASE_SA não configurado.'); process.exit(0); }
 admin.initializeApp({ credential: admin.credential.cert(sa) });
 const db = admin.firestore();
-const nm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
-const emp = (await db.doc('config/empresa').get()).data() || {};
-console.log('EMP responsavel é Linda?', /linda/.test(nm(emp.responsavel)), '· é Gustavo?', /gustavo/.test(nm(emp.responsavel)), '· instrutor Gustavo?', /gustavo/.test(nm(emp.instrutorNome)));
 const kits = (await db.collection('kits').get()).docs.map(d => d.data());
-console.log('KITS total', kits.length, '· com entregadores preenchido', kits.filter(k => String((k.os || {}).entregadores || '').trim()).length, '· entregadores com Linda', kits.filter(k => /linda/.test(nm((k.os || {}).entregadores))).length, '· nomes dos kits com Linda:', kits.filter(k => /linda/.test(nm((k.os || {}).entregadores))).map(k => k.nome).join(' | '));
-const ad = (await db.collection('admissoes').get()).docs.map(d => d.data()).filter(a => /linda/.test(nm(JSON.stringify(a.assinEmp || {}))));
-console.log('ADMISSÕES com assinEmp citando Linda:', ad.length);
+console.log('KITS', JSON.stringify(kits.map(k => ({ n: k.nome, f: k.funcao, ad: k.adicional || '', e: (k.epis || []).length, fe: (k.ferramentas || []).length }))));
+const kad = kits.find(k => k.adicional); if (kad) console.log('KIT_AD_EX', JSON.stringify({ nome: kad.nome, funcao: kad.funcao, adicional: kad.adicional, os: Object.keys(kad.os || {}), epis: kad.epis }));
+const epis = (await db.collection('epis').get()).docs.map(d => ({ id: d.id, ...d.data() }));
+console.log('EPIS_QUENTE', JSON.stringify(epis.filter(e => /solda|raspa|avental|perneira|mangote|facial|ocular|respirador|pff|balaclava|capuz|luva|manga|calcado|bota|botina|capacete|abafador|auricular/i.test(String(e.nome || ''))).map(e => ({ id: e.id, n: e.nome, ca: e.ca, est: e.estoque }))));
