@@ -1,0 +1,27 @@
+name: "Criar kits Eletricista, Mecânico, Mantenedor e Torneiro"
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "teste ou gravar"
+        default: "teste"
+permissions:
+  contents: read
+jobs:
+  kits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Kits
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: ${{ github.event.inputs.modo }}
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 --no-audit --no-fund >/dev/null
+          node kits-criar.mjs
