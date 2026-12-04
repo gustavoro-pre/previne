@@ -235,3 +235,39 @@ function backupBanco() {
   while (ps.hasNext()) { const p = ps.next(); if (p.getName() < lim) antigas.push(p.getName()); }
   Logger.log('Backup ' + dia + ': ' + cols.length + ' coleções, ' + n + ' documentos.' + (antigas.length ? ' Pastas com mais de 30 dias (apague se quiser): ' + antigas.join(', ') : ''));
 }
+
+/* ===== LIXEIRA (OK do Gustavo em 04/12/2026) =====
+ * Manda para a LIXEIRA do Drive (não exclui de vez; dá para restaurar em 30 dias) só os arquivos da lista do inventário com
+ * situação 'pode_excluir' (conteúdo já copiado e conferido por md5 no destino) ou 'duplicado' (o principal continua existindo).
+ * Nunca mexe em 'decidir', 'aguarda_copia' nem 'conferir_manual'.
+ * Passo 1: rodar lixeiraSimular (só conta, não mexe em nada). Passo 2: rodar lixeiraExecutar (repetir até dizer "FIM").
+ * Cada arquivo enviado fica registrado na planilha "Lixeira - registro" (pasta DOCUMENTAÇÃO PORTAL) com o id, para restaurar. */
+const LIX_PLANILHA = 'Lixeira - registro';
+const LIX_SITS = ['pode_excluir', 'duplicado'];
+function lixeiraSimular() {
+  const L = invLista().filter(o => LIX_SITS.indexOf(o.sit) >= 0);
+  const c = {}; L.forEach(o => { c[o.sit] = (c[o.sit] || 0) + 1; });
+  Logger.log('SIMULAÇÃO (nada foi mexido). Iriam para a lixeira: ' + L.length + ' = ' + JSON.stringify(c));
+}
+function lixeiraExecutar() {
+  const t0 = Date.now(); const L = invLista().filter(o => LIX_SITS.indexOf(o.sit) >= 0);
+  const it = DriveApp.getFolderById(PASTA.raiz).getFilesByName(LIX_PLANILHA); let ss;
+  if (it.hasNext()) ss = SpreadsheetApp.open(it.next());
+  else { ss = SpreadsheetApp.create(LIX_PLANILHA); DriveApp.getFileById(ss.getId()).moveTo(DriveApp.getFolderById(PASTA.raiz));
+    ss.getSheets()[0].getRange(1, 1, 1, 5).setValues([['Data', 'ID do arquivo', 'Nome', 'Situação', 'Caminho de origem']]).setFontWeight('bold'); }
+  const sh = ss.getSheets()[0]; const props = PropertiesService.getScriptProperties();
+  const feitos = JSON.parse(props.getProperty('lixeira_feitos') || '{}');
+  let n = 0, jaFoi = 0, erros = 0, resto = 0; const linhas = [];
+  for (const o of L) {
+    if (feitos[o.id]) { jaFoi++; continue; }
+    if (Date.now() - t0 > INV_LIMITE_MS) { resto++; continue; }
+    try {
+      const f = DriveApp.getFileById(o.id);
+      if (!f.isTrashed()) f.setTrashed(true);
+      feitos[o.id] = 1; n++; linhas.push([new Date(), o.id, f.getName(), o.sit, o.caminho || '']);
+    } catch (e) { erros++; feitos[o.id] = 0; delete feitos[o.id]; }
+  }
+  if (linhas.length) sh.getRange(sh.getLastRow() + 1, 1, linhas.length, 5).setValues(linhas);
+  props.setProperty('lixeira_feitos', JSON.stringify(feitos));
+  Logger.log((resto ? 'AINDA FALTA: rodar de novo. ' : 'FIM. ') + 'Enviados agora: ' + n + ' · já enviados antes: ' + jaFoi + ' · sem permissão/erro: ' + erros + ' · restam: ' + resto);
+}
