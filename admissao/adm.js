@@ -833,12 +833,23 @@ function anexar(a, slot) {
   i.click();
 }
 /* treinamentos do candidato: progresso no portal do aluno, liberar mais cursos e nova senha */
+async function emitirCert(cursoId, a, m, cu) {
+  const t = D.tipos.find(x => x.id === cu.tipoId), f = D.func.find(x => x.id === a.funcionarioId); if (!t || !f) return null;
+  const e = D.emp || {}, pad = cu.instrPadrao !== false && !!str(e.instrutorNome), mid = cursoId + '_' + a.funcionarioId, id = 'ead_' + mid;
+  const termino = str(m.terminoCert || m.praticaEm || m.concluidoEm).slice(0, 10), inicio = str(m.inicioCert || m.inicioEm || m.liberadoEm || termino).slice(0, 10);
+  await db.doc('treinamentos/' + id).set({ turma: 'EAD-' + cursoId.slice(0, 6).toUpperCase(), origem: 'ead', cursoId, funcionarioId: f.id, nome: str(f.nome).trim(), matricula: str(f.matricula), cpf: str(f.cpf), funcao: str(f.funcao), tipoId: t.id, tipoNome: str(t.nome), norma: str(t.norma), cargaHoraria: num(cu.cargaHoraria), conteudo: str(t.conteudo),
+    inicio, termino, validade: num(t.validadeMeses) ? addMonths(termino, num(t.validadeMeses)) : '', local: 'Portal do Aluno' + (cu.pratica ? ' + prática presencial' : ''), instrutor: pad ? str(e.instrutorNome) : str(cu.instrutor), instrutorQualif: pad ? str(e.instrutorQualif) : str(cu.instrutorQualif), rt: pad ? str(e.instrutorNome) : str(cu.instrutor), rtQualif: pad ? str(e.instrutorQualif) : str(cu.instrutorQualif), tst: str(e.tstNome), tstRegistro: str(e.tstRegistro),
+    codigo: 'E' + termino.replace(/-/g, '').slice(2) + '-' + mid.slice(-6).toUpperCase(), criadoEm: new Date().toISOString(), por: MEU, assinAluno: m.assinCert || null });
+  await db.doc('matriculas/' + mid).update({ certId: id }); return id;
+}
 async function treinBox(a, ro) {
   const box = $('#m-trein'); if (!box) return; const tr = a.trein || { cursos: [] };
   const linhas = await Promise.all((tr.cursos || []).map(async c => { const cu = D.cursos.find(x => x.id === c.id) || {}; let m = null; try { const s = await db.doc(`matriculas/${c.id}_${a.funcionarioId}`).get(); m = s.exists ? s.data() : null; } catch (er) {}
     const nm = (cu.mods || []).length; const ok = m ? Object.values(m.prog || {}).filter(p => p && p.ok).length : 0;
     const st = !m ? '<span class="badge b-mut">—</span>' : m.concluidoEm ? (cu.pratica && !m.praticaOk ? `<span class="badge b-warn">Teoria ok · falta prática</span>` : `<span class="badge b-ok">Concluído ${fmtD(m.concluidoEm)}</span>`) : ok || m.tempo ? `<span class="badge b-info">${nm ? Math.round(ok / nm * 100) : 0}% · ${Math.round((m.tempo || 0) / 60)} min</span>` : '<span class="badge b-mut">Não começou</span>';
     return { c, m, cu, st, fim: m && m.concluidoEm && !(cu.pratica && !m.praticaOk) ? str(m.praticaEm || m.concluidoEm).slice(0, 10) : '' }; }));
+  /* certificado do curso EaD: sai sozinho quando a teoria (e a prática, se houver) está concluída; antes só nascia ao abrir Treinamentos */
+  if (!ro) for (const l of linhas) { const m = l.m; if (m && m.concluidoEm && !m.certId && !(l.cu.pratica && !m.praticaOk)) { try { const id = await emitirCert(l.c.id, a, m, l.cu); if (id) m.certId = id; } catch (er) { console.warn('cert ead', er); } } }
   if (!$('#m-trein')) return;
   const alunoUrl = new URL('../aluno/', location.href).href;
   const certs = linhas.filter(l => l.m && l.m.certId).map(l => l.m.certId);
