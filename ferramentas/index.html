@@ -2983,7 +2983,7 @@ function termoEpiInto(P, f) {
   else P.text('Nenhum kit de EPI cadastrado para esta função (Cadastros → Kits).', { color: [179, 38, 30] });
   if (f.altura) { P.section(2, 'Trabalho em altura'); P.text('Estou designado para trabalho em altura. Fui orientado a inspecionar cinturão, talabarte, trava-quedas e conectores antes de cada uso, a ancorar somente em pontos aprovados e a não usar equipamento danificado ou que já tenha retido uma queda.', { size: 9 }); }
   P.y += 2; P.text('Cada entrega será registrada na ficha de controle de EPI, com data, CA e assinatura.', { size: 8.5, color: [60, 66, 80] });
-  P.sign([str(f.nome) + ' · Funcionário', 'Responsável pela entrega' + (S.emp && S.emp.responsavel ? ' · ' + S.emp.responsavel : '')]);
+  P.sign([str(f.nome) + ' · Funcionário', 'Responsável pela entrega' + (S.emp && S.emp.responsavel ? ' · ' + S.emp.responsavel : '') + '\nGestor de Contratos']);
 }
 (function () {
   const m = /[#&]gerar-adm=([a-z0-9]{20})/.exec(location.hash); if (!m || window.parent === window) return;
