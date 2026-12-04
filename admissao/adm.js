@@ -447,22 +447,23 @@ function rNova() {
     <p class="ct" style="margin-top:16px">Treinamentos admissionais (EaD)</p>${cursosPick(new Set(D.cfg.cursos || []), 'n')}
     <div class="actions"><button class="btn primary big" id="n-save">Abrir admissão e gerar link</button></div></div>`;
   $('#n-area').onchange = () => $('#n-sub').innerHTML = optSubs($('#n-area').value);
-  { const fi = $('#n-fun'); fi.oninput = () => { clearTimeout(fi._t); fi._t = setTimeout(() => exigAtual(true), 250); }; fi.onchange = () => exigAtual(true); }
+  { const fi = $('#n-fun'); fi.oninput = () => { clearTimeout(fi._t); fi._t = setTimeout(() => exigAtual(true), 250); }; fi.onchange = () => exigAtual(true); ['#n-alt', '#n-que'].forEach(q => { const el = $(q); if (el) el.onchange = () => exigAtual(true); }); }
   const sn = $('#n-subn'); if (sn) sn.onclick = () => novaSub($('#n-area').value);
   $('#n-save').onclick = criar;
 }
 /* treinamentos que a função exige: trein_tipos.obrig (ou a matriz aprovada) e o que está escrito na OS do kit */
-function exigFuncao(fn) {
+function exigFuncao(fn, ex) {
+  ex = ex || {};
   const k = norm(fn); if (!k) return null;
   const kit = kitDe(fn); const nomes = new Set([k].concat(kit ? [kit.funcao].concat(kit.funcoesAlt || []).map(norm) : []));
   const slug = x => norm(x).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
   const mz = [...nomes].map(n => (D.mz || {})[slug(n)]).find(m => m && Array.isArray(m.nrs));
-  const tipos = (D.tipos || []).filter(t => t.ativo !== false && (mz ? mz.nrs.includes(t.id) : (t.obrig || []).some(o => nomes.has(norm(o)))));
+  const tipos = (D.tipos || []).filter(t => t.ativo !== false && ((mz ? mz.nrs.includes(t.id) : (t.obrig || []).some(o => nomes.has(norm(o))))) || (ex.altura && /nr-?\s?35/i.test(String(t.norma || '') + ' ' + String(t.nome || ''))) || (ex.quente && /nr-?\s?34/i.test(String(t.norma || '') + ' ' + String(t.nome || ''))));
   return { tipos, kitTxt: kit ? str(kit.os && kit.os.treinamentos).trim() : '', temKit: !!kit };
 }
 function exigAtual(marcar) {
   const box = $('#n-exig'); if (!box) return; const fn = ($('#n-fun') || {}).value || '';
-  const e = exigFuncao(fn); if (!e) { box.innerHTML = ''; return; }
+  const e = exigFuncao(fn, { altura: ($('#n-alt') || {}).value === '1', quente: ($('#n-que') || {}).value === '1' }); if (!e) { box.innerHTML = ''; return; }
   const nomeT = t => [t.norma, t.nome].filter(Boolean).join(' · ') || t.nome;
   const linhas = e.tipos.map(t => { const cs = D.cursos.filter(c => c.tipoId === t.id); if (marcar) cs.forEach(c => { const i = document.querySelector('.n-cur[data-cur="' + c.id + '"]'); if (i) i.checked = true; });
     return `<li><b>${esc(nomeT(t))}</b> ${cs.length ? `<span class="badge b-ok">curso EaD: ${esc(cs.map(c => c.nome).join(', '))}</span>` : '<span class="badge b-mut">sem curso EaD (presencial / certificado externo)</span>'}</li>`; }).join('');

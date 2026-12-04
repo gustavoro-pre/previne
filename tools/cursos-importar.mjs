@@ -9,7 +9,8 @@ const GRAVAR = process.env.MODO === 'gravar';
 const PARTE = 700000;
 const CURSOS = [
   { dir: 'NR-10 Básico', nome: 'NR-10 Básico · Segurança em Instalações e Serviços em Eletricidade', tipoId: 'rocgWzlnRRByz0SYHANs', carga: 40, teoriaH: 20, desc: 'Teoria no portal (primeira metade da carga horária). A segunda metade é prática presencial, confirmada pelo responsável antes do certificado.' },
-  { dir: 'NR-35', nome: 'NR-35 · Trabalho em Altura', tipoId: 'M1cmyiuVpJe1bzzt6vkV', carga: 8, teoriaH: 4, desc: 'Teoria no portal (primeira metade da carga horária). A segunda metade é prática presencial, confirmada pelo responsável antes do certificado.' }
+  { dir: 'NR-35', nome: 'NR-35 · Trabalho em Altura', tipoId: 'M1cmyiuVpJe1bzzt6vkV', carga: 8, teoriaH: 4, desc: 'Teoria no portal (primeira metade da carga horária). A segunda metade é prática presencial, confirmada pelo responsável antes do certificado.' },
+  { dir: 'NR-34', nome: 'NR-34 · Trabalho a Quente (curso básico)', tipoNorma: 'NR-34', carga: 24, teoriaH: 12, desc: 'Teoria no portal (primeira metade da carga horária). A segunda metade é prática presencial, confirmada pelo responsável antes do certificado. Conteúdo: definições e legislação, riscos, permissão de trabalho, lixadeira, soldagem e corte a quente, combate a incêndio e primeiros socorros.' },
 ];
 function parseQuiz(txt) {
   const qs = []; let q = null;
@@ -23,8 +24,10 @@ function parseQuiz(txt) {
 }
 const paginas = buf => (buf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length || 1;
 const rid = () => db.collection('x').doc().id;
+const tiposDoc = (await db.collection('trein_tipos').get()).docs.map(d => ({ id: d.id, ...d.data() }));
 const existentes = (await db.collection('cursos').get()).docs.map(d => d.data().nome);
 for (const C of CURSOS) {
+  if (!C.tipoId && C.tipoNorma) { const t = tiposDoc.find(x => new RegExp(C.tipoNorma.replace('-', '-?\\s?'), 'i').test(String(x.norma || '') + ' ' + String(x.nome || '')) && x.desconsiderar !== true); C.tipoId = t ? t.id : ''; console.log('Tipo de treinamento', C.tipoNorma, '→', t ? t.nome + ' (' + t.id + ')' : 'NÃO ACHADO'); }
   if (existentes.includes(C.nome)) { console.log('JÁ EXISTE, pulado:', C.nome); continue; }
   const dir = path.join('apostilas', C.dir);
   const pdfs = fs.readdirSync(dir).filter(f => /\.pdf$/i.test(f)).sort((a, b) => (+a.match(/Módulo (\d+)/)[1]) - (+b.match(/Módulo (\d+)/)[1]));

@@ -1,0 +1,132 @@
+PROVAS · NR-34 · Trabalho a quente (curso básico)
+A alternativa correta tem * antes da letra. Nota mínima de 70%.
+
+===== MÓDULO 1: Definições, legislação, riscos e permissão de trabalho =====
+1) Trabalho a quente é toda atividade que:
+a) Só envolve solda elétrica
+*b) Gera chama, faísca ou calor intenso capaz de iniciar incêndio ou queimar
+c) É feita apenas à noite
+d) Usa somente ferramentas manuais
+
+2) Antes de iniciar um trabalho a quente é obrigatório:
+a) Apenas avisar o colega
+*b) Análise de risco e permissão de trabalho assinada
+c) Só usar luvas
+d) Esperar o fim do turno
+
+3) Em relação aos materiais combustíveis no entorno, deve-se:
+a) Ignorar os que estão a mais de 1 metro
+*b) Retirá-los ou protegê-los com material não combustível
+c) Molhá-los com óleo
+d) Cobri-los com papelão
+
+4) Se a condição do serviço mudar (vento, outra equipe, vazamento), deve-se:
+a) Continuar normalmente
+*b) Parar o serviço e rever a permissão de trabalho
+c) Trabalhar mais rápido
+d) Retirar o extintor
+
+5) Ao terminar o trabalho a quente, deve-se:
+a) Sair imediatamente
+*b) Vistoriar a área e observar contra princípio de incêndio escondido
+c) Deixar o equipamento ligado
+d) Cobrir tudo com lona
+
+===== MÓDULO 2: Trabalho a quente com lixadeira =====
+1) A lixadeira angular, ao cortar metal, deve ser tratada como:
+a) Ferramenta sem risco de incêndio
+*b) Trabalho a quente, com análise de risco e área livre de combustíveis
+c) Ferramenta que dispensa EPI
+d) Ferramenta exclusiva de soldador
+
+2) A proteção (carenagem) do disco:
+a) Pode ser retirada para trabalhar melhor
+*b) Deve permanecer sempre no lugar
+c) Só é necessária no corte
+d) Só é necessária à noite
+
+3) Antes de usar o disco, deve-se verificar:
+a) Apenas a cor
+*b) Validade, ausência de trincas e compatibilidade com a rotação da máquina
+c) Se é o mais barato
+d) Se faz muito barulho
+
+4) Em lesão no olho por partícula, a conduta correta é:
+a) Esfregar o olho
+*b) Não esfregar, proteger o olho e procurar atendimento imediato
+c) Continuar o serviço
+d) Passar óleo
+
+5) O protetor facial incolor:
+a) Substitui os óculos de segurança
+*b) Complementa os óculos de segurança, sem substituí-los
+c) Dispensa o blusão de raspa
+d) Só é usado na solda
+
+===== MÓDULO 3: Soldagem e corte a quente =====
+1) Um risco típico da soldagem é:
+a) Apenas o ruído
+*b) Radiação do arco, fumos, respingos, choque elétrico e incêndio
+c) Nenhum se houver luva
+d) Somente queda de objetos
+
+2) Os cilindros de gás devem ficar:
+a) Deitados e próximos da chama
+*b) Em pé, fixos e afastados de fontes de calor, óleo e graxa
+c) Soltos no chão
+d) Dentro do veículo
+
+3) Vazamentos em mangueiras e conexões de gás devem ser verificados:
+a) Com chama
+*b) Com solução apropriada, nunca com chama
+c) Pelo cheiro apenas
+d) Não precisam ser verificados
+
+4) Ao interromper ou terminar o serviço de oxicorte, deve-se:
+a) Deixar as válvulas abertas
+*b) Fechar as válvulas
+c) Retirar a válvula corta-chama
+d) Deitar o cilindro
+
+5) Em fogo em cilindro ou mangueira de gás, é correto:
+a) Tentar tapar o vazamento em chamas
+*b) Fechar a válvula se for seguro e afastar-se, acionando a brigada
+c) Jogar areia no cilindro
+d) Continuar soldando
+
+6) Em caso de choque elétrico na vítima, deve-se:
+a) Tocá-la imediatamente
+*b) Desligar a fonte antes de tocar na vítima
+c) Jogar água nela
+d) Esperar passar
+
+===== MÓDULO 4: Combate a incêndio e primeiros socorros =====
+1) Para existir fogo são necessários:
+a) Apenas calor
+*b) Combustível, comburente (oxigênio) e calor, com reação em cadeia
+c) Somente combustível
+d) Água e calor
+
+2) Água NÃO deve ser usada em:
+a) Madeira
+*b) Fogo de origem elétrica ou líquidos inflamáveis
+c) Papel
+d) Tecido
+
+3) Ao usar o extintor, o bocal deve ser apontado para:
+a) O topo da chama
+*b) A base do fogo, com movimento de varredura
+c) O teto
+d) O operador
+
+4) Em queimadura, o primeiro cuidado é:
+a) Furar as bolhas
+*b) Resfriar com água corrente limpa e procurar atendimento
+c) Passar pasta de dente
+d) Cobrir com graxa
+
+5) Antes de prestar socorro, deve-se:
+a) Mover a vítima sempre
+*b) Garantir a própria segurança e acionar o socorro especializado
+c) Esperar sem fazer nada
+d) Retirar o capacete da vítima
