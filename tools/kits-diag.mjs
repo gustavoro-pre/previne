@@ -1,14 +1,13 @@
-// PREVINE · Diagnóstico: matriz de eletricista × tipos × cursos EaD (só nomes de configuração). Só lê.
+// PREVINE · Diagnóstico: quem aparece como responsável pela entrega nas fichas (só contagens e booleanos). Só lê.
 import admin from 'firebase-admin';
 const sa = JSON.parse(process.env.FIREBASE_SA || '{}');
 if (!sa.project_id) { console.log('Segredo FIREBASE_SA não configurado.'); process.exit(0); }
 admin.initializeApp({ credential: admin.credential.cert(sa) });
 const db = admin.firestore();
-const nm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-const mz = (await db.collection('matriz_funcao').get()).docs.filter(d => /eletric/.test(nm(d.id))).map(d => ({ id: d.id, funcao: d.data().funcao, status: d.data().status, nrs: d.data().nrs }));
-console.log('MZ', JSON.stringify(mz));
-const tp = (await db.collection('trein_tipos').get()).docs.map(d => ({ id: d.id, ...d.data() }));
-console.log('TIPOS_ELET', JSON.stringify(tp.filter(t => (t.obrig || []).some(o => /eletric/.test(nm(o)))).map(t => ({ id: t.id, norma: t.norma, nome: t.nome, obrig: t.obrig }))));
-console.log('TIPOS_NR', JSON.stringify(tp.filter(t => /nr-?(06|6|10|12|35)\b/i.test((t.norma || '') + ' ' + (t.nome || ''))).map(t => ({ id: t.id, norma: t.norma, nome: t.nome, ativo: t.ativo }))));
-const cu = (await db.collection('cursos').get()).docs.map(d => ({ id: d.id, nome: d.data().nome, tipoId: d.data().tipoId, ativo: d.data().ativo }));
-console.log('CURSOS', JSON.stringify(cu));
+const nm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+const emp = (await db.doc('config/empresa').get()).data() || {};
+console.log('EMP responsavel é Linda?', /linda/.test(nm(emp.responsavel)), '· é Gustavo?', /gustavo/.test(nm(emp.responsavel)), '· instrutor Gustavo?', /gustavo/.test(nm(emp.instrutorNome)));
+const kits = (await db.collection('kits').get()).docs.map(d => d.data());
+console.log('KITS total', kits.length, '· com entregadores preenchido', kits.filter(k => String((k.os || {}).entregadores || '').trim()).length, '· entregadores com Linda', kits.filter(k => /linda/.test(nm((k.os || {}).entregadores))).length, '· nomes dos kits com Linda:', kits.filter(k => /linda/.test(nm((k.os || {}).entregadores))).map(k => k.nome).join(' | '));
+const ad = (await db.collection('admissoes').get()).docs.map(d => d.data()).filter(a => /linda/.test(nm(JSON.stringify(a.assinEmp || {}))));
+console.log('ADMISSÕES com assinEmp citando Linda:', ad.length);
