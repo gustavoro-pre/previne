@@ -22,7 +22,7 @@ for (const n of NOVOS) {
   const ex = porCA(n.ca);
   if (ex) { idDe[n.chave] = ex.id; console.log('EPI já existe', n.ca); continue; }
   console.log('EPI novo', n.ca, n.nome);
-  if (GRAVAR) { const r = db.collection('epis').doc(); await r.set({ nome: n.nome, ca: n.ca, validadeCA: '', caSituacao: '', categoria: 'EPI', vidaUtilDias: 0, custo: 0, estoque: 0, estoqueMin: 0, criadoEm: agora }); idDe[n.chave] = r.id; }
+  if (GRAVAR) { const r = db.collection('epis').doc(); await r.set({ nome: n.nome, ca: n.ca, validadeCA: '', caSituacao: '', categoria: 'EPI', vidaUtilDias: 0, custo: 0, estoque: 0, estoqueMin: 0, criadoEm: agora, _upd: admin.firestore.FieldValue.serverTimestamp() }); idDe[n.chave] = r.id; }
   else idDe[n.chave] = 'NOVO_' + n.chave;
 }
 const ca = c => { const p = porCA(c); if (!p) throw new Error('EPI com CA ' + c + ' não está no cadastro'); return p.id; };
@@ -92,7 +92,7 @@ const KITS = [
 const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 for (const k of KITS) {
   const ex = kitsAtuais.find(x => x.nome === k.nome);
-  const doc = { nome: k.nome, funcao: k.funcao, funcoesAlt: k.funcoesAlt, epis: k.epis.map(([epiId, qtd]) => ({ epiId, qtd })), ferramentas: [], os: k.os, adicional: '' };
+  const doc = { nome: k.nome, funcao: k.funcao, funcoesAlt: k.funcoesAlt, epis: k.epis.map(([epiId, qtd]) => ({ epiId, qtd })), ferramentas: [], os: k.os, adicional: '', _upd: admin.firestore.FieldValue.serverTimestamp() };
   console.log(ex ? 'ATUALIZA' : 'CRIA', k.nome, '· EPIs', doc.epis.length, '· funções', [k.funcao].concat(k.funcoesAlt).map(norm).length);
   if (GRAVAR) { if (ex) await db.doc('kits/' + ex.id).update(doc); else await db.collection('kits').doc().set(Object.assign({ criadoEm: agora }, doc)); }
 }
