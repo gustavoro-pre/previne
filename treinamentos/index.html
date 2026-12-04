@@ -319,7 +319,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
     <div id="rg-body"></div>
   </div>
   <div id="sub-kits" class="sub" hidden>
-    <div class="head"><h2>Kits padrão</h2><button class="btn ghost" id="k-alt" type="button">Adicional de altura</button><button class="btn primary" id="k-new" type="button">+ Novo kit</button></div>
+    <div class="head"><h2>Kits padrão</h2><button class="btn ghost" id="k-alt" type="button">Adicional de altura</button><button class="btn ghost" id="k-que" type="button">Adicional de trabalho a quente</button><button class="btn primary" id="k-new" type="button">+ Novo kit</button></div>
     <p class="note" style="margin-top:0">Um kit por função define os EPIs obrigatórios (com troca periódica) e as ferramentas que vão na cautela.</p>
     <div id="k-list" class="list"></div>
   </div>
@@ -534,11 +534,11 @@ function ultimas() { const m = {}; for (const e of S.ent) { const k = m[e.funcio
 const kitFuncs = k => [k.funcao].concat(Array.isArray(k.funcoesAlt) ? k.funcoesAlt : []).map(norm).filter(Boolean);
 const kitsDa = funcao => S.kits.filter(k => norm(funcao) && kitFuncs(k).includes(norm(funcao)));
 /* adicionais: kits que valem por atividade (ex.: trabalho em altura), somados ao kit da função */
-const ADIC = { altura: 'Trabalho em altura (NR-35)' };
+const ADIC = { altura: 'Trabalho em altura (NR-35)', quente: 'Trabalho a quente (NR-34)' };
 const kitsAdic = f => S.kits.filter(k => k.adicional && f && f[k.adicional]);
 const kitsPessoa = f => kitsDa(f.funcao).concat(kitsAdic(f));
 function kitEpisF(f) { const m = new Map(); kitsPessoa(f).forEach(k => (Array.isArray(k.epis) ? k.epis : []).forEach(x => { if (x && x.epiId && !m.has(x.epiId)) m.set(x.epiId, num(x.qtd) || 1); })); return m; }
-const obrigPara = (t, f) => (t.obrig || []).includes(str(f.funcao)) || (!!f.altura && /nr-?\s?35/i.test(str(t.norma) + ' ' + str(t.nome)));
+const obrigPara = (t, f) => (t.obrig || []).includes(str(f.funcao)) || (!!f.altura && /nr-?\s?35/i.test(str(t.norma) + ' ' + str(t.nome))) || (!!f.quente && /nr-?\s?34/i.test(str(t.norma) + ' ' + str(t.nome)));
 function kitEpis(funcao) { const m = new Map(); kitsDa(funcao).forEach(k => (Array.isArray(k.epis) ? k.epis : []).forEach(x => { if (x && x.epiId && !m.has(x.epiId)) m.set(x.epiId, num(x.qtd) || 1); })); return m; }
 function trocasVencidas() {
   const U = ultimas(), t = todayStr(), out = [];
@@ -1403,7 +1403,7 @@ function renderFunc() {
   const L = S.func.filter(f => (uFilter === 'ativos' ? f.ativo !== false : uFilter === 'inativos' ? f.ativo === false : !!pm[f.id]) && (!q || matchFunc(f, q))).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt'));
   $('#u-list').innerHTML = L.length ? L.slice(0, 300).map(f => `<button class="item" data-func="${esc(f.id)}"><div class="main"><div class="t1">${esc(f.nome)}</div>
     <div class="t2">${[f.matricula, f.funcao, [f.area, f.subarea].filter(Boolean).join(' / '), f.unidade].filter(Boolean).map(esc).join(' · ') || '&nbsp;'}</div></div>
-    <div class="side">${f.vinculo === 'PJ' ? '<span class="badge b-warn">PJ</span>' : ''}${f.altura ? '<span class="badge b-info">Altura</span>' : ''}${f.situacao && f.situacao !== 'Trabalhando' && f.ativo !== false ? `<span class="badge b-warn">${esc(f.situacao)}</span>` : ''}${pm[f.id] ? `<span class="badge b-info">${pm[f.id]} ferr. em posse</span>` : ''}${f.ativo === false ? '<span class="badge b-mut">Inativo</span>' : ''}</div></button>`).join('') : `<div class="empty">${S.func.length ? 'Nada encontrado.' : 'Nenhum funcionário cadastrado.'}</div>`;
+    <div class="side">${f.vinculo === 'PJ' ? '<span class="badge b-warn">PJ</span>' : ''}${f.altura ? '<span class="badge b-info">Altura</span>' : ''}${f.quente ? '<span class="badge b-info">A quente</span>' : ''}${f.situacao && f.situacao !== 'Trabalhando' && f.ativo !== false ? `<span class="badge b-warn">${esc(f.situacao)}</span>` : ''}${pm[f.id] ? `<span class="badge b-info">${pm[f.id]} ferr. em posse</span>` : ''}${f.ativo === false ? '<span class="badge b-mut">Inativo</span>' : ''}</div></button>`).join('') : `<div class="empty">${S.func.length ? 'Nada encontrado.' : 'Nenhum funcionário cadastrado.'}</div>`;
 }
 $('#u-q').addEventListener('input', renderFunc);
 $('#u-chips').addEventListener('click', e => { const b = e.target.closest('[data-uch]'); if (b) { uFilter = b.dataset.uch; renderFunc(); } });
@@ -1456,6 +1456,7 @@ function openFunc(id) {
       <div class="grid3"><div style="grid-column:span 2"><label for="uf-demm">Motivo do desligamento</label><select id="uf-demm">${['', ...DEM_MOT].map(x => `<option value="${esc(x)}" ${f && f.demissaoMotivo === x ? 'selected' : ''}>${x || '—'}</option>`).join('')}</select></div><div><label for="uf-demr">Recontrataria?</label><select id="uf-demr">${[['', '—'], ['sim', 'Sim'], ['nao', 'Não']].map(([x, t]) => `<option value="${x}" ${f && f.recontratar === x ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
       <label for="uf-demo">Observação do desligamento</label><input id="uf-demo" value="${v('demissaoObs')}" placeholder="Detalhe o motivo (visível só para a gestão)"></div>
     <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:15px;margin-top:10px"><input type="checkbox" id="uf-alt" ${f && f.altura ? 'checked' : ''}> Trabalha em altura (NR-35): soma o adicional de altura na OS, na ficha de EPI e nos treinamentos obrigatórios</label>
+    <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:15px;margin-top:10px"><input type="checkbox" id="uf-que" ${f && f.quente ? 'checked' : ''}> Faz trabalho a quente (NR-34): soma o adicional de trabalho a quente na OS, na ficha de EPI e nos treinamentos obrigatórios</label>
     <datalist id="funs">${[...new Set(S.func.map(x => x.funcao).concat(S.kits.map(k => k.funcao)).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('')}</datalist>
     <datalist id="cargos">${[...new Set(S.func.map(x => x.cargo).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('')}</datalist>
     <datalist id="unids">${[...new Set(['Resende', 'Barra Mansa'].concat(S.func.map(x => x.unidade)).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('')}</datalist>
@@ -1511,7 +1512,7 @@ async function saveFunc(f) {
   const data = { nome, matricula, cpf: cpf ? fmtCpfF(cpf) : '', funcao: $('#uf-fun').value.trim(), cargo: $('#uf-cg').value.trim(), area: ar ? str(ar.nome) : (ae.tagName === 'SELECT' ? '' : ae.value.trim()), areaId: ar ? ar.id : '', subareaId: subId,
     subarea: subId ? str(((ar.subs || []).find(z => z.id === subId) || {}).nome) : '', subareas: subId ? [...new Set([subId].concat(subsAnt))] : subsAnt,
     unidade: $('#uf-un').value.trim(), admissao: $('#uf-adm').value, nascimento: $('#uf-nas').value, sexo: $('#uf-sx').value, situacao: $('#uf-sit').value, vinculo: $('#uf-vin').value, horario: $('#uf-hor').value, horarioLetra: HOR_LETRAS[$('#uf-hor').value] ? $('#uf-letra').value : '',
-    tamCamisa: $('#uf-tr').value, tamRoupa: $('#uf-tr').value, tamCalca: $('#uf-tca').value, tamCalcado: $('#uf-tc').value, altura: $('#uf-alt').checked, ativo: $('#uf-at').checked };
+    tamCamisa: $('#uf-tr').value, tamRoupa: $('#uf-tr').value, tamCalca: $('#uf-tca').value, tamCalcado: $('#uf-tc').value, altura: $('#uf-alt').checked, quente: !!($('#uf-que') && $('#uf-que').checked), ativo: $('#uf-at').checked };
   data.demissao = data.ativo ? '' : ($('#uf-dem').value || new Date().toLocaleDateString('sv-SE')); Object.assign(data, data.ativo ? { demissaoTipo: '', demissaoMotivo: '', demissaoObs: '', recontratar: '' } : { demissaoTipo: $('#uf-demt').value, demissaoMotivo: $('#uf-demm').value, demissaoObs: $('#uf-demo').value.trim(), recontratar: $('#uf-demr').value });
   if (!data.ativo && f && f.ativo !== false && !data.demissaoMotivo) return toast('Escolha o motivo do desligamento.', 'bad');
   if (!data.ativo && data.admissao && data.demissao < data.admissao) return toast('A data do desligamento é anterior à admissão.', 'bad');
@@ -1533,6 +1534,7 @@ function renderKits() {
 }
 $('#k-new').onclick = () => openKit(null);
 $('#k-alt').onclick = () => { const k = S.kits.find(x => x.adicional === 'altura'); openKit(k ? k.id : null, 'altura'); };
+$('#k-que').onclick = () => { const k = S.kits.find(x => x.adicional === 'quente'); openKit(k ? k.id : null, 'quente'); };
 function openKit(id, adicional) {
   const k = id ? S.kits.find(x => x.id === id) : null; if (id && !k) return;
   const ad = (k && k.adicional) || adicional || '';
@@ -2161,7 +2163,11 @@ const ALT_MODELO = { atividades: 'Atividades executadas acima de 2 metros do ní
   riscos: 'Queda de altura; queda de materiais e ferramentas; ancoragem inadequada; trauma de suspensão após queda retida; condições climáticas (vento, chuva, raios); riscos adicionais do local (eletricidade, calor, espaço confinado)',
   medidas: 'Executar somente com treinamento NR-35 válido, aptidão no ASO e autorização; realizar análise de risco e, nas atividades não rotineiras, emitir permissão de trabalho; priorizar proteção coletiva (guarda-corpo, plataforma, linha de vida); inspecionar cinturão, talabarte, trava-quedas e conectores antes de cada uso; ancorar somente em pontos definidos e acima da cabeça; respeitar a zona livre de queda; manter ao menos um talabarte conectado nos deslocamentos; amarrar ferramentas e isolar a área abaixo; conhecer o plano de resgate antes de subir',
   proibicoes: 'Subir sem cinturão conectado; ancorar em tubulações, eletrocalhas, guarda-corpos ou estruturas sem resistência conhecida; usar equipamento danificado ou que já reteve uma queda; trabalhar em altura sob mal-estar, tontura ou condições climáticas adversas; trabalhar sozinho sem plano de resgate' };
-function osAdic(a) { const k = S.kits.find(x => x.adicional === a); const o = Object.assign({}, a === 'altura' ? ALT_MODELO : {}); if (k && k.os) Object.keys(k.os).forEach(c => { if (str(k.os[c]).trim()) o[c] = k.os[c]; }); return o; }
+const QUE_MODELO = { atividades: 'Atividades de soldagem, corte, esmerilhamento e outras que geram chama, faísca ou calor (solda elétrica, oxicorte, lixadeira e maçarico) em áreas da planta, oficinas e obras.',
+  riscos: 'Incêndio e explosão por faíscas e respingos; queimaduras; radiação (arco de solda) e lesão nos olhos; fumos e gases metálicos; choque elétrico; ruído; projeção de partículas; cilindros de gás (vazamento, retrocesso de chama); trabalho em local com materiais inflamáveis',
+  medidas: 'Executar somente com treinamento NR-34 válido, aptidão no ASO e autorização; fazer análise de risco (APR) e emitir permissão de trabalho a quente antes de iniciar; remover ou proteger materiais combustíveis e isolar a área; manter extintor adequado ao alcance e vigia de fogo quando exigido; usar a vestimenta de raspa/proteção, máscara de solda, luvas, perneiras e protetor respiratório; garantir ventilação e exaustão; inspecionar cabos, porta-eletrodo, mangueiras, válvulas e cilindros antes do uso; manter cilindros fixos, em pé e afastados de fontes de calor; após o serviço, vistoriar a área e manter observação contra reignição',
+  proibicoes: 'Executar trabalho a quente sem permissão de trabalho e sem remover os combustíveis do entorno; soldar ou cortar recipientes que continham inflamáveis sem liberação; usar equipamento com cabo, mangueira ou válvula danificada; deixar o local sem vistoriar o risco de reignição; usar roupa suja de óleo ou graxa; soldar sem proteção ocular e respiratória adequadas' };
+function osAdic(a) { const k = S.kits.find(x => x.adicional === a); const o = Object.assign({}, a === 'altura' ? ALT_MODELO : a === 'quente' ? QUE_MODELO : {}); if (k && k.os) Object.keys(k.os).forEach(c => { if (str(k.os[c]).trim()) o[c] = k.os[c]; }); return o; }
 function osDa(funcao) {
   const ks = kitsDa(funcao); const m = osModelo(funcao); const o = {}; let modelo = false;
   OSF.concat(OSX, [['entregadores']]).forEach(([k]) => { const v = ks.map(x => (x.os || {})[k]).find(v => str(v).trim()); if (v) o[k] = v; else { o[k] = m[k] || ''; if (m[k] && ['atividades', 'riscos', 'medidas', 'proibicoes'].includes(k)) modelo = true; } });
@@ -2245,7 +2251,8 @@ function fichaInto(P, f, entregador) {
     P.box([['Funcionário', f.nome], ['CPF', f.cpf ? fmtCpfF(f.cpf) : '—'], ['Função', f.funcao], ['Área', [f.area, f.subarea].filter(Boolean).join(' / ')], ['Unidade', f.unidade], ['Admissão', fmtD(f.admissao)], ['Nº calçado', f.tamCalcado], ['Camisa / calça', [f.tamCamisa || f.tamRoupa, f.tamCalca].filter(Boolean).join(' / ')]]);
     P.text('Declaro que recebi gratuitamente os Equipamentos de Proteção Individual relacionados abaixo, novos e em perfeito estado, e que fui orientado sobre o uso correto, a guarda, a conservação e a higienização de cada um. Comprometo-me a usá-los apenas para a finalidade a que se destinam, a responsabilizar-me pela sua guarda e conservação, a comunicar qualquer alteração que os torne impróprios para uso e a devolvê-los quando substituídos ou no desligamento. Estou ciente de que a recusa injustificada ao uso do EPI constitui ato faltoso (CLT, art. 158, parágrafo único).', { size: 8.2, color: [60, 66, 80], gap: 3 });
     Object.keys(ADIC).filter(a => f[a]).forEach(a => { const ks = kitsAdic(f).filter(k => k.adicional === a); const eps = ks.flatMap(k => k.epis || []).map(x => S.epis.find(p => p.id === x.epiId)).filter(Boolean);
-      P.text(ADIC[a].toUpperCase() + ': o funcionário está designado para trabalho em altura. Declaro que recebi' + (eps.length ? ' os EPIs ' + eps.map(p => p.nome + (p.ca ? ' (CA ' + p.ca + ')' : '')).join(', ') : ' os EPIs para trabalho em altura') + ', que fui orientado a inspecioná-los antes de cada uso, a ancorar somente em pontos definidos, a manter ao menos um talabarte conectado nos deslocamentos e a retirar de uso o equipamento que retiver uma queda, e que só executarei trabalho em altura com treinamento NR-35 válido, aptidão no ASO, análise de risco e autorização.', { size: 8.5, color: [60, 66, 80], gap: 2 }); });
+      P.text(ADIC[a].toUpperCase() + (a === 'quente' ? ': o funcionário está designado para trabalho a quente. Declaro que recebi' + (eps.length ? ' os EPIs ' + eps.map(p => p.nome + (p.ca ? ' (CA ' + p.ca + ')' : '')).join(', ') : ' os EPIs para trabalho a quente') + ', que fui orientado a inspecioná-los antes de cada uso, a retirar de uso o que estiver queimado ou danificado, e que só executarei trabalho a quente com treinamento NR-34 válido, aptidão no ASO, análise de risco e permissão de trabalho a quente.'
+        : ': o funcionário está designado para trabalho em altura. Declaro que recebi' + (eps.length ? ' os EPIs ' + eps.map(p => p.nome + (p.ca ? ' (CA ' + p.ca + ')' : '')).join(', ') : ' os EPIs para trabalho em altura') + ', que fui orientado a inspecioná-los antes de cada uso, a ancorar somente em pontos definidos, a manter ao menos um talabarte conectado nos deslocamentos e a retirar de uso o equipamento que retiver uma queda, e que só executarei trabalho em altura com treinamento NR-35 válido, aptidão no ASO, análise de risco e autorização.'), { size: 8.5, color: [60, 66, 80], gap: 2 }); });
     const cols = [['Data', 20], ['EPI', 58], ['CA', 15], ['Qtd', 9], ['Tam.', 11], ['Motivo', 30], ['Assinatura', 37]];
     const th = () => { P.need(8); doc.setFillColor(20, 33, 61); doc.rect(P.L, P.y, P.W, 6.5, 'F'); P.font(8, true, [255, 255, 255]); let x = P.L; cols.forEach(([t, w]) => { doc.text(t, x + 1.5, P.y + 4.4); x += w; }); P.y += 6.5; };
     th();
@@ -3011,6 +3018,7 @@ function termoEpiInto(P, f) {
   if (ke.length) ke.forEach(([p, q]) => P.text(`•  ${p.nome}  —  CA ${p.ca || 'sem CA'}${num(p.vidaUtilDias) ? '  ·  troca a cada ' + num(p.vidaUtilDias) + ' dias' : ''}${q > 1 ? '  ·  qtd ' + q : ''}`, { size: 9, gap: 0.4 }));
   else P.text('Nenhum kit de EPI cadastrado para esta função (Cadastros → Kits).', { color: [179, 38, 30] });
   if (f.altura) { P.section(2, 'Trabalho em altura'); P.text('Estou designado para trabalho em altura. Fui orientado a inspecionar cinturão, talabarte, trava-quedas e conectores antes de cada uso, a ancorar somente em pontos aprovados e a não usar equipamento danificado ou que já tenha retido uma queda.', { size: 9 }); }
+  if (f.quente) { P.section(f.altura ? 3 : 2, 'Trabalho a quente'); P.text('Estou designado para trabalho a quente (soldagem, corte, esmerilhamento). Fui orientado a usar a vestimenta e os EPIs de proteção, a só iniciar com permissão de trabalho a quente e análise de risco, a manter extintor e vigia de fogo quando exigidos, a cuidar dos cilindros e dos equipamentos e a vistoriar a área ao final contra reignição.', { size: 9 }); }
   P.y += 2; P.text('Cada entrega será registrada na ficha de controle de EPI, com data, CA e assinatura.', { size: 8.5, color: [60, 66, 80] });
   P.sign([str(f.nome) + ' · Funcionário', 'Responsável pela entrega' + (S.emp && S.emp.responsavel ? ' · ' + S.emp.responsavel : '') + '\nGestor de Contratos']);
 }
