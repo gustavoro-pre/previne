@@ -51,7 +51,7 @@ function etapas(a) {
     { k: 'aso', t: 'ASO', st: aso.data && aso.apto !== false ? 'ok' : aso.data ? 'bad' : aso.agendado ? 'at' : '', s: aso.data ? (aso.apto === false ? 'inapto' : fmtD(aso.data).slice(0, 5)) : aso.agendado ? 'marcado ' + fmtD(aso.agendado).slice(0, 5) : '' },
     { k: 'integ', t: 'Integração', st: ig.realizada ? 'ok' : ig.agendada ? 'at' : '', s: ig.realizada ? fmtD(ig.realizada).slice(0, 5) : ig.agendada ? 'marcada ' + fmtD(ig.agendada).slice(0, 5) : '' },
     { k: 'trein', t: 'Treinamentos', st: tr.concluido ? 'ok' : tr.enviado ? 'at' : '', s: tr.concluido ? 'feitos' : tr.enviado ? 'enviados' : '' },
-    { k: 'epi', t: 'OS, ficha e termo EPI', st: (e.epi || {}).data || assinado(a, 'osepi') ? 'ok' : (a.assinar || {}).osepi ? 'at' : '', s: (e.epi || {}).data || assinado(a, 'osepi') ? 'assinados' : (a.assinar || {}).osepi ? 'aguardando assinatura' : '' },
+    { k: 'epi', t: 'OS e ficha/termo EPI', st: (e.epi || {}).data || epiAss(a) ? 'ok' : (a.assinar || {}).osepi ? 'at' : '', s: (e.epi || {}).data || epiAss(a) ? 'assinados' : (a.assinar || {}).osepi ? 'aguardando assinatura' : '' },
     (() => { const c = ctSt(a); return { k: 'admiss', t: 'Docs admissionais', st: (e.admiss || {}).data || c.todosAssinados ? 'ok' : c.pend || c.aguardAss ? 'at' : (e.contab || {}).data ? 'at' : '', s: (e.admiss || {}).data || c.todosAssinados ? 'assinados' : c.pend ? 'recebidos · enviar para assinar' : c.aguardAss ? 'aguardando assinatura' : (e.contab || {}).data ? 'aguardando documentação da contabilidade' : '' }; })(),
     { k: 'contab', t: 'Contabilidade', st: (e.contab || {}).data ? 'ok' : '', s: (e.contab || {}).data ? 'enviado' : '' }
   ];
@@ -66,7 +66,8 @@ const waDe = a => { const t = ADM.dig(a.telefone); const msg = `Olá, ${str(a.no
 /* ---------- assinaturas no app ---------- */
 /* assinado quando a assinatura do candidato bate com a impressão (SHA-256) do documento que o RH gerou */
 const ehTexto = id => id === 'lgpd' || id === 'carta';
-const tituloDoc = (a, id) => id === 'osepi' ? 'Ordem de Serviço de Segurança, Ficha de EPI e Termo de EPI' : str(((a.assinar || {})[id] || {}).titulo) || 'Documento';
+const epiAss = a => assinado(a, 'osepi') && (!(a.assinar || {}).fichaepi || assinado(a, 'fichaepi'));
+const tituloDoc = (a, id) => id === 'osepi' ? 'Ordem de Serviço de Segurança' : str(((a.assinar || {})[id] || {}).titulo) || 'Documento';
 function assinado(a, id) { const s = ((a.cand || {}).assin || {})[id]; const d = !ehTexto(id) ? (a.assinar || {})[id] : ((a.textos || {})[id]); return !!(s && d && s.hash === d.hash); }
 const empNome = () => str(D.emp.nome) || 'PREVINE INSTALAÇÃO E MANUTENÇÃO ELÉTRICA LTDA';
 const empCnpj = () => str(D.emp.cnpj) || '03.052.261/0001-43';
@@ -110,9 +111,12 @@ async function baixarCerts(a, ids, btn) {
 }
 async function prepararOsEpi(a) {
   const m = await gerarOsEpi(a);
-  const arq = await ADM.gravar({ b64: m.b64, tipo: 'application/pdf', nome: 'OS, ficha e termo de EPI.pdf', q: { ok: true, prob: [] }, thumb: '' }, 'osepi', (id, d) => db.doc(`admissoes/${a.id}/d/${id}`).set({ d }));
+  const arq = await ADM.gravar({ b64: m.b64, tipo: 'application/pdf', nome: 'Ordem de Serviço de Segurança.pdf', q: { ok: true, prob: [] }, thumb: '' }, 'osepi', (id, d) => db.doc(`admissoes/${a.id}/d/${id}`).set({ d }));
   arq.hash = await ADM.sha256(m.b64); arq.por = MEU; arq.modelo = m.modelo; arq.epis = m.epis; arq.sigs = m.sigs || [];
-  const as = Object.assign({}, a.assinar || {}, { osepi: arq }); await db.doc('admissoes/' + a.id).update({ assinar: as }); a.assinar = as; return m;
+  const as = Object.assign({}, a.assinar || {}, { osepi: arq });
+  if (m.b64b) { const fe = await ADM.gravar({ b64: m.b64b, tipo: 'application/pdf', nome: 'Ficha e Termo de EPI.pdf', q: { ok: true, prob: [] }, thumb: '' }, 'fichaepi', (id, d) => db.doc(`admissoes/${a.id}/d/${id}`).set({ d }));
+    fe.hash = await ADM.sha256(m.b64b); fe.por = MEU; fe.sigs = m.sigsb || []; fe.titulo = 'Ficha de EPI e Termo de EPI'; as.fichaepi = fe; }
+  await db.doc('admissoes/' + a.id).update({ assinar: as }); a.assinar = as; return m;
 }
 const loadLib = (src, ok) => new Promise((res, rej) => { if (ok()) return res(); const s = document.createElement('script'); s.src = src; s.onload = () => ok() ? res() : rej(new Error('lib')); s.onerror = () => rej(new Error('Sem internet para carregar o gerador de PDF.')); document.head.appendChild(s); });
 const loadPDF = () => loadLib('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js', () => window.jspdf && window.jspdf.jsPDF);
@@ -319,7 +323,7 @@ function assinBox(a, ro) {
   return `<div class="etf"><h4>Assinaturas do candidato (no app)</h4>
     ${row('Termo LGPD', sig('lgpd'), (a.textos || {}).lgpd ? '<span class="badge b-warn">Aguardando</span>' : '<span class="badge b-mut">Não gerado</span>', `<button class="btn sm ghost" data-pdft="lgpd">PDF</button>`)}
     ${row('Carta-convite', sig('carta'), (a.textos || {}).carta ? '<span class="badge b-warn">Aguardando</span>' : '<span class="badge b-mut">Não gerada</span>', VS() ? `<button class="btn sm ghost" data-pdft="carta">PDF</button>` : '<span class="note" title="A carta tem o salário">só quem vê salários</span>')}
-    ${row('OS de segurança, ficha e termo de EPI', sig('osepi'), os ? '<span class="badge b-warn">Aguardando</span>' : '<span class="badge b-mut">Não gerado</span>', os ? '<button class="btn sm ghost" id="as-osv">PDF</button>' : '', 'osepi')}
+    ${row('Ordem de Serviço de segurança', sig('osepi'), os ? '<span class="badge b-warn">Aguardando</span>' : '<span class="badge b-mut">Não gerado</span>', os ? '<button class="btn sm ghost" id="as-osv">PDF</button>' : '', 'osepi')}
     ${Object.keys(a.assinar || {}).filter(k => k !== 'osepi').map(k => row(esc(tituloDoc(a, k)), sig(k), '<span class="badge b-warn">Aguardando</span>', `<button class="btn sm ghost" data-pdfd="${esc(k)}">PDF</button>${ro || assinado(a, k) ? '' : `<button class="btn sm danger" data-rmd="${esc(k)}" title="Retirar">×</button>`}`, k)).join('')}
     ${os && os.modelo ? '<p class="note" style="margin:4px 0 0;color:var(--warn)">A OS usou o texto-modelo da função. Revise em Ferramentas & EPI → Cadastros → Kits e gere de novo.</p>' : ''}
     ${os && !os.epis ? '<p class="note" style="margin:4px 0 0;color:var(--bad)">Nenhum kit de EPI cadastrado para esta função.</p>' : ''}
@@ -800,15 +804,15 @@ async function detalhe(id, refresh) {
   const astx = $('#as-tx'); if (astx) astx.onclick = async () => { astx.disabled = true; try { const p = VS() ? await db.doc('admissoes_priv/' + a.id).get().catch(() => null) : null; await gerarTextos(a, p && p.exists ? p.data().salario : null, (a.textos || {}).carta ? ['carta'] : ['lgpd', 'carta']); toast('Carta e termo prontos para o candidato assinar.', 'ok'); SUJO = false; detalhe(a.id); } catch (e) { astx.disabled = false; toast('Não foi possível gerar: ' + ((e && e.message) || e), 'bad'); } };
   const asos = $('#as-os'); if (asos) asos.onclick = async () => {
     /* documento já assinado: só gera de novo de propósito, depois de confirmar; o registro das assinaturas antigas fica guardado */
-    if (assinado(a, 'osepi')) {
-      const emp = assEmp(a, 'osepi');
+    if (assinado(a, 'osepi') || assinado(a, 'fichaepi')) {
+      const emp = assEmp(a, 'osepi') || assEmp(a, 'fichaepi');
       if (!confirm('ATENÇÃO: este documento já foi assinado pelo funcionário' + (emp ? ' e pela empresa' : '') + '.\n\nGerar de novo apaga essas assinaturas: o funcionário terá que assinar outra vez e a empresa dar o de acordo outra vez.\n\nSe o documento assinado está correto, não gere. Continuar e gerar de novo?')) return;
-      try { await db.doc('admissoes/' + a.id).update({ ['assinHist.osepi_' + Date.now()]: { cand: ((a.cand || {}).assin || {}).osepi || null, emp: (a.assinEmp || {}).osepi || null, hash: ((a.assinar || {}).osepi || {}).hash || '', substituidoEm: new Date().toISOString(), por: MEU } }); } catch (er) { return toast('Não foi possível guardar o registro das assinaturas antigas. Nada foi apagado.', 'bad'); }
+      try { await db.doc('admissoes/' + a.id).update({ ['assinHist.osepi_' + Date.now()]: { cand: ((a.cand || {}).assin || {}).osepi || null, candFicha: ((a.cand || {}).assin || {}).fichaepi || null, empFicha: (a.assinEmp || {}).fichaepi || null, emp: (a.assinEmp || {}).osepi || null, hash: ((a.assinar || {}).osepi || {}).hash || '', substituidoEm: new Date().toISOString(), por: MEU } }); } catch (er) { return toast('Não foi possível guardar o registro das assinaturas antigas. Nada foi apagado.', 'bad'); }
     }
     asos.disabled = true; asos.textContent = 'Gerando (pode levar uns 20 s)…'; try { const m = await prepararOsEpi(a); toast(m.modelo ? 'Gerado, mas a OS usou o texto-modelo da função.' : 'OS e termo de EPI enviados para o candidato assinar.', m.modelo ? 'bad' : 'ok'); SUJO = false; detalhe(a.id); } catch (e) { asos.disabled = false; asos.textContent = 'Gerar OS e termo de EPI para assinar'; toast(e.message || 'Não foi possível gerar.', 'bad'); } };
   /* OS assinada: preenche a etapa sozinho */
   { const c = ctSt(a); if (!ro && c.todosAssinados && c.ultimoAss && !((a.etapas || {}).admiss || {}).data) { const ne = JSON.parse(JSON.stringify(etp(a))); ne.admiss = { data: c.ultimoAss }; db.doc('admissoes/' + a.id).update({ etapas: ne }).then(() => { a.etapas = ne; const x = $('#e-adm'); if (x && !x.value) x.value = ne.admiss.data; }, () => {}); } }
-  if (!ro && assinado(a, 'osepi') && !((a.etapas || {}).epi || {}).data) { const ne = JSON.parse(JSON.stringify(etp(a))); ne.epi = { data: str(a.cand.assin.osepi.em).slice(0, 10) }; db.doc('admissoes/' + a.id).update({ etapas: ne }).then(() => { a.etapas = ne; const x = $('#e-epi'); if (x && !x.value) x.value = ne.epi.data; }, () => {}); }
+  if (!ro && epiAss(a) && assinado(a, 'osepi') && !((a.etapas || {}).epi || {}).data) { const ne = JSON.parse(JSON.stringify(etp(a))); ne.epi = { data: str(a.cand.assin.osepi.em).slice(0, 10) }; db.doc('admissoes/' + a.id).update({ etapas: ne }).then(() => { a.etapas = ne; const x = $('#e-epi'); if (x && !x.value) x.value = ne.epi.data; }, () => {}); }
   (VS() ? db.doc('admissoes_priv/' + id).get() : Promise.reject()).then(s => { const v = s.exists ? s.data().salario : null; const el = $('#m-sal'); if (el) el.textContent = v != null ? brl(v) : 'não informado';
       const inp = $('#e-sal'); if (inp) { inp.value = v != null ? String(v).replace('.', ',') : ''; inp.dataset.orig = inp.value; inp.placeholder = 'Ex.: 3500,00'; inp.disabled = !!ro; } },
     () => { const el = $('#m-sal'); if (el) el.textContent = 'restrito'; const inp = $('#e-sal'); if (inp) inp.placeholder = 'Seu perfil não vê salário'; });

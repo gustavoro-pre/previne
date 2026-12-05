@@ -91,9 +91,9 @@
       try { await assinar(q, h, p); toast(carta ? 'Carta assinada. Bem-vindo(a)!' : 'Termo assinado.', 'ok'); window.scrollTo(0, 0); fluxo(); } catch (e) { b.disabled = false; toast(e.message, 'bad'); } };
   }
   /* OS de segurança e termo de EPI (PDF gerado pelo RH) */
-  const titC = id => id === 'osepi' ? 'OS de segurança e termo de EPI' : String(((A.assinar || {})[id] || {}).titulo || 'Documento');
+  const titC = id => id === 'osepi' ? 'Ordem de Serviço de segurança' : String(((A.assinar || {})[id] || {}).titulo || 'Documento');
   function osBox() {
-    const ids = Object.keys(A.assinar || {}).sort((x, y) => (x === 'osepi' ? -1 : y === 'osepi' ? 1 : String(A.assinar[x].em).localeCompare(String(A.assinar[y].em))));
+    const ids = Object.keys(A.assinar || {}).sort((x, y) => (x === 'osepi' ? -1 : y === 'osepi' ? 1 : x === 'fichaepi' ? -0.5 : y === 'fichaepi' ? 0.5 : String(A.assinar[x].em).localeCompare(String(A.assinar[y].em))));
     const lst = $('#c-os'); if (!lst) return;
     lst.innerHTML = ids.map(id => `<div class="slot ${assinadoC(id) ? 'ok' : ''}"><div class="sh"><div class="m"><b>${esc(titC(id))}</b></div>${assinadoC(id) ? '<span class="st s-ok">Assinado</span>' : '<span class="st s-warn">Assinar</span>'}</div><div id="os-${id}" style="margin-top:8px"></div></div>`).join('');
     ids.forEach(docBox);
@@ -112,7 +112,7 @@
         pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
         const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
         box.innerHTML = `<div id="o-pgs-${id}" style="border:1px solid var(--line);border-radius:10px;overflow:hidden"></div>
-          <label style="display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-size:15px;margin-top:14px"><input type="checkbox" id="o-ok-${id}" style="width:22px;height:22px;flex:none;margin-top:2px"> ${id === 'osepi' ? 'Recebi, li e compreendi a Ordem de Serviço e o termo de EPI, e me comprometo a cumpri-los.' : 'Li e concordo com este documento.'}</label>
+          <label style="display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-size:15px;margin-top:14px"><input type="checkbox" id="o-ok-${id}" style="width:22px;height:22px;flex:none;margin-top:2px"> ${id === 'osepi' ? 'Recebi, li e compreendi a Ordem de Serviço, e me comprometo a cumpri-los.' : id === 'fichaepi' ? 'Recebi, li e compreendi a ficha e o termo de EPI, e me comprometo a cumpri-los.' : 'Li e concordo com este documento.'}</label>
           <label>Sua assinatura</label><div id="o-pad-${id}"></div><div style="margin-top:12px"><button class="btn primary big" id="o-go-${id}">Assinar</button></div>`;
         const W = Math.min(900, box.clientWidth || 360) * (window.devicePixelRatio > 1 ? 2 : 1.4);
         for (let i = 1; i <= pdf.numPages; i++) { const pg = await pdf.getPage(i); const v0 = pg.getViewport({ scale: 1 }); const vp = pg.getViewport({ scale: W / v0.width }); const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.style.cssText = 'width:100%;display:block;border-bottom:1px solid #e2e5ea'; $('#o-pgs-' + id).appendChild(cv); await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; }
