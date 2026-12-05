@@ -8,7 +8,7 @@ const db = admin.firestore();
 const GRAVAR = process.env.MODO === 'gravar';
 const norm = v => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
 const so = v => String(v ?? '').replace(/\D/g, '');
-const pnOk = p => /^700\d{5}$/.test(p);
+const pnOk = p => /^70\d{6}$/.test(p);
 const F = []; (await db.collection('funcionarios').get()).forEach(d => F.push(Object.assign({ id: d.id }, d.data())));
 const ids = new Set(F.map(f => f.id));
 const porNome = new Map(); F.forEach(f => { const k = norm(f.nome); if (!k) return; const a = porNome.get(k) || []; a.push(f); porNome.set(k, a); });
