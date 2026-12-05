@@ -20,6 +20,7 @@ jobs:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           MODO: ${{ inputs.modo }}
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils >/dev/null
           cd tools
           npm init -y >/dev/null
           npm install firebase-admin@12 --no-audit --no-fund >/dev/null
