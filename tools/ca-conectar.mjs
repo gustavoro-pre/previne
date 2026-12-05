@@ -2,8 +2,9 @@
 import admin from 'firebase-admin';
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA || '{}')) });
 const db = admin.firestore(); const ref = db.doc('config_priv/contaazul');
-const ID = process.env.CA_CLIENT_ID, SEC = process.env.CA_CLIENT_SECRET, CODE = (process.env.CA_CODE || '').trim(), RED = 'https://app.previneeletrica.com.br/';
+const ID = (process.env.CA_CLIENT_ID || '').trim(), SEC = (process.env.CA_CLIENT_SECRET || '').trim(), CODE = (process.env.CA_CODE || '').trim(), RED = 'https://app.previneeletrica.com.br/';
 if (!ID || !SEC) { console.log('Faltam CA_CLIENT_ID/CA_CLIENT_SECRET.'); process.exit(0); }
+console.log('tamanhos (sem mostrar valores): id', ID.length, '| segredo', SEC.length, '| código', CODE.length, '| espaço/quebra dentro do id/segredo:', /\s/.test(ID + SEC), '| aspas:', /["']/.test(ID + SEC + CODE));
 const basic = 'Basic ' + Buffer.from(ID + ':' + SEC).toString('base64');
 async function token(body) { const r = await fetch('https://auth.contaazul.com/oauth2/token', { method: 'POST', headers: { Authorization: basic, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) }); const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch {} return { status: r.status, j, t }; }
 let est = (await ref.get()).data() || {}; let tk;
