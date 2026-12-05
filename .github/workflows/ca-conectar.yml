@@ -1,6 +1,10 @@
 name: Conta Azul - conectar e testar
 on:
   workflow_dispatch:
+    inputs:
+      codigo:
+        description: Código novo da URL de autorização (vale 3 minutos)
+        required: false
 permissions:
   contents: read
 jobs:
@@ -15,7 +19,7 @@ jobs:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           CA_CLIENT_ID: ${{ secrets.CA_CLIENT_ID }}
           CA_CLIENT_SECRET: ${{ secrets.CA_CLIENT_SECRET }}
-          CA_CODE: ${{ secrets.CA_CODE }}
+          CA_CODE: ${{ inputs.codigo || secrets.CA_CODE }}
         run: |
           cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null
           node ca-conectar.mjs
