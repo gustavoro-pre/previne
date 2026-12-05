@@ -19,6 +19,9 @@ const PED = [['capacete', /capacete/], ['botina', /botina|bota\b/], ['protetor a
 const ach = {};
 for (const [rot, re] of PED) { let L = E.filter(e => e.ativo !== false && re.test(norm(String(e.nome || '') + ' ' + String(e.descricao || '')))); if (rot.includes('47304')) { const c = E.filter(e => String(e.ca || '').replace(/\D/g, '') === '47304'); if (c.length) L = c; }
   ach[rot] = L; console.log(`EPI ${rot}: ${L.map(e => `${e.id}=${e.nome}${e.ca ? ' CA ' + e.ca : ''}`).join(' | ') || 'NÃO ENCONTRADO'}`); }
+const e0 = E.find(e => e.id === 'SNGBYoRhHZcUJSaR70b2'); console.log('campos EPI:', Object.keys(E[0] || {}).join(','));
+console.log('máscara:', JSON.stringify({ nome: e0?.nome, ca: e0?.ca, estoque: e0?.estoque }));
+const k0 = K[0]; console.log('campos kit:', Object.keys(k0 || {}).join(','), '| exemplo epis:', JSON.stringify((k0?.epis || []).slice(0, 1)));
 if (gravar) {
   const ok = nrs.filter(x => x.L.length === 1); if (ok.length !== 4) { console.log('PARADO: alguma NR sem exatamente um tipo; nada gravado.'); process.exit(0); }
   for (const x of ok) { const t = x.L[0]; await db.doc('trein_tipos/' + t.id).update({ obrig: [...new Set([...(t.obrig || []), FUNC])], _upd: TS }); }
