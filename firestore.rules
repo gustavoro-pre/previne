@@ -153,7 +153,6 @@ service cloud.firestore {
     match /med_mes/{id}      { allow read: if aloc(['adm', 'consulta']); allow write: if aloc(['adm']); }
     match /med_lista/{id}    { allow read: if aloc(['adm', 'consulta']); allow write: if aloc(['adm']); }
     match /med_cfg/{id}      { allow read: if aloc(['adm', 'consulta']); allow write: if aloc(['adm']); }
-    match /solicitacoes/{id} { allow read: if equipe(); allow write: if tem(['admin', 'gerente', 'gestao', 'rh']); }
     match /med_atraso/{id}   { allow read: if aloc(['adm', 'consulta']); allow write: if aloc(['adm']); }
 
     // ---------- módulo Admissão ----------
