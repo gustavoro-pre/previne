@@ -20,6 +20,12 @@ for (const [pn, fid] of Object.entries(mapa.map || {})) { const p = so(pn); if (
 (await db.collection('med_mes').get()).forEach(d => { const o = d.data(); const p = so(o.pn); if (!pnOk(p)) return; const c = pnC(p); if (o.fid && ids.has(o.fid)) c.fids.add(o.fid); if (o.nome) c.nomes.add(o.nome); c.fontes.add('acompanhamento'); });
 (await db.collection('med_lista').get()).forEach(d => { const o = d.data(); const raiz = o.p || o.P || o.pessoas || o; for (const [k, v] of Object.entries(raiz || {})) { const p = so(k); if (!pnOk(p) || !v || typeof v !== 'object') continue; const c = pnC(p); if (v.nome) c.nomes.add(v.nome); c.fontes.add('lista mensal'); } });
 F.forEach(f => { for (const k of ['pn', 'matriculaAM', 'matCliente']) { const p = so(f[k]); if (pnOk(p)) { const c = pnC(p); c.fids.add(f.id); c.fontes.add('cadastro'); } } });
+// documentos do Drive já identificados por pessoa (crachá, ficha, integração, ASO...) que trazem a matrícula 700… no texto
+const porCpf = new Map(F.filter(f => so(f.cpf).length === 11).map(f => [so(f.cpf), f.id]));
+const idDe = k => { k = String(k || ''); if (k.startsWith('cpf_')) return porCpf.get(k.slice(4)); const i = k.slice(2); return ids.has(i) ? i : (ids.has(k) ? k : null); };
+let docsMat = 0;
+for (const tipo of ['INTEGRACAO', 'ASO', 'DOCUMENTOS PESSOAIS', 'CRC', 'FICHA EPI', 'TERMO EPI', 'TAKE CARE', 'SAFETY', 'ORDEM DE SERVICO', 'CERTIFICADO']) (await db.collection('drive_inv').where('tipo', '==', tipo).select('pkey', 'tx', 'salario').get()).forEach(d => { const o = d.data(); if (!o.pkey || o.salario) return; const id = idDe(o.pkey); if (!id) return; const ms = [...new Set((String(o.tx || '').match(/(?<!\d)700\d{5}(?!\d)/g) || []))]; if (ms.length !== 1) return; const c = pnC(ms[0]); c.fids.add(id); c.fontes.add('documento do Drive'); docsMat++; });
+console.log('documentos do Drive com matrícula 700… (uma por documento):', docsMat);
 // resolve PN -> funcionário
 const por = new Map(); let amb = 0, semAch = 0; const pnsSem = [];
 for (const [pn, c] of C) {
