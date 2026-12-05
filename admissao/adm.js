@@ -351,7 +351,7 @@ function ouvir() {
     if (dap && !window.__deep && D.adm.some(x => (x.envios || []).some(e => e.id === dap))) { window.__deep = 1; setTimeout(() => telaAprov(dap), 300); }
     else if (dl && !window.__deep && D.adm.some(x => x.id === dl)) { window.__deep = 1; setTimeout(() => detalhe(dl), 300); } if (ABERTO && !$('#modal').hidden) detalhe(ABERTO, true); }, () => toast('Sem permissão para ver as admissões.', 'bad'));
   db.cached('funcionarios', L => { D.func = L; }, () => {});
-  db.collection('areas').onSnapshot(s => { D.areas = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')); render(); }, () => {});
+  db.collection('areas').onSnapshot(s => { D.areas = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')); render(); aplicarVaga(); }, () => {});
   db.cached('kits', L => { D.kits = L; }, () => {});
   db.collection('epi_separacao').onSnapshot(s => { D.sep = {}; s.docs.forEach(d => D.sep[d.id] = d.data()); D.sepOk = true; syncSep(); if (V.tab === 'and') render(); }, () => {});
   db.collection('cursos').onSnapshot(s => { D.cursos = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })).filter(c => c.ativo !== false).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')); render(); }, () => {});
@@ -499,6 +499,18 @@ async function liberarTrein(a, ids, novaSenha, datas) {
   const e = JSON.parse(JSON.stringify(etp(a))); e.trein = Object.assign({}, e.trein); if (!e.trein.enviado && tr.cursos.length) e.trein.enviado = hj;
   await db.doc('admissoes/' + a.id).update({ trein: tr, funcionarioId: fid, etapas: e }); Object.assign(a, { trein: tr, funcionarioId: fid, etapas: e });
 }
+/* "Começar contratação" (módulo Vagas fixas): abre Nova admissão já preenchida com a vaga (?vaga=<id>) */
+async function aplicarVaga() {
+  const vid = new URLSearchParams(location.search).get('vaga'); if (!vid || window.__vagaOk || !PODE || !D.areas.length) return; window.__vagaOk = 1;
+  try {
+    const d = await db.doc('vagas/' + vid).get(); if (!d.exists) return toast('Vaga não encontrada.', 'bad'); const v = d.data(); let sal = null;
+    if (VS()) { const q = await db.doc('vagas_sal/' + vid).get().catch(() => null); if (q && q.exists) sal = q.data().salario; }
+    V.tab = 'nova'; render(); window.__vagaSel = { id: vid, nome: v.nome || v.funcao || '' };
+    const ar = D.areas.find(a => norm(a.nome) === norm(v.area)); $('#n-fun').value = str(v.funcao || v.nome); if (ar) { $('#n-area').value = ar.id; $('#n-sub').innerHTML = optSubs(ar.id); const sb = (ar.subs || []).find(x => norm(x.nome) === norm(v.subarea)); if (sb) $('#n-sub').value = sb.id; }
+    if (v.unidade) $('#n-un').value = v.unidade; if (sal != null && $('#n-sal')) $('#n-sal').value = String(sal).replace('.', ',');
+    exigAtual(true); const cs = document.querySelector('#body .cs'); if (cs) cs.insertAdjacentHTML('afterend', `<p class="note" style="background:#eef4ff;padding:8px;border-radius:8px">Contratação para a vaga <b>${esc(window.__vagaSel.nome)}</b>: função, área, unidade${sal != null ? ' e salário' : ''} já vêm da vaga. Falta o candidato.</p>`);
+  } catch (e) { toast('Não foi possível ler a vaga.', 'bad'); }
+}
 async function criar() {
   const nome = $('#n-nome').value.trim().replace(/\s+/g, ' '), cpf = ADM.dig($('#n-cpf').value), tel = ADM.dig($('#n-tel').value), funcao = $('#n-fun').value.trim().toUpperCase(), areaId = $('#n-area').value;
   if (nome.split(' ').length < 2) return toast('Informe o nome completo.', 'bad'); if (!ADM.cpfOk(cpf)) return toast('CPF inválido.', 'bad'); if (tel.length < 10) return toast('Informe o celular com DDD.', 'bad');
@@ -509,7 +521,7 @@ async function criar() {
   const tk = ADM.rand(20); const agora = new Date().toISOString();
   if (!$('#n-adc').value) return toast('Marque o adicional: sem adicional, com insalubridade ou com periculosidade.', 'bad');
   const a = { nome, cpf, telefone: tel, funcao, areaId, area: ar ? ar.nome : '', subareaId: sid, subarea: sub ? sub.nome : '', unidade: $('#n-un').value.trim(), altura: $('#n-alt').value === '1', quente: !!$('#n-que') && $('#n-que').value === '1', adicional: $('#n-adc').value, vinculo: $('#n-vin').value,
-    status: 'aberto', abertoEm: agora, abertoPor: MEU, etapas: { integ: { agendada: $('#n-int').value, agendadaEm: $('#n-int').value ? agora.slice(0, 10) : '' } }, rev: {}, cand: { dados: {}, docs: {} }, obs: $('#n-obs').value.trim() };
+    status: 'aberto', abertoEm: agora, abertoPor: MEU, vagaId: (window.__vagaSel || {}).id || '', vagaNome: (window.__vagaSel || {}).nome || '', etapas: { integ: { agendada: $('#n-int').value, agendadaEm: $('#n-int').value ? agora.slice(0, 10) : '' } }, rev: {}, cand: { dados: {}, docs: {} }, obs: $('#n-obs').value.trim() };
   /* lê tudo do formulário ANTES de gravar: a gravação dispara o snapshot, que redesenha a tela e limpa os campos */
   const salTxt = $('#n-sal').value; const sal = numBR(salTxt); if (salTxt.trim() && sal == null) return toast('Salário inválido. Ex.: 2500,00', 'bad');
   const cur = $$('.n-cur').filter(c => c.checked).map(c => c.dataset.cur); const datasCur = {}; $$('.n-ini').forEach(i => { if (i.value) datasCur[i.dataset.cid] = { ini: i.value }; }); const usarPadrao = !!($('#n-padrao') && $('#n-padrao').checked);
