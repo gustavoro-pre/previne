@@ -1,0 +1,26 @@
+name: Rotina financeira diaria
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: teste ou gravar
+        default: teste
+permissions:
+  contents: read
+concurrency: conta-azul
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          CA_CLIENT_ID: ${{ secrets.CA_CLIENT_ID }}
+          CA_CLIENT_SECRET: ${{ secrets.CA_CLIENT_SECRET }}
+          MODO: ${{ inputs.modo }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null
+          node fin-rotina.mjs
