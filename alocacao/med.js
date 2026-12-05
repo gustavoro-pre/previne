@@ -201,7 +201,7 @@ if (typeof module !== 'undefined') module.exports = MEDC;
 if (typeof window !== 'undefined') (() => {
   const M = { mes: (new Date().toISOString().slice(0, 7)), docs: null, carregando: false, sub: 'mapa', loc: '', grupo: '', busca: '', cfg: { tolMin: 30, almocoMin: 60, almIni: '11:00', almFim: '14:00', tolAlm: 60, tolFora: 15 }, mapa: {}, lista: {}, listaInfo: null, area: '' };
   window.MED = M;
-  const SUBS = { mapa: 'Mapa do mês', func: 'Por funcionário', om: 'Por OM', local: 'Por local', faltam: 'Faltam lançar', rep: 'Reprovados', prev: 'Previsto × realizado', div: 'Medido × ponto × roleta', desc: 'Descontos (saídas da usina)', seq: 'Sequência de OMs', troca: 'Trocas de unidade', apt: 'Apontado × trabalhado' };
+  const SUBS = { mapa: 'Mapa do mês', func: 'Por funcionário', om: 'Por OM', local: 'Por local', faltam: 'Faltam lançar', rep: 'Reprovados', prev: 'Previsto × realizado', div: 'Medido × ponto × roleta', desc: 'Descontos (saídas da usina)', seq: 'Sequência de OMs', troca: 'Trocas de unidade', apt: 'Apontado × trabalhado', atr: 'Atrasos (crachá)' };
   const COR = { ok: '#2e9e5b', menor: '#f08c00', nao: '#d93025', sempres: '#7b3fbf' };
   const ROT = { ok: 'Medido', menor: 'Medido a menor', nao: 'Não medido', sempres: 'Medido sem presença' };
   const h2 = h => (Math.round((+h || 0) * 100) / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 });
@@ -306,7 +306,7 @@ if (typeof window !== 'undefined') (() => {
       ${kpi('Horas a medir', h2(r.falta))}${kpi('Reprovados', r.nRep + ' · ' + h2(r.hRep) + ' h')}${PODE ? kpi('Valor medido', brl(r.val)) : ''}
     </div>
     <div class="seg" id="med-sub" style="margin-top:12px">${Object.entries(SUBS).map(([k, t]) => `<button data-medsub="${k}" class="${M.sub === k ? 'on' : ''}">${t}</button>`).join('')}</div>
-    <div class="card" style="overflow:auto">${({ mapa: vMapa, func: vFunc, om: vOm, local: vLocal, faltam: vFaltam, rep: vRep, prev: vPrev, div: vDiv, desc: vDesc, seq: vSeq, troca: vTroca, apt: vApt })[M.sub](L)}</div>`}`;
+    <div class="card" style="overflow:auto">${({ mapa: vMapa, func: vFunc, om: vOm, local: vLocal, faltam: vFaltam, rep: vRep, prev: vPrev, div: vDiv, desc: vDesc, seq: vSeq, troca: vTroca, apt: vApt, atr: vAtr })[M.sub](L)}</div>`}`;
   }
   M.render = render;
 
@@ -538,6 +538,45 @@ if (typeof window !== 'undefined') (() => {
     return resumo + tab('Descontos por dia (para o RH lançar na folha)', [{ t: 'Funcionário' }, { t: 'Matrícula' }, { t: 'PN' }, { t: 'Data', tipo: 'data' }, { t: 'Saídas acima da tolerância' }, { t: 'Min fora (total)' }, { t: 'Descontar (h:min)' }], rows);
   }
 
+
+  /* ---------- atrasos por crachá perdido/esquecimento (CRA): lista para o RH descontar o tempo real de atraso ---------- */
+  M.atr = M.atr || {};
+  async function carregarAtr() {
+    if (M.atr[M.mes] || M.atrCar === M.mes) return; M.atrCar = M.mes;
+    try { const q = await db.collection('med_atraso').where('mes', '==', M.mes).get(); M.atr[M.mes] = q.docs.map(d => Object.assign({ id: d.id }, d.data())); } catch (e) { M.atr[M.mes] = []; toast('Não foi possível carregar os atrasos.', 'bad'); }
+    M.atrCar = ''; if (M.sub === 'atr') render();
+  }
+  function vAtr() {
+    carregarAtr(); const A = M.atr[M.mes]; if (!A) return '<p class="cs">Carregando…</p>';
+    const tot = new Map(); A.forEach(a => { const t = tot.get(a.fid || a.nome) || { nome: a.nome, mat: a.mat || '', n: 0, min: 0 }; t.n++; t.min += +a.min || 0; tot.set(a.fid || a.nome, t); });
+    const T = [...tot.values()].sort((a, b) => b.min - a.min), soma = T.reduce((x, t) => x + t.min, 0);
+    const rows = A.slice().sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt') || String(a.data).localeCompare(String(b.data))).map(a => [a.nome, a.mat || '', a.data, a.tipo || 'CRA', a.motivo || '', hm(a.min), a.aprovPor || '', a.id]);
+    const resumo = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><p class="cs" style="margin:0;flex:1">Crachá perdido ou esquecimento (CRA): desconta o tempo real de atraso. ${filtroTxt()}.</p>${PODE ? '<button class="btn sm primary" data-atrnovo>+ Registrar atraso</button>' : ''}</div>
+      <div style="overflow:auto;margin-bottom:14px"><table class="tb" style="font-size:13px"><thead><tr><th style="text-align:left;padding:6px 8px">Funcionário</th><th style="text-align:right;padding:6px 8px">Ocorrências</th><th style="text-align:right;padding:6px 8px">Total a descontar (h:min)</th></tr></thead><tbody>
+      ${T.map(t => `<tr><td style="padding:5px 8px">${esc(t.nome)}</td><td style="text-align:right;padding:5px 8px">${t.n}</td><td style="text-align:right;padding:5px 8px"><b>${hm(t.min)}</b></td></tr>`).join('') || '<tr><td colspan="3" style="padding:10px;color:var(--muted)">Nenhum atraso registrado neste mês.</td></tr>'}
+      ${T.length ? `<tr><td style="padding:5px 8px"><b>Total (${T.length} pessoas)</b></td><td></td><td style="text-align:right;padding:5px 8px"><b>${hm(soma)}</b></td></tr>` : ''}</tbody></table></div>`;
+    const cols = [{ t: 'Funcionário' }, { t: 'Matrícula' }, { t: 'Data', tipo: 'data' }, { t: 'Sigla' }, { t: 'Motivo' }, { t: 'Atraso (h:min)' }, { t: 'De acordo' }];
+    return resumo + tab('Atrasos por crachá (para o RH lançar na folha)', cols, rows.map(r => r.slice(0, 7)));
+  }
+  function atrNovo() {
+    const ativos = D.func.filter(f => f.ativo !== false && f.status !== 'desligado').sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt'));
+    sheet(`<div class="top"><h2>Registrar atraso (crachá)</h2><button class="btn sm ghost" id="m-x">Fechar</button></div>
+      <label>Funcionário</label><input id="at-f" list="at-l" placeholder="Digite o nome" style="width:100%;padding:8px;border:1px solid #cfd4dc;border-radius:8px"><datalist id="at-l">${ativos.map(f => `<option value="${esc(f.nome)}">`).join('')}</datalist>
+      <label style="margin-top:8px;display:block">Dia</label><input id="at-d" type="date" value="${new Date().toISOString().slice(0, 10)}" style="width:100%;padding:8px;border:1px solid #cfd4dc;border-radius:8px">
+      <label style="margin-top:8px;display:block">Atraso real (minutos)</label><input id="at-m" type="number" min="1" style="width:100%;padding:8px;border:1px solid #cfd4dc;border-radius:8px">
+      <label style="margin-top:8px;display:block">Motivo</label><select id="at-t" style="width:100%;padding:8px;border:1px solid #cfd4dc;border-radius:8px"><option>Crachá perdido</option><option>Crachá esquecido</option><option>Outro (descrever abaixo)</option></select>
+      <input id="at-o" placeholder="Observação (opcional)" style="width:100%;margin-top:6px;padding:8px;border:1px solid #cfd4dc;border-radius:8px">
+      <p class="cs">Fica registrado quem lançou. O de acordo é de quem aprova (Gustavo ou Thiago).</p><button class="btn big primary" id="at-ok">Salvar</button>`);
+    $('#m-x').onclick = fechar;
+    $('#at-ok').onclick = async () => {
+      const nome = $('#at-f').value.trim(), f = ativos.find(x => x.nome === nome), data = $('#at-d').value, min = Math.round(+$('#at-m').value || 0);
+      if (!f) return toast('Escolha o funcionário da lista.', 'bad'); if (!data || min < 1) return toast('Informe o dia e os minutos de atraso.', 'bad');
+      const mot = $('#at-t').value + ($('#at-o').value.trim() ? ' — ' + $('#at-o').value.trim() : '');
+      const o = { mes: data.slice(0, 7), fid: f.id, nome: f.nome, mat: f.matricula || '', data, min, tipo: 'CRA', motivo: mot, por: MEU, aprovPor: MEU, em: new Date().toISOString() };
+      try { const r = await db.collection('med_atraso').add(o); (M.atr[o.mes] = M.atr[o.mes] || []).push(Object.assign({ id: r.id }, o)); toast('Atraso registrado.', 'ok'); fechar(); render(); } catch (e) { toast('Não foi possível salvar.', 'bad'); }
+    };
+  }
+
   /* ---------- detalhe do dia ---------- */
   function detalhe(pn, dd) {
     const d = (M.docs || []).find(x => x.pn === pn); if (!d) return; const x = (d.dias || {})[dd] || {}; const data = M.mes + '-' + dd;
@@ -688,6 +727,7 @@ if (typeof window !== 'undefined') (() => {
   document.addEventListener('click', e => {
     if (V.tab !== 'med') return;
     const sb = e.target.closest('[data-medsub]'); if (sb) { M.sub = sb.dataset.medsub; render(); return; }
+    if (e.target.closest('[data-atrnovo]') && PODE) { atrNovo(); return; }
     const dd = e.target.closest('[data-medd]'); if (dd) { const [pn, d] = dd.dataset.medd.split('|'); detalhe(pn, d); return; }
     const im = e.target.closest('[data-medimp]'); if (im && PODE) { TIPO = im.dataset.medimp; const f = $('#med-file'); f.value = ''; f.click(); return; }
     if (e.target.closest('[data-medcfg]') && PODE) { config(); return; }
