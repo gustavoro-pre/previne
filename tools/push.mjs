@@ -93,6 +93,23 @@ if (novosAdm.length && apEm.length) {
   }
 }
 await estAdmRef.set({ ids: envP.map(d => d.id) });
+// fluxo de contratação: exame marcado (avisa RH, gerente e admin) e "pode contratar" (avisa almoxarifado, TST, gerente e admin para separar os EPIs até a data prevista)
+{
+  const abertas = (await db.collection('admissoes').where('status', '==', 'aberto').get()).docs;
+  const estCRef = db.doc('push_estado/contrat'); const estCSnap = await estCRef.get(); const primeira = !estCSnap.exists; const estC = new Set((estCSnap.data() || {}).ids || []); const agoraIds = [];
+  const fd = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? `${m[3]}/${m[2]}` : ''; };
+  const usrs = (await db.collection('usuarios').get()).docs.filter(d => d.data().ativo !== false);
+  const uidsDe = papeis => usrs.filter(d => papeis.includes(d.data().papel)).map(d => d.id);
+  const enviar = async (uids, title, body, url, tag) => { if (primeira) return; for (const t of toks.filter(t => uids.includes(t.uid))) { try { await admin.messaging().send({ token: t.token, webpush: { headers: { Urgency: 'high', TTL: '86400' }, data: { title, body, url, tag } } }); } catch (e) { const c = e.errorInfo && e.errorInfo.code || e.code || ''; console.log('falha no envio:', c); if (/registration-token-not-registered|invalid-argument|invalid-registration-token/.test(c)) await db.doc('push_tokens/' + t.id).delete().catch(() => {}); } } };
+  let nExame = 0, nLib = 0;
+  for (const d of abertas) {
+    const a = d.data(), aso = ((a.etapas || {}).aso) || {};
+    if (aso.agendado) { const k = d.id + ':exame:' + aso.agendado; agoraIds.push(k); if (!estC.has(k)) { nExame++; await enviar(uidsDe(['admin', 'gerente', 'rh', 'gestao']), 'Exame admissional marcado', `${a.nome} (${a.funcao || 'sem função'}): exame em ${fd(aso.agendado)}.`, '/admissao/?a=' + d.id, 'cexame'); } }
+    if ((a.contrat || {}).liberado) { const k = d.id + ':lib:' + (a.contrat.inicio || ''); agoraIds.push(k); if (!estC.has(k)) { nLib++; await enviar(uidsDe(['admin', 'gerente', 'almox', 'tst', 'gestao']), 'Pode contratar: separar EPIs', `${a.nome} (${a.funcao || 'sem função'}) foi liberado pelo RH${a.contrat.inicio ? '. Separar os EPIs até ' + fd(a.contrat.inicio) : ''}.`, '/ferramentas/#painel', 'clib'); } }
+  }
+  console.log(`contratação: ${nExame} exame(s) marcado(s) e ${nLib} liberação(ões) avisados`);
+  await estCRef.set({ ids: agoraIds });
+}
 // resumo financeiro do dia (rotina do Conta Azul): avisa os administradores uma vez por resumo
 const finR = (await db.collection('fin_resumo').where('pushEnviado', '==', false).get()).docs;
 if (finR.length) {

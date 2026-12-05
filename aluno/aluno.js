@@ -50,7 +50,7 @@ function iniciar() {
     if (u.perfil.papel !== 'funcionario') return telaBloq('Esta página é para os funcionários fazerem os cursos. A equipe usa o portal PREVINE. <a href="../">Ir para o portal</a>');
     if (u.perfil.ativo === false) return telaBloq('Seu acesso foi desativado. Fale com o RH.');
     A.uid = u.uid; A.perfil = u.perfil; $('#out').hidden = false;
-    if (u.perfil.trocarSenha && !sessionStorage.getItem('alunoAutoOk')) return telaTrocar();
+    if (u.perfil.trocarSenha) return telaTrocar(); /* também na entrada pelo link da admissão: a senha provisória nunca fica valendo */
     gate.hidden = true; carregar();
   });
 }

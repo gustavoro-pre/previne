@@ -386,7 +386,7 @@ function render() {
    Cada admissão em andamento vira um pedido em epi_separacao/{id}. O almoxarifado vê no painel de Ferramentas & EPI
    (com o kit da função) e marca item a item: separado ou falta. Liberado = ASO apto. */
 const kitDe = f => D.kits.find(k => !k.adicional && [k.funcao].concat(k.funcoesAlt || []).map(norm).includes(norm(f)));
-function sepDados(a) { const aso = etp(a).aso || {}; return { nome: str(a.nome), funcao: str(a.funcao), area: [a.area, a.subarea].filter(Boolean).join(' → '), unidade: str(a.unidade), abertoEm: str(a.abertoEm).slice(0, 10), asoApto: !!(aso.data && aso.apto !== false), asoData: str(aso.data), tamCamisa: str(((a.cand || {}).dados || {}).tamCamisa), tamCalca: str(((a.cand || {}).dados || {}).tamCalca), tamCalcado: str(((a.cand || {}).dados || {}).tamCalcado), mobilizado: !!fimMob(a), status: a.status === 'aberto' ? 'aberto' : str(a.status || 'fechado') }; }
+function sepDados(a) { const aso = etp(a).aso || {}; return { nome: str(a.nome), funcao: str(a.funcao), area: [a.area, a.subarea].filter(Boolean).join(' → '), unidade: str(a.unidade), abertoEm: str(a.abertoEm).slice(0, 10), asoApto: !!(aso.data && aso.apto !== false), asoData: str(aso.data), tamCamisa: str(((a.cand || {}).dados || {}).tamCamisa), tamCalca: str(((a.cand || {}).dados || {}).tamCalca), tamCalcado: str(((a.cand || {}).dados || {}).tamCalcado), inicioPrevisto: str((a.contrat || {}).inicio), podeContratar: !!(a.contrat || {}).liberado, mobilizado: !!fimMob(a), status: a.status === 'aberto' ? 'aberto' : str(a.status || 'fechado') }; }
 let sepT = null;
 function syncSep() {
   if (!PODE || !D.sepOk) return; clearTimeout(sepT);
@@ -510,6 +510,28 @@ async function aplicarVaga() {
     if (v.unidade) $('#n-un').value = v.unidade; if (v.pedidoCad && $('#n-ped')) $('#n-ped').value = v.pedidoCad; if (sal != null && $('#n-sal')) $('#n-sal').value = String(sal).replace('.', ',');
     exigAtual(true); const cs = document.querySelector('#body .cs'); if (cs) cs.insertAdjacentHTML('afterend', `<p class="note" style="background:#eef4ff;padding:8px;border-radius:8px">Contratação para a vaga <b>${esc(window.__vagaSel.nome)}</b>: função, área, unidade${sal != null ? ' e salário' : ''} já vêm da vaga. Falta o candidato.</p>`);
   } catch (e) { toast('Não foi possível ler a vaga.', 'bad'); }
+}
+/* ---------- liberação da contratação: exame marcado → "pode contratar" → EPIs separados para a data prevista ---------- */
+function contratBox(a, ro) {
+  const c = a.contrat || {}, aso = etp(a).aso || {}, ok = !!(aso.data && aso.apto !== false);
+  const passo = (t, feito, det) => `<div style="display:flex;gap:8px;align-items:center;padding:4px 0"><span class="badge ${feito ? 'b-ok' : 'b-mut'}">${feito ? '✓' : '·'}</span><span style="flex:1">${t}${det ? ' <span class="t2" style="color:var(--muted)">' + det + '</span>' : ''}</span></div>`;
+  const sep = (D.sep || {})[a.id] || {};
+  return `<h3>Contratação</h3><div class="card">
+    ${passo('Documentos conferidos', ADM.docsSt(a).faltam.length === 0, ADM.docsSt(a).faltam.length ? ADM.docsSt(a).faltam.length + ' faltando' : '')}
+    ${passo('Exame admissional marcado', !!(aso.agendado || aso.data), aso.agendado ? 'para ' + fmtD(aso.agendado) : '')}
+    ${passo('ASO apto', ok, aso.data ? (aso.apto === false ? 'INAPTO' : fmtD(aso.data)) : '')}
+    ${passo('Pode contratar (RH)', !!c.liberado, c.liberado ? 'liberado por ' + esc(c.por || '') + ' em ' + fmtD(c.em) : '')}
+    ${passo('EPIs separados pelo almoxarifado', Object.values(sep.marc || {}).filter(v => v === 'ok').length > 0, (Object.values(sep.marc || {}).filter(v => v === 'ok').length ? Object.values(sep.marc).filter(v => v === 'ok').length + ' item(ns) separado(s)' : '') + (c.inicio ? ' · previsto até ' + fmtD(c.inicio) : ''))}
+    <div class="grid2" style="margin-top:8px"><div><label for="c-ini">Início previsto do contratado</label><input type="date" id="c-ini" value="${esc(c.inicio || '')}" ${ro}></div>
+    <div style="align-self:end">${ro ? '' : c.liberado ? '<button class="btn sm ghost" id="c-des" type="button">Cancelar liberação</button>' : `<button class="btn primary" id="c-ok" type="button">Pode contratar</button>`}</div></div>
+    <p class="note" style="margin:6px 0 0">Ao liberar, o almoxarifado e o TST recebem o aviso para separar os EPIs até a data prevista.</p></div>`;
+}
+async function contratSalvar(a, lib) {
+  const ini = ($('#c-ini') || {}).value || '', aso = etp(a).aso || {};
+  if (lib && !(aso.data && aso.apto !== false) && !confirm('O ASO ainda não está apto/feito. Liberar a contratação mesmo assim?')) return;
+  if (lib && !ini && !confirm('Sem data de início prevista. Liberar assim mesmo?')) return;
+  const c = Object.assign({}, a.contrat, { inicio: ini }); if (lib === true) Object.assign(c, { liberado: true, por: MEU, em: new Date().toISOString().slice(0, 10), emTs: new Date().toISOString() }); if (lib === false) Object.assign(c, { liberado: false, por: '', em: '' });
+  try { await db.doc('admissoes/' + a.id).update({ contrat: c }); a.contrat = c; toast(lib === true ? 'Contratação liberada. Almoxarifado e TST foram avisados.' : lib === false ? 'Liberação cancelada.' : 'Data salva.', 'ok'); } catch (e) { toast('Não foi possível salvar.', 'bad'); }
 }
 async function criar() {
   const nome = $('#n-nome').value.trim().replace(/\s+/g, ' '), cpf = ADM.dig($('#n-cpf').value), tel = ADM.dig($('#n-tel').value), funcao = $('#n-fun').value.trim().toUpperCase(), areaId = $('#n-area').value;
@@ -740,6 +762,7 @@ async function detalhe(id, refresh) {
         ['Endereço', [dd.rua, dd.numero, dd.complemento, dd.bairro, dd.cidade && dd.cidade + '/' + dd.uf, dd.cep].filter(Boolean).join(', ')], ['Escolaridade', dd.escolaridade], ['PIS', dd.pis], ['Banco', [dd.banco, dd.agencia && 'ag. ' + dd.agencia, dd.conta && 'cc ' + dd.conta, dd.pix && 'PIX ' + dd.pix].filter(Boolean).join(' · ')],
         ['Tamanhos', `camisa ${dd.tamCamisa || '—'} · calça ${dd.tamCalca || '—'} · calçado ${dd.tamCalcado || '—'}`], ['Emergência', [dd.emergNome, dd.emergTel].filter(Boolean).join(' · ')], ['Dependentes', dd.dependentes]].filter(x => x[1]).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` : '<p class="note" style="margin:0">O candidato ainda não preencheu os dados.</p>'}</div>
     ${confBox(a, ro)}
+    ${contratBox(a, ro)}
     <h3>Etapas</h3>
     <div class="etf"><h4>ASO ${(e.aso || {}).data ? '<span class="badge b-ok">feito</span>' : ''}</h4><div class="grid2"><div><label for="e-asoag">Exame marcado para</label><input type="date" id="e-asoag" value="${esc((e.aso || {}).agendado || '')}" ${ro}></div><div><label for="e-aso">Data do ASO</label><input type="date" id="e-aso" value="${esc((e.aso || {}).data || '')}" ${ro}></div></div>
       ${(e.aso || {}).data ? `<p class="note" style="margin:6px 0 0">Vence em ${fmtD(addMonths(e.aso.data, 12))} (1 ano, automático).</p>` : ''}
@@ -806,6 +829,7 @@ async function detalhe(id, refresh) {
       if (a.funcionarioId) db.doc('funcionarios/' + a.funcionarioId).update({ situacao: 'Desistiu' }).catch(() => {});
       toast('Admissão cancelada.', 'ok'); fechar(); } catch (er) { toast('Não foi possível cancelar.', 'bad'); } }; }
   const af = $('#e-asof'); if (af) af.onclick = () => anexar(a, 'aso');
+  { const co = $('#c-ok'); if (co) co.onclick = () => contratSalvar(a, true); const cd = $('#c-des'); if (cd) cd.onclick = () => contratSalvar(a, false); const ci = $('#c-ini'); if (ci) ci.onchange = () => contratSalvar(a, null); }
   const inf = $('#e-intf'); if (inf) inf.onclick = () => anexar(a, 'integ');
   /* as datas e escolhas das etapas salvam sozinhas ao mudar (o salário continua no botão Salvar) */
   $$('#sheet input[id^="e-"], #sheet select[id^="e-"], #sheet textarea[id^="e-"]').filter(x => !['e-sal'].includes(x.id) && !x.disabled).forEach(x => x.addEventListener('change', async () => { if (await salvarEtapas(a, true)) { SUJO = false; toast('Salvo.', 'ok'); } }));
