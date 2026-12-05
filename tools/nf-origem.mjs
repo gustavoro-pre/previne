@@ -32,6 +32,12 @@ for (const f of xmls) {
   const n = +f.name.match(/NF (\d+)\.xml$/i)[1]; if (NF[n]) continue;
   try {
     const x = (await baixa(f.id)).toString('utf8'); lidos++;
+    if (/<InfNfse/.test(x)) { // padrão ABRASF (notas até jan/2026)
+      const tm = bloco(x, 'Tomador');
+      NF[n] = { n, emi: tag(x, 'DataEmissao').slice(0, 10), comp: tag(x, 'Competencia').slice(0, 10), vServ: +tag(x, 'ValorServicos') || 0, vLiq: +tag(x, 'ValorLiquidoNfse') || 0,
+        ret: 0, cnpj: tag(tm, 'Cnpj'), toma: tag(tm, 'RazaoSocial'), desc: tag(x, 'Discriminacao').replace(/\r/g, ''), loc: '', cStat: /NfseCancelamento|<tsStatusNfse>2/.test(x) ? 'CANCELADA' : '100', arq: f.id, fmt: 'abrasf' };
+      NF[n].ret = +(NF[n].vServ - NF[n].vLiq).toFixed(2); continue;
+    }
     const toma = bloco(x, 'toma');
     NF[n] = { n: +(tag(x, 'nNFSe') || n), emi: (tag(x, 'dhEmi') || tag(x, 'dhProc')).slice(0, 10), comp: tag(x, 'dCompet'), vServ: +tag(x, 'vServ') || 0, vLiq: +tag(x, 'vLiq') || 0,
       ret: +tag(x, 'vTotalRet') || 0, cnpj: tag(toma, 'CNPJ'), toma: tag(toma, 'xNome'), desc: tag(x, 'xDescServ').replace(/&#xD;|\r/g, ''), loc: tag(x, 'xLocPrestacao') || tag(x, 'xLocEmi'), cStat: tag(x, 'cStat'), arq: f.id };
@@ -41,7 +47,7 @@ console.log('NFS-e: arquivos', xmls.length, '· notas', Object.keys(NF).length, 
 
 // ---------- 2. portalRDO ----------
 const csvs = (await lista("name contains 'Acompanhamento' and trashed = false")).filter(f => /\.(csv|txt)$/i.test(f.name) && /apontamentos/i.test(f.name));
-const visto = new Set(); const BM = {}; const GM = {};
+const visto = new Set(); const BM = {}; const GM = {}; const RDO = {};
 const num = v => { const t = String(v ?? '').trim(); if (!t) return 0; return +(/,/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t) || 0; };
 for (const f of csvs) {
   let t = (await baixa(f.id)).toString('utf8'); if (t.includes('�')) t = (await baixa(f.id)).toString('latin1');
@@ -57,11 +63,15 @@ for (const f of csvs) {
     if (bm) { const o = BM[bm] = BM[bm] || { bm, contrato: ctr, ct: c[iCT], v: 0, rep: 0, meses: {}, grupos: {}, status: {}, rdo: {} };
       if (st === 'Apontamento Reprovado') o.rep += v; else { o.v += v; o.meses[mes] = (o.meses[mes] || 0) + v; o.grupos[g] = (o.grupos[g] || 0) + v; }
       o.status[st] = (o.status[st] || 0) + 1; if (c[iRDO]) o.rdo[c[iRDO]] = 1; }
+    if (c[iRDO]) { const r = RDO[c[iRDO]] = RDO[c[iRDO]] || { rdo: c[iRDO], bm, contrato: ctr, v: 0, rep: 0, meses: {}, grupos: {}, status: {}, ini: c[iD], fim: c[iD], n: 0 };
+      if (bm && !r.bm) r.bm = bm; r.n++; if (st === 'Apontamento Reprovado') r.rep += v; else { r.v += v; r.meses[mes] = (r.meses[mes] || 0) + v; r.grupos[g] = (r.grupos[g] || 0) + v; }
+      r.status[st] = (r.status[st] || 0) + 1; const di = `${yy}${mm}${dd}`; if (!r._i || di < r._i) { r._i = di; r.ini = c[iD]; } if (!r._f || di > r._f) { r._f = di; r.fim = c[iD]; } }
     const kg = [ctr, c[iCT], mes, g].join('|'); const o = GM[kg] = GM[kg] || { contrato: ctr, ct: c[iCT], mes, g, v: 0, min: 0, pd: {}, st: {} };
     o.st[st] = (o.st[st] || 0) + v; if (st !== 'Apontamento Reprovado') { o.v += v; o.min += num(c[iTT]); o.pd[c[iPN] + c[iD]] = 1; }
   }
 }
 for (const o of Object.values(BM)) { o.v = +o.v.toFixed(2); o.rdo = Object.keys(o.rdo).length; }
+for (const o of Object.values(RDO)) { o.v = +o.v.toFixed(2); o.rep = +o.rep.toFixed(2); delete o._i; delete o._f; }
 for (const o of Object.values(GM)) { o.pd = Object.keys(o.pd).length; o.v = +o.v.toFixed(2); }
 console.log('portalRDO: arquivos', csvs.length, '· linhas', visto.size, '· BMs', Object.keys(BM).length);
 
@@ -74,7 +84,7 @@ const est = (await db.doc('config/emails_estado').get()).data() || {};
 const BRO = []; for (const z of est.zips || []) { const c = await lerCache('emails_l2_' + z.id); if (c) BRO.push(...c.bro); }
 console.log('BROs (citações):', BRO.length);
 
-const out = JSON.stringify({ em: new Date().toISOString(), NF: Object.values(NF), BM: Object.values(BM), GM: Object.values(GM), BOL, BRO, csvs: csvs.map(f => f.name + ' ' + f.modifiedTime) });
+const out = JSON.stringify({ em: new Date().toISOString(), NF: Object.values(NF), BM: Object.values(BM), RDO: Object.values(RDO), GM: Object.values(GM), BOL, BRO, csvs: csvs.map(f => f.name + ' ' + f.modifiedTime) });
 const P = est.pastasAnexos || {}; const NOME = '_dados_origem_nf.json.gz';
 const ex = (await lista(`'${P._RES}' in parents and name = '${NOME}' and trashed = false`))[0];
 const media = { mimeType: 'application/gzip', body: Readable.from(zlib.gzipSync(Buffer.from(out))) };
