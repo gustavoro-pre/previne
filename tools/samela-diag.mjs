@@ -1,9 +1,8 @@
 import admin from 'firebase-admin';
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA || '{}')) });
-const db = admin.firestore();
-const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-const L = (await db.collection('admissoes').get()).docs.filter(d => /samela/.test(norm(d.data().nome)));
-console.log('admissões encontradas:', L.length);
-for (const d of L) { const a = d.data(); console.log(d.id, '| função:', a.funcao, '| vínculo:', a.vinculo, '| status:', a.status, '| textos:', Object.keys(a.textos || {}).join(','), '| assinar:', Object.keys(a.assinar || {}).join(','), '| cand.assin:', Object.keys((a.cand || {}).assin || {}).join(','), '| assinEmp:', Object.keys(a.assinEmp || {}).join(','), '| hist:', Object.keys(a.assinHist || {}).length); }
-const K = (await db.collection('kits').get()).docs.map(d => d.data()).filter(k => /eletric/i.test(norm(k.funcao) + ' ' + (k.funcoesAlt || []).join(' ')));
-console.log('kits de eletricista:', K.map(k => `${k.nome} (${(k.epis || []).length} itens; função ${k.funcao})`).join(' | '));
+const db = admin.firestore(); const a = (await db.doc('admissoes/7x2mgavmatknziadkb59').get()).data();
+const as = (a.cand || {}).assin || {};
+console.log('assinar:', Object.entries(a.assinar || {}).map(([k, v]) => `${k}(v=${v.v},hash=${String(v.hash).slice(0, 8)})`).join(' ; '));
+console.log('cand.assin:', Object.entries(as).map(([k, v]) => `${k}(hash=${String(v.hash).slice(0, 8)}, em=${v.em})`).join(' ; '));
+console.log('assinEmp:', Object.keys(a.assinEmp || {}).join(','), '| cand.em:', (a.cand || {}).em);
+console.log('textos:', Object.entries(a.textos || {}).map(([k, v]) => `${k}(hash=${String(v.hash).slice(0, 8)})`).join(' ; '));
