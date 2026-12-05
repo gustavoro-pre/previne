@@ -20,5 +20,11 @@ if (process.env.CA_TOTP && /dois fatores|autenticaç/i.test(await p.locator('bod
 const u = new URL(p.url()); const txt = (await p.locator('body').innerText().catch(() => '')).slice(0, 4000);
 console.log('endereço após login:', u.hostname + u.pathname);
 console.log('mensagem:', (txt.match(/(senha|inválid|incorret|código|verifica|captcha|bloquead|autenticaç|dois fatores)[^\n]{0,90}/i) || ['nenhuma'])[0]);
+await p.goto('https://pro.contaazul.com/#/ca/compras/notas-de-compras', { waitUntil: 'networkidle' }).catch(() => {}); await p.waitForTimeout(8000);
+console.log('tela de notas de compra:', new URL(p.url()).pathname + new URL(p.url()).hash);
+const corpo = await p.locator('body').innerText().catch(() => ''); const linhas = await p.locator('tr').count();
+console.log('linhas na tabela:', linhas, '| aparece "A informar":', (corpo.match(/A informar/g) || []).length, '| outras situações:', [...new Set((corpo.match(/\b(Informada|Confirmada|Recusada|Desconhecida|Ciência|Importada|Lançada)\b/gi) || []))].join(','));
+console.log('botões por linha:', await p.locator('tr').nth(1).locator('a, button, [role=button], svg').count());
+console.log('permissão negada:', /sem permiss|não tem permiss|acesso negado/i.test(corpo));
 const menu = await p.locator('a, button').allInnerTexts().catch(() => []); console.log('menu:', [...new Set(menu.map(x => x.trim()).filter(x => x && x.length < 35))].slice(0, 50).join(' | '));
 await b.close();
