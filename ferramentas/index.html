@@ -3070,7 +3070,7 @@ function termoEpiInto(P, f) {
   const tentar = async () => {
     if (!(typeof db !== 'undefined' && db && S.trOk && Date.now() - t0 > 1500)) { if (Date.now() - t0 > 45000) return fim({ erro: 'Não carregou os treinamentos a tempo.' }); return setTimeout(tentar, 400); }
     try {
-      const regs = ids.map(id => S.tr.find(r => r.id === id)).filter(Boolean); if (!regs.length) return fim({ erro: 'Certificado não encontrado.' });
+      const regs = (await Promise.all(ids.map(async id => S.tr.find(r => r.id === id) || await db.doc('treinamentos/' + id).get().then(x => x.exists ? Object.assign({ id: x.id }, x.data()) : null).catch(() => null)))).filter(Boolean); if (!regs.length) return fim({ erro: 'Certificado não encontrado.' });
       await loadPDF(); const rr = await Promise.all(regs.map(async r => Object.assign({}, r, { __hash: await certHash(r) })));
       const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'landscape' }); certsComLista(doc, rr, false);
       fim({ b64: doc.output('datauristring').split(',')[1] });
