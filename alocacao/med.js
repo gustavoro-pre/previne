@@ -227,7 +227,7 @@ if (typeof window !== 'undefined') (() => {
   /* vínculo PN → funcionário do portal: mapa manual > matrícula > nome */
   function acharFunc(pn, nome) {
     if (M.mapa[pn]) return M.mapa[pn];
-    let f = D.func.find(x => String(x.pn || x.matriculaAM || '').replace(/\D/g, '') === pn || String(x.matricula || '').replace(/\D/g, '') === pn);
+    let f = D.func.find(x => String(x.pn || x.matriculaAM || '').replace(/\D/g, '') === pn || String(x.matCliente || '').replace(/\D/g, '') === pn || String(x.matricula || '').replace(/\D/g, '') === pn);
     if (!f && nome) { const n = MEDC.nk(nome); const c = D.func.filter(x => MEDC.nk(x.nome) === n); if (c.length === 1) f = c[0]; }
     return f ? f.id : '';
   }

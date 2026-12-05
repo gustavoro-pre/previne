@@ -1,0 +1,21 @@
+name: Planilha de vencimento de ASO e integração
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  venc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 googleapis exceljs --no-audit --no-fund >/dev/null
+          node venc-aso.mjs
