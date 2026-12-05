@@ -25,6 +25,13 @@ const porCpf = new Map(F.filter(f => so(f.cpf).length === 11).map(f => [so(f.cpf
 const idDe = k => { k = String(k || ''); if (k.startsWith('cpf_')) return porCpf.get(k.slice(4)); const i = k.slice(2); return ids.has(i) ? i : (ids.has(k) ? k : null); };
 let docsMat = 0;
 for (const tipo of ['INTEGRACAO', 'ASO', 'DOCUMENTOS PESSOAIS', 'CRC', 'FICHA EPI', 'TERMO EPI', 'TAKE CARE', 'SAFETY', 'ORDEM DE SERVICO', 'CERTIFICADO']) (await db.collection('drive_inv').where('tipo', '==', tipo).select('pkey', 'tx', 'salario').get()).forEach(d => { const o = d.data(); if (!o.pkey || o.salario) return; const id = idDe(o.pkey); if (!id) return; const ms = [...new Set((String(o.tx || '').match(/(?<!\d)700\d{5}(?!\d)/g) || []))]; if (ms.length !== 1) return; const c = pnC(ms[0]); c.fids.add(id); c.fontes.add('documento do Drive'); docsMat++; });
+{ // diagnóstico (só contagens): onde aparece 700xxxxx no inventário, qualquer tipo
+  const por = {}; let semPessoa = 0;
+  for (const tipo of ['CRC', 'DOCUMENTOS PESSOAIS', 'FICHA EPI', 'TERMO EPI', 'ORDEM DE SERVICO', 'INTEGRACAO', 'ASO', 'LISTA FUNCIONARIOS', 'MEDICAO', 'PONTO', 'ROLETA', 'CERTIFICADO', 'NR', 'TAKE CARE', 'SAFETY']) { let n = 0, np = 0; (await db.collection('drive_inv').where('tipo', '==', tipo).select('pkey', 'tx').get()).forEach(d => { const o = d.data(); const ms = String(o.tx || '').match(/(?<!\d)700\d{5}(?!\d)/g); if (ms) { n++; if (!o.pkey) np++; } }); por[tipo] = n + '/' + np; }
+  console.log('docs com 700xxxxx por tipo (total/sem pessoa):', JSON.stringify(por));
+  const pre = {}; (await db.collection('med_mes').select('pn').get()).forEach(d => { const p = so(d.data().pn); const k = p.length + ':' + p.slice(0, 3); pre[k] = (pre[k] || 0) + 1; }); console.log('PN no med_mes (tamanho:3 primeiros):', JSON.stringify(Object.fromEntries(Object.entries(pre).sort((a, b) => b[1] - a[1]).slice(0, 8))));
+  const em = await db.collection('cache').doc('emails').get(); console.log('cache de e-mails existe:', em.exists);
+}
 console.log('documentos do Drive com matrícula 700… (uma por documento):', docsMat);
 // resolve PN -> funcionário
 const por = new Map(); let amb = 0, semAch = 0; const pnsSem = [];

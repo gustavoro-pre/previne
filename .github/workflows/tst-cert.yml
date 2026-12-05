@@ -1,0 +1,27 @@
+name: TST nos certificados do EaD (teste ou gravar)
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: teste ou gravar
+        default: teste
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Diagnóstico
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: ${{ inputs.modo }}
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 --no-audit --no-fund >/dev/null
+          node tst-cert.mjs
