@@ -143,4 +143,13 @@ if (finR.length) {
   }
   await estPrRef.set({ ids: mP.map(d => d.id) });
 }
+// treinamentos feitos pelo aluno (o app do aluno não grava _upd): marca _upd para aparecerem nas listas em cache (matrículas concluídas nos últimos 10 dias)
+try {
+  const desde = new Date(Date.now() - 10 * 86400000).toISOString(); let n = 0;
+  const ms = await db.collection('matriculas').where('concluidoEm', '>=', desde).get();
+  for (const m of ms.docs) { const r = db.doc('treinamentos/ead_' + m.id); const sn = await r.get(); if (!sn.exists) continue; const u = sn.data()._upd; const ut = sn.updateTime.toMillis();
+    if (!u || ut - u.toMillis() > 5000) { await r.update({ _upd: admin.firestore.FieldValue.serverTimestamp() }); n++; } }
+  if (n) console.log('treinamentos do aluno marcados:', n);
+} catch (e) { console.log('marcar _upd dos treinamentos do aluno falhou:', String(e.message || e).slice(0, 120)); }
+
 console.log('ok');
