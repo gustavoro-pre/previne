@@ -1,4 +1,4 @@
-name: Soldador: matriz e kit de EPI
+name: Soldador - matriz e kit de EPI
 on:
   workflow_dispatch:
     inputs:
