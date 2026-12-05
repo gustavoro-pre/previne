@@ -262,7 +262,7 @@ onAuthStateChanged(auth, async u => {
   const perf = await lerDoc('usuarios/' + u.uid);
   if (!perf) return telaErro();
   const d = perf.exists() ? perf.data() : null;
-  if (!d && !perf.__srv) return telaErro();
+  if ((!d || d.ativo === false) && !perf.__srv) return telaErro(); /* só mostra 'Acesso não liberado' com a resposta do servidor (o cache do aparelho pode estar velho) */
   if (!d || d.ativo === false) return telaSemAcesso(u);
   if (d.papel === 'funcionario') { location.replace(new URL('./aluno/', import.meta.url).href); return; }
   const pm = papelNoModulo(d);
