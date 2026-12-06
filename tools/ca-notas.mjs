@@ -1,0 +1,20 @@
+// Teste de login no Conta Azul pela tela (somente leitura): diz se entrou, se pediu código, e procura a área de notas de compra. Log sem dados de pessoas.
+import { chromium } from 'playwright'; import crypto from 'crypto';
+const b32 = t => { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = ''; for (const c of t.toUpperCase().replace(/[^A-Z2-7]/g, '')) bits += A.indexOf(c).toString(2).padStart(5, '0'); const o = []; for (let i = 0; i + 8 <= bits.length; i += 8) o.push(parseInt(bits.slice(i, i + 8), 2)); return Buffer.from(o); };
+const totp = k => { const c = Buffer.alloc(8); c.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000))); const h = crypto.createHmac('sha1', b32(k)).update(c).digest(); const o = h[19] & 15; return String(((h.readUInt32BE(o) & 0x7fffffff) % 1e6)).padStart(6, '0'); };
+const U = process.env.CA_USUARIO, S = process.env.CA_SENHA; import fs from 'fs'; fs.mkdirSync('/tmp/saida', { recursive: true });
+const b = await chromium.launch(); const ctx = await b.newContext({ locale: 'pt-BR', viewport: { width: 1400, height: 900 } }); const p = await ctx.newPage();
+await p.goto('https://app.contaazul.com/', { waitUntil: 'networkidle' });
+await p.locator('input[type="email"], input[name*="mail" i], input[type="text"]').first().fill(U); await p.locator('input[type="password"]').first().fill(S);
+await p.getByRole('button', { name: /entrar|acessar|login/i }).first().click(); await p.waitForTimeout(9000);
+if (/dois fatores|autenticaç/i.test(await p.locator('body').innerText().catch(() => ''))) { const ins = p.locator('input:visible'); const cod = totp(process.env.CA_TOTP); if (await ins.count() >= 6) { for (let i = 0; i < 6; i++) await ins.nth(i).fill(cod[i]); } else await ins.first().fill(cod); await p.getByRole('button', { name: /autenticar|confirmar|verificar/i }).first().click().catch(() => {}); await p.waitForTimeout(10000); }
+await p.goto('https://pro.contaazul.com/#/ca/compras/notas-de-compras', { waitUntil: 'networkidle' }); await p.waitForTimeout(6000);
+console.log('logado:', /pro\.contaazul|app\.contaazul/.test(p.url()));
+const r = await p.evaluate(async () => { const d = new Date(), ini = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1, 3); let out = [], pg = 1; for (;;) { const r = await fetch('https://services.contaazul.com/app/productinvoice/v1/imported?page=' + pg + '&pageSize=100&modifiedAfter=' + ini, { credentials: 'include' }); if (!r.ok) return { erro: r.status }; const j = await r.json(); const L = j.items || j.content || j.data || (Array.isArray(j) ? j : []); out = out.concat(L); if (L.length < 100) break; pg++; } return { out }; });
+if (r.erro) { console.log('erro ao listar:', r.erro); await b.close(); process.exit(0); }
+const out = r.out; console.log('notas no mês:', out.length, '| campos:', Object.keys(out[0] || {}).join(','));
+const pend = out.filter(x => !x.purchaseId && x.status === 'ACKNOWLEDGED'); console.log('pendentes (sem purchaseId, ACKNOWLEDGED):', pend.length, '| já geradas:', out.filter(x => x.purchaseId).length, '| canceladas:', out.filter(x => x.status === 'CANCELED').length);
+for (const x of pend) { const chave = String(x.invoiceId || '').replace(/^NFe/, ''); x.xmlNat = await p.evaluate(async c => { const r = await fetch('https://services.contaazul.com/app/invoice/import/purchase/download/' + c + '.xml', { credentials: 'include' }); if (!r.ok) return 'erro ' + r.status; const t = await r.text(); return (t.match(/<natOp>([^<]*)/) || [])[1] || '?'; }, chave); }
+const naoCompra = /RETORNO|REMESSA|DEVOLU|CONSERTO|BONIFICA|COMODATO/i; console.log('pendentes que NÃO são compra (retorno/remessa etc.):', pend.filter(x => naoCompra.test(x.xmlNat || '')).length);
+fs.writeFileSync('/tmp/saida/notas.json', JSON.stringify(pend.map(x => ({ emissao: x.emission && new Date(x.emission).toISOString().slice(0, 10), fornecedor: x.recipient, serie: x.serie, numero: x.number, valor: x.value, natOp: x.xmlNat, invoiceId: x.invoiceId })), null, 1)); console.log('lista gravada no artefato');
+await b.close();
