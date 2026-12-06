@@ -2,7 +2,7 @@
 import { chromium } from 'playwright';
 const U = process.env.RHID_USUARIO, S = process.env.RHID_SENHA;
 const b = await chromium.launch(); const ctx = await b.newContext({ locale: 'pt-BR' }); const p = await ctx.newPage(); let reqInfo = null, det = null;
-const vistos = new Set(); p.on('request', r => { const u = new URL(r.url()); if (/shift/i.test(u.pathname)) vistos.add(r.method() + ' ' + u.pathname.replace(/\d+/g, 'N')); if (/shift\.svc\/a(\?|$)/.test(u.pathname + u.search) && /draw=|length=/.test(u.search) && !reqInfo) reqInfo = { url: r.url(), headers: r.headers() }; });
+const vistos = new Set(); p.on('request', r => { const u = new URL(r.url()); if (/shift/i.test(u.pathname)) vistos.add(r.method() + ' ' + u.pathname.replace(/\d+/g, 'N')); if (/shift\.svc\/a_status_reduced\/ativo/.test(u.pathname) && !reqInfo) reqInfo = { url: r.url(), headers: r.headers() }; });
 p.on('response', async r => { const u = new URL(r.url()); if (/shift\.svc\/a\/\d+$/.test(u.pathname)) { try { det = JSON.parse(await r.text()); } catch {} } });
 await p.goto('https://www.rhid.com.br/v2/#/login', { waitUntil: 'networkidle' });
 await p.locator('input[type="email"], input[type="text"]').first().fill(U); await p.locator('input[type="password"]').first().fill(S);
