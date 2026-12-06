@@ -11,9 +11,10 @@ console.log('login UI:', loginReq && loginReq.url.replace(/^https?:\/\/[^/]+/, '
 const sw = JSON.parse(await (await ctx.request.get('https://www.rhid.com.br/v2/swagger.svc/swagger.json')).text());
 const ap = sw.paths['/apuracao_ponto'].get; console.log('SWAGGER /apuracao_ponto params:', JSON.stringify((ap.parameters || []).map(x => ({ n: x.name, in: x.in, t: x.type, req: x.required, d: (x.description || '').slice(0, 80) }))));
 console.log('SWAGGER resp:', JSON.stringify(ap.responses).slice(0, 600));
-let tok = null; try { const j = JSON.parse(loginRes.t); tok = j.accessToken || j.token || j.access_token || (j.data && (j.data.token || j.data.accessToken)); } catch {}
-console.log('token no login da UI:', !!tok);
-const hoje = new Date(); const ate = ATE || hoje.toISOString().slice(0, 10), de = DE || new Date(hoje - 30 * 864e5).toISOString().slice(0, 10);
-const qs = new URLSearchParams({ idPerson: PID, startDate: de, endDate: ate, dataInicial: de, dataFinal: ate }).toString();
-for (const [nome, hdr] of [['cookie-sessão', {}], ['Bearer', tok ? { Authorization: 'Bearer ' + tok } : null]]) { if (!hdr) continue; const r = await ctx.request.get('https://www.rhid.com.br/v2/api.svc/apuracao_ponto?' + qs, { headers: hdr }); const t = await r.text(); console.log('GET apuracao_ponto via', nome, '->', r.status(), t.length, 'bytes |', t.slice(0, 400).replace(/\s+/g, ' ')); }
+let tok = null, dk = []; try { const j = JSON.parse(loginRes.t); const D = j.Data || j.data || j; dk = Object.keys(D || {}); tok = D.accessToken || D.token || D.AccessToken || D.Token || D.access_token; } catch {}
+console.log('Data (chaves):', dk.join(','), '| token:', !!tok);
+const hoje = new Date(); const ate = process.env.ATE || hoje.toISOString().slice(0, 10), de = process.env.DE || new Date(hoje - 30 * 864e5).toISOString().slice(0, 10);
+const qs = new URLSearchParams({ dataIni: de, dataFinal: ate, idPerson: PID }).toString(); let regs = null;
+for (const [nome, hdr] of [['raw', { Authorization: tok }], ['Bearer', { Authorization: 'Bearer ' + tok }]]) { if (!tok) break; const r = await ctx.request.get('https://www.rhid.com.br/v2/api.svc/apuracao_ponto?' + qs, { headers: hdr }); const t = await r.text(); console.log('GET apuracao_ponto', nome, '->', r.status(), t.length, 'bytes |', t.slice(0, 200).replace(/\s+/g, ' ')); if (r.status() === 200 && !regs) { try { let j = JSON.parse(t); if (typeof j === 'string') j = JSON.parse(j); regs = j.data || j; } catch {} } }
+if (regs && regs.length) { console.log('dias:', regs.length, '| CHAVES:', Object.keys(regs[0]).join(',')); const mask = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, /^(name|pis|cpf|nome)$/i.test(k) ? '***' : v])); console.log('REG0:', JSON.stringify(mask(regs[0])).slice(0, 2500)); console.log('REG1:', JSON.stringify(mask(regs[1] || {})).slice(0, 2500)); }
 await b.close();
