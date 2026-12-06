@@ -8,6 +8,9 @@ on:
       recibo:
         description: id do PDF do Recibo de Pagamento no Drive compartilhado
         default: '1DvRGqObnLdC0CGHMXPpmum7AEAhtJESy'
+      diag:
+        description: '1 = só diagnóstico'
+        default: ''
       modo:
         description: teste ou gravar
         default: 'teste'
@@ -29,6 +32,7 @@ jobs:
           EXTRATO_ID: ${{ inputs.extrato }}
           RECIBO_ID: ${{ inputs.recibo }}
           MODO: ${{ inputs.modo }}
+          DIAG: ${{ inputs.diag }}
         run: |
           cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 pdfjs-dist@3.11.174 --no-audit --no-fund >/dev/null
           node folha-import.mjs

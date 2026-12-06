@@ -13,6 +13,11 @@ const baixa = async id => Buffer.from((await drive.files.get({ fileId: id, alt: 
 const leItens = async buf => { const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf), useSystemFonts: true, isEvalSupported: false }).promise; const pages = []; for (let i = 1; i <= pdf.numPages; i++) { const tc = await (await pdf.getPage(i)).getTextContent(); pages.push(tc.items.map(t => ({ x: t.transform[4], y: t.transform[5], s: t.str }))); } return pages; };
 const FUNC = (await db.collection('funcionarios').get()).docs.map(d => ({ id: d.id, ...d.data() }));
 const now = new Date().toISOString(), por = 'robô (importação de ' + now.slice(0, 10) + ')';
+if (process.env.DIAG) {
+  const fi = (await db.collection('folha_imp').get()).docs.map(d => d.id + ': ' + [d.data().arquivo, 'n=' + d.data().n, d.data().em, d.data().por].join(' | ')); console.log('DIAG folha_imp:\n' + fi.join('\n'));
+  const cc = (await db.collection('contracheques').get()).docs.map(d => d.data()); const g = {}; cc.forEach(x => { const k = `${x.comp}/${x.tipo}/${x.atual ? 'atual' : 'antigo'}`; g[k] = (g[k] || 0) + 1; }); console.log('DIAG contracheques por comp/tipo:', JSON.stringify(g));
+  if (REC) { const pdf = await pdfjs.getDocument({ data: new Uint8Array(await baixa(REC)), useSystemFonts: true, isEvalSupported: false }).promise; for (const pn of [1, 2, pdf.numPages]) { const tc = await (await pdf.getPage(pn)).getTextContent(); const L = {}; tc.items.forEach(t => { const y = Math.round(t.transform[5] / 3); (L[y] = L[y] || []).push({ x: t.transform[4], s: t.str }); }); const T = Object.keys(L).map(Number).sort((a, b) => b - a).map(y => L[y].sort((a, b) => a.x - b.x).map(o => o.s).join('   ')).filter(l => l.trim()); console.log('DIAG página', pn, 'linhas:', T.length); T.filter(l => /quido|Total|Venc|Desc|Admiss|Filial|compet|Recibo|Pagamento|13|Parcela|Adiant/i.test(l)).slice(0, 14).forEach(l => console.log('  >', l.replace(/\d/g, '#').replace(/[A-ZÀ-Ú]{3,}( [A-ZÀ-Ú]{2,})+/g, m => m.length > 22 ? '<NOME>' : m).slice(0, 150))); } }
+}
 /* ---------- 1) EXTRATO ---------- */
 if (EXT) {
   const buf = await baixa(EXT); const r = folhaParse(await leItens(buf)); console.log('EXTRATO: competência', r.comp, '| tipo', r.tipo, '| CNPJ ok:', soDig(r.cnpj) === '03052261000143', '| funcionários:', r.func.length, '| proventos:', Math.round(r.totalProv));
