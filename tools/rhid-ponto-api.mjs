@@ -18,6 +18,7 @@ const analisa = d => { const t = (d.listAfdtManutencao || []).filter(x => !x.ocu
 // 1) pessoa pedida
 const um = await ap(PID); if (um) { console.log('=== pessoa', PID, '| período', DE, 'a', ATE, '| dias:', um.length); um.map(analisa).filter(x => x.prev > 0 || x.extra > 0).forEach(x => console.log(`DIA ${x.data} jornada[${x.jornada}] prev=${hm(x.prev)} ent=${x.ent} sai=${x.sai} trab=${hm(x.trab)} extraRHiD=${hm(x.extra)} atrasoEnt=${hm(x.atraso)} faltaAtraso=${hm(x.faltaAtraso)} INDEVIDO=${hm(x.indevido)} horário=${x.shift} | ${x.motivo}`)); }
 // 2) varredura
+if (process.env.SO_PESSOA === '1') { await b.close(); process.exit(0); }
 const geral = []; let falhou = 0;
 for (const pe of pessoas) { const r = await ap(pe.id); if (!r) { falhou++; continue; } const dias = r.map(analisa).filter(x => x.indevido >= 10); if (dias.length) geral.push({ id: pe.id, nome: pe.name, matricula: pe.registration || pe.codigo || '', dias }); }
 const totMin = geral.reduce((s, g) => s + g.dias.reduce((a, d) => a + d.indevido, 0), 0), totDias = geral.reduce((s, g) => s + g.dias.length, 0);
