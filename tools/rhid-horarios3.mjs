@@ -11,9 +11,10 @@ for (const id of [73, 86, 77, 81, 72]) {
   const o = det && (det.data && !Array.isArray(det.data) ? det.data : det); if (!o) { console.log('## horário', id, ': sem dados'); continue; }
   console.log(`\n## horário ${id}: ${o.name} | tipo=${o.type} | ciclos=${o.cycles} | tipoFaixaHoraExtra=${o.tipoFaixaHoraExtra} | penalidade=${o.paramPenalidade}`);
   const par = Array.isArray(o.parameter) ? o.parameter : []; if (id === 73) console.log('chaves de um parâmetro:', Object.keys(par[0] || {}).join(','), '| chaves de faixaExtra:', Object.keys((o.faixaExtra || [])[0] || {}).join(','));
-  const ativos = par.filter(x => x && typeof x === 'object'); const resumo = a => Object.entries(a).filter(([k, v]) => v !== null && v !== 0 && v !== false && v !== '' && !/^(id|idShift|excluded)$/i.test(k)).map(([k, v]) => k + '=' + String(v).slice(0, 18)).join(' ');
-  const un = new Map(); ativos.forEach(x => { const k = resumo(x).replace(/\b(dia|day|diaSemana|weekday)\w*=\S+/gi, ''); un.set(k, (un.get(k) || 0) + 1); });
-  [...un.entries()].slice(0, 6).forEach(([k, n]) => console.log(`  param x${n}: ${k}`.slice(0, 700)));
-  (o.faixaExtra || []).forEach((f, i) => console.log(`  faixaExtra ${i + 1}: ${resumo(f)}`.slice(0, 400)));
+  const sel = x => { const v = x.valueN ?? x.valueB ?? x.valueS; const op = (x.options || []).find(q => (q.value ?? q.id ?? q.key) == v); return (op ? (op.label || op.name || op.text || op.description) : v); };
+  const todos = par.map(x => `${x.order}.${x.name}=${sel(x)}`); if (id === 73) console.log('TODOS (' + todos.length + '): ' + todos.join(' ; ').slice(0, 6000));
+  else { const base = par.map(x => `${x.order}.${x.name}=${sel(x)}`); console.log('IGUAL AO 73?', JSON.stringify(base) === JSON.stringify((globalThis.b73 || []))); }
+  if (id === 73) globalThis.b73 = par.map(x => `${x.order}.${x.name}=${sel(x)}`);
+  if (id === 73) console.log('detalheFaixaExtra[0]:', JSON.stringify((o.faixaExtra || [])[0]?.detalheFaixaExtra).slice(0, 1200));
 }
 await b.close();
