@@ -2,13 +2,14 @@
 import { chromium } from 'playwright';
 const U = process.env.RHID_USUARIO, S = process.env.RHID_SENHA;
 const b = await chromium.launch(); const ctx = await b.newContext({ locale: 'pt-BR' }); const p = await ctx.newPage(); let reqInfo = null, det = null;
-p.on('request', r => { const u = new URL(r.url()); if (/shift\.svc\/a\?/.test(u.pathname + u.search) && !reqInfo) reqInfo = { url: r.url(), headers: r.headers() }; });
+const vistos = new Set(); p.on('request', r => { const u = new URL(r.url()); if (/shift/i.test(u.pathname)) vistos.add(r.method() + ' ' + u.pathname.replace(/\d+/g, 'N')); if (/shift\.svc\/a(\?|$)/.test(u.pathname + u.search) && /draw=|length=/.test(u.search) && !reqInfo) reqInfo = { url: r.url(), headers: r.headers() }; });
 p.on('response', async r => { const u = new URL(r.url()); if (/shift\.svc\/a\/\d+$/.test(u.pathname)) { try { det = JSON.parse(await r.text()); } catch {} } });
 await p.goto('https://www.rhid.com.br/v2/#/login', { waitUntil: 'networkidle' });
 await p.locator('input[type="email"], input[type="text"]').first().fill(U); await p.locator('input[type="password"]').first().fill(S);
 await p.getByRole('button', { name: /entrar/i }).click(); await p.waitForTimeout(7000);
 await p.goto('https://www.rhid.com.br/v2/#/list/shift', { waitUntil: 'networkidle' }); await p.waitForTimeout(4000);
 let lista = []; if (reqInfo) { const u = new URL(reqInfo.url); u.searchParams.set('start', '0'); u.searchParams.set('length', '500'); const h = { ...reqInfo.headers }; delete h['content-length']; try { lista = JSON.parse(await (await ctx.request.get(u.toString(), { headers: h })).text()).data || []; } catch {} }
+console.log('chamadas shift:', [...vistos].join(' , '), '| reqInfo:', !!reqInfo);
 console.log('horários na lista:', lista.length);
 const sel = x => { const v = x.valueN ?? x.valueB ?? x.valueS; const op = (x.options || []).find(q => (q.value ?? q.id ?? q.key) == v); return op ? (op.label || op.name || op.text || op.description || v) : v; };
 const cat = new Map(), falhas = [], res = [];
