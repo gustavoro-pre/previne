@@ -10,6 +10,7 @@ permissions:
 jobs:
   t:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,7 +19,8 @@ jobs:
       - env:
           RHID_USUARIO: ${{ secrets.RHID_USUARIO }}
           RHID_SENHA: ${{ secrets.RHID_SENHA }}
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           PID_RHID: ${{ inputs.pid }}
         run: |
-          cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 firebase-admin@12 googleapis --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
           node rhid-ponto-api.mjs
