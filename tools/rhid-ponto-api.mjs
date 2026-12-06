@@ -11,7 +11,7 @@ console.log('login UI:', loginReq && loginReq.url.replace(/^https?:\/\/[^/]+/, '
 const sw = JSON.parse(await (await ctx.request.get('https://www.rhid.com.br/v2/swagger.svc/swagger.json')).text());
 const ap = sw.paths['/apuracao_ponto'].get; console.log('SWAGGER /apuracao_ponto params:', JSON.stringify((ap.parameters || []).map(x => ({ n: x.name, in: x.in, t: x.type, req: x.required, d: (x.description || '').slice(0, 80) }))));
 console.log('SWAGGER resp:', JSON.stringify(ap.responses).slice(0, 600));
-let tok = null, dk = []; try { const j = JSON.parse(loginRes.t); const D = j.Data || j.data || j; dk = Object.keys(D || {}); tok = D.accessToken || D.token || D.AccessToken || D.Token || D.access_token; } catch {}
+let tok = null, dk = []; try { const j = JSON.parse(loginRes.t); let D = j.Data ?? j.data ?? j; if (typeof D === 'string') { try { const q = JSON.parse(D); D = q; } catch { tok = D; } } if (!tok && D && typeof D === 'object') { dk = Object.keys(D); tok = D.accessToken || D.token || D.AccessToken || D.Token || D.access_token; } console.log('Data tipo:', typeof (j.Data ?? j.data), '| tamanho:', String(j.Data ?? '').length, '| parece JWT:', /^eyJ/.test(String(j.Data ?? ''))); } catch (e) { console.log('erro parse login:', e.message); }
 console.log('Data (chaves):', dk.join(','), '| token:', !!tok);
 const hoje = new Date(); const ate = process.env.ATE || hoje.toISOString().slice(0, 10), de = process.env.DE || new Date(hoje - 30 * 864e5).toISOString().slice(0, 10);
 const qs = new URLSearchParams({ dataIni: de, dataFinal: ate, idPerson: PID }).toString(); let regs = null;
