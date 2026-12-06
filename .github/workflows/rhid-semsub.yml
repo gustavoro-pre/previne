@@ -1,0 +1,20 @@
+name: Funcionários sem subárea (leitura, planilha restrita)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          RHID_USUARIO: ${{ secrets.RHID_USUARIO }}
+          RHID_SENHA: ${{ secrets.RHID_SENHA }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 firebase-admin@12 googleapis --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          node rhid-semsub.mjs
