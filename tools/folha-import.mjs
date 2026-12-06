@@ -71,7 +71,7 @@ if (REC) {
   itens.forEach(x => { x.f = casar(x); }); const tipos = {}; itens.forEach(x => { tipos[x.tipo] = (tipos[x.tipo] || 0) + 1; });
   console.log(`RECIBOS: páginas ${pdf.numPages} | recibos ${itens.length} | cabeçalhos ${JSON.stringify([...new Set(itens.map(x => x.fl))])} | tipos ${JSON.stringify(tipos)} | competências ${[...new Set(itens.map(x => x.comp).filter(Boolean))].join(',')} | ligados ao cadastro ${itens.filter(x => x.f).length} | sem cadastro ${itens.filter(x => !x.f).length} | sem valor líquido (não comunicado) ${itens.filter(x => x.liq == null && x.tipo !== 'comunicado').length}`);
   if (GRAVAR) {
-    const jaArq = (await db.collection('cc_arq').where('nome', '==', nomeArq).where('bytes', '==', buf.length).get()).docs[0]; let aid;
+    const jaArq = (await db.collection('cc_arq').where('bytes', '==', buf.length).get()).docs[0]; let aid;
     if (jaArq) { aid = jaArq.id; console.log('arquivo já estava guardado; reaproveitando.'); } else { const PARTE = 700000, aref = db.collection('cc_arq').doc(); aid = aref.id; const b64 = buf.toString('base64'), partes = Math.ceil(b64.length / PARTE); for (let i = 0; i < partes; i++) await db.doc(`cc_arq/${aid}/p/${i}`).set({ i, d: b64.slice(i * PARTE, (i + 1) * PARTE) }); await aref.set({ nome: nomeArq, bytes: buf.length, partes, recibos: itens.length, em: now, por }); }
     let n = 0, dup = 0, corr = 0, fix = 0; const vazios = (await db.collection('contracheques').where('comp', '==', '').get()).docs.filter(d => d.data().origem === nomeArq || str(d.data().origem).startsWith('Recibo de Pagamento'));
     const usados = new Set(); console.log('RECIBOS com mês vazio vindos deste arquivo:', vazios.length);
