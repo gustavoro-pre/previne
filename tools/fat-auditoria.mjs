@@ -79,4 +79,25 @@ if (quer('mail')) {
   const dl = ((await lerCache('drivelista')) || []).filter(x => /ROLETA|PONTO|MEDICAO|LISTA FUNC|BOLETIM|HH/i.test((x.tipo || '') + ' ' + (x.nome || x.n || '')));
   console.log('arquivos do Drive ligados à medição:', dl.length); await grava('drive_med', dl);
 }
+
+// 5. listas de funcionários por área (xlsx) e folhas de ponto do RHiD (PDF → texto)
+if (quer('lst')) {
+  const ExcelJS = (await import('exceljs')).default;
+  const fs2 = (await lista("name contains 'LISTA' and name contains 'FUNCION' and trashed = false")).filter(f => /\.xlsx$/i.test(f.name) && !/^~\$/.test(f.name));
+  const out = [];
+  for (const f of fs2) { try { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await baixa(f.id)); const abas = {};
+      for (const ws of wb.worksheets) { const R = []; ws.eachRow({ includeEmpty: false }, row => { if (R.length < 600) R.push(row.values.slice(1, 30).map(c => c && typeof c === 'object' && !(c instanceof Date) ? (c.result !== undefined ? c.result : c.text !== undefined ? c.text : (c.richText ? c.richText.map(x => x.text).join('') : '')) : (c instanceof Date ? c.toISOString().slice(0, 10) : c))); }); abas[ws.name] = R; }
+      out.push({ id: f.id, nome: f.name, mod: f.modifiedTime, abas }); } catch (e) { out.push({ id: f.id, nome: f.name, erro: String(e.message || e).slice(0, 100) }); } }
+  console.log('listas de funcionários:', out.length); await grava('listas', out);
+}
+if (quer('pto')) {
+  const { execFileSync } = await import('child_process'); const fsn = await import('fs');
+  const dl = ((await lerCache('drivelista')) || []).filter(x => x.tipo === 'PONTO' && /PONTO - |RH \/ PONTO|rhid/i.test((x.caminho || '') + ' ' + (x.arquivo || '')) && /\.(pdf|csv)$/i.test(x.arquivo || ''));
+  const out = []; let ok = 0, falha = 0; const md5 = new Set();
+  for (const x of dl) { if (x.md5 && md5.has(x.md5)) continue; if (x.md5) md5.add(x.md5);
+    try { const buf = await baixa(x.id); let t = '';
+      if (/\.csv$/i.test(x.arquivo)) t = buf.toString('utf8'); else { fsn.writeFileSync('/tmp/_p.pdf', buf); t = execFileSync('pdftotext', ['-layout', '/tmp/_p.pdf', '-'], { maxBuffer: 1 << 26 }).toString(); }
+      out.push({ id: x.id, arq: x.arquivo, cam: x.caminho, pn: x.pnome || '', t: t.slice(0, 60000) }); ok++; } catch (e) { falha++; } }
+  console.log('folhas de ponto: arquivos', dl.length, '· lidas', ok, '· falhas', falha); await grava('ponto', out);
+}
 console.log('::notice title=Auditoria do faturamento::pacotes gravados em _RESULTADOS/_auditoria');

@@ -2,7 +2,7 @@ name: "Faturamento: pacote da auditoria"
 on:
   workflow_dispatch:
     inputs:
-      parte: { description: 'tudo | med,rdo,bol,mail', required: false, default: 'tudo' }
+      parte: { description: 'tudo | med,rdo,bol,mail', required: false, default: 'lst,pto' }
   push:
     paths: ['tools/fat-auditoria.mjs']
 permissions:
@@ -18,5 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
-      - env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}", PARTE: "${{ inputs.parte || 'tudo' }}", NODE_OPTIONS: "--max-old-space-size=6000" }
-        run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && node fat-auditoria.mjs
+      - env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}", PARTE: "${{ inputs.parte || 'lst,pto' }}", NODE_OPTIONS: "--max-old-space-size=6000" }
+        run: |
+          sudo apt-get install -y -qq poppler-utils >/dev/null 2>&1 || true
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 exceljs@4 --no-audit --no-fund >/dev/null && node fat-auditoria.mjs
