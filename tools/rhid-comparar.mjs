@@ -7,13 +7,15 @@ const A = (await db.collection('admissoes').get()).docs.map(d => ({ id: d.id, ..
 const F = (await db.collection('funcionarios').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(f => f.ativo !== false && String(f.admissao || '').slice(0, 10) >= DESDE);
 const novos = new Map(); A.forEach(a => novos.set(dig(a.cpf), { origem: 'admissao-' + a.status, nome: a.nome, funcao: a.funcao, matricula: a.matricula || '' })); F.forEach(f => { if (!novos.has(dig(f.cpf))) novos.set(dig(f.cpf), { origem: 'funcionario', nome: f.nome, funcao: f.funcao, matricula: f.matricula || f.codFolha || '' }); });
 console.log('novatos (portal):', novos.size);
-const b = await chromium.launch(); const ctx = await b.newContext({ locale: 'pt-BR' }); const p = await ctx.newPage(); const caps = [];
+const b = await chromium.launch(); const ctx = await b.newContext({ locale: 'pt-BR' }); const p = await ctx.newPage(); const caps = []; let reqInfo = null;
+p.on('request', r => { const u = new URL(r.url()); if (/person\.svc\/a_status\/ativo/.test(u.pathname) && !reqInfo) reqInfo = { url: r.url(), headers: r.headers() }; });
 p.on('response', async r => { const u = new URL(r.url()); if (/rhid\.com\.br$/.test(u.hostname) && /person/i.test(u.pathname) && r.request().method() === 'GET') { try { caps.push({ path: u.pathname, q: u.search, t: await r.text() }); } catch {} } });
 await p.goto('https://www.rhid.com.br/v2/#/login', { waitUntil: 'networkidle' });
 await p.locator('input[type="email"], input[type="text"]').first().fill(process.env.RHID_USUARIO); await p.locator('input[type="password"]').first().fill(process.env.RHID_SENHA);
 await p.getByRole('button', { name: /entrar/i }).click(); await p.waitForTimeout(8000);
 await p.goto('https://www.rhid.com.br/v2/#/list/person', { waitUntil: 'networkidle' }); await p.waitForTimeout(5000);
 console.log('endereço:', p.url().replace(/^[^#]*/, ''), '| chamadas de pessoa:', caps.map(c => c.path.replace(/\d+/g, 'N')).join(', '));
+if (reqInfo) { const u = new URL(reqInfo.url); u.searchParams.set('start', '0'); u.searchParams.set('length', '5000'); const h = { ...reqInfo.headers }; delete h['content-length']; const rr = await ctx.request.get(u.toString(), { headers: h }); console.log('releitura completa:', rr.status()); try { const jj = JSON.parse(await rr.text()); caps.push({ path: 'completa', q: '', t: JSON.stringify(jj) }); console.log('total informado:', jj.recordsTotal, '| recebidos:', (jj.data || []).length); } catch { console.log('releitura não é JSON'); } }
 const grande = caps.sort((a, c) => c.t.length - a.t.length)[0]; let lista = [], chaves = [];
 if (grande) { try { const j = JSON.parse(grande.t); lista = j.data || j.records || (Array.isArray(j) ? j : []); chaves = Object.keys(lista[0] || {}); console.log('resposta:', grande.path.replace(/\d+/g, 'N'), '| registros nesta página:', lista.length, '| total:', j.recordsTotal ?? j.total ?? '?', '| chaves:', chaves.join(',').slice(0, 600)); } catch (e) { console.log('não é JSON'); } }
 const linhas = await p.locator('table tbody tr').count(); console.log('linhas na tela:', linhas, '| cabeçalho:', (await p.locator('table thead th').allInnerTexts()).join(' | ').slice(0, 300));
