@@ -45,7 +45,7 @@ if (quer('med')) {
   const ml = []; (await db.collection('med_lista').get()).forEach(d => ml.push({ id: d.id, ...d.data() }));
   const cfg = {}; (await db.collection('med_cfg').get()).forEach(d => cfg[d.id] = d.data());
   const F = []; (await db.collection('funcionarios').get()).forEach(d => { const f = d.data(); const o = { id: d.id };
-    for (const k of Object.keys(f)) if (!/sal|remun|venc|banco|conta|pix|cpf|rg|pis|ctps|nasc|ender|mae|pai|tel|email|foto|ocr|termo|depend/i.test(k) && (typeof f[k] !== 'object' || f[k] === null)) o[k] = f[k]; F.push(o); });
+    for (const k of Object.keys(f)) if (!/sal|remun|vencim|banco|^conta|pix|cpf|^rg|pis|ctps|nasc|ender|^mae|^pai|^tel|celular|email|foto|ocr|termo|depend/i.test(k) && (typeof f[k] !== 'object' || f[k] === null)) o[k] = f[k]; F.push(o); });
   console.log('med_lista', ml.length, '· funcionarios', F.length);
   await grava('pessoal', { med_lista: ml, med_cfg: cfg, funcionarios: F, analise: (await db.doc('config/analise_med').get()).data() || null, roleta_imp: (await db.doc('config/roleta_imp').get()).data() || null, medicao_imp: (await db.doc('config/medicao_imp').get()).data() || null });
 }
