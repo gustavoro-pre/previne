@@ -19,4 +19,4 @@ import crypto from 'crypto';
 const hash = crypto.createHash('sha1').update(JSON.stringify({ ...resumo, obs: '' })).digest('hex');
 if (!teste) { const ref = db.doc('fin_resumo/' + hoje), ex = await ref.get();
   if (ex.exists && ex.data().hash === hash) console.log('sem mudança, nada gravado');
-  else { await ref.set({ ...resumo, hash, atualizadoEm: new Date().toISOString(), _upd: Date.now(), ...(ex.exists ? {} : { criadoEm: new Date().toISOString(), criadoPor: 'robô', pushEnviado: false }) }, { merge: true }); console.log(ex.exists ? 'resumo atualizado' : 'resumo criado (avisa 1x)'); } }
+  else { const base = ex.exists ? { vencHoje: resumo.vencHoje, prox7: resumo.prox7, vencidos: resumo.vencidos, alertas: resumo.alertas, data: hoje } : resumo; await ref.set({ ...base, hash, atualizadoEm: new Date().toISOString(), _upd: Date.now(), ...(ex.exists ? {} : { criadoEm: new Date().toISOString(), criadoPor: 'robô', pushEnviado: false }) }, { merge: true }); console.log(ex.exists ? 'resumo atualizado' : 'resumo criado (avisa 1x)'); } }
