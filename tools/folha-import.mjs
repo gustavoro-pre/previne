@@ -32,14 +32,15 @@ if (EXT) {
   const ex = r.tipo && r.tipo !== 'mensal'; const pre = ex ? r.comp + '_' + r.tipo + '_' : r.comp + '_';
   const exist = (await db.collection('folha').where('comp', '==', r.comp).get()).docs.map(d => ({ id: d.id, ...d.data() })); const velhos = ex ? exist.filter(x => x.calc === r.tipo) : exist.filter(x => !x.calc);
   console.log(`EXTRATO: casados ${M.filter(m => m.f).length}/${M.length} (CPF ${M.filter(m => m.como === 'CPF').length}, nome ${M.filter(m => m.como === 'nome').length}, matrícula ${M.filter(m => m.como === 'matrícula').length}) | sem cadastro ${M.filter(m => !m.f).length} | cadastros a completar ${upd.length} (CPF ${upd.filter(u => u.o.cpf).length}, matrícula ${upd.filter(u => u.o.matricula).length}, admissão ${upd.filter(u => u.o.admissao).length}) | já importado antes: ${velhos.length}`);
-  if (GRAVAR) {
+  { const ar = {}, em = {}; velhos.forEach(x => { ar[x.arquivo || '(sem nome)'] = (ar[x.arquivo || '(sem nome)'] || 0) + 1; const d = str(x.importadoEm).slice(0, 10); em[d] = (em[d] || 0) + 1; }); const pv = velhos.reduce((t, x) => t + num(x.proventos), 0); console.log('EXTRATO já no portal: arquivos', JSON.stringify(ar), '| importado em', JSON.stringify(em), '| proventos no portal', Math.round(pv), 'vs PDF', Math.round(r.func.reduce((t, x) => t + num(x.proventos), 0)), '| mesmo conjunto de códigos:', velhos.length === r.func.length && r.func.every(x => velhos.some(v => v.cod === x.cod))); }
+  if (GRAVAR && !process.env.SO_RECIBO) {
     const exM = {}; velhos.forEach(x => { const o = {}; ['absExcl', 'heExcl', 'notExcl'].forEach(k => { if (x[k] === true) o[k] = true; }); if (Object.keys(o).length) exM[x.id] = o; });
     for (const v of velhos) await db.doc('folha/' + v.id).delete();
     for (const m of M) { const x = m.x; await db.doc('folha/' + pre + x.cod).set(JSON.parse(JSON.stringify({ ...(ex ? { calc: r.tipo, calcNome: str(r.calc) } : (exM[r.comp + '_' + x.cod] || {})), comp: r.comp, cod: x.cod, nome: x.nome, cpf: x.cpf, adm: x.adm, situacao: x.situacao, demData: str(x.demData || ''), demMotivo: str(x.demMotivo || ''), demMotivoCod: str(x.demMotivoCod || ''), vinculo: str(x.vinculo), cargo: str(x.cargo), cbo: str(x.cbo), salario: num(x.salario), horasMes: num(x.horasMes), proventos: num(x.proventos), descontos: num(x.descontos), liquido: num(x.liquido), fgts: num(x.fgts), baseInss: num(x.baseInss), rub: x.rub, ag: agrega(x.rub), obs: str(x.obs), funcionarioId: m.f ? m.f.id : '', importadoEm: now, por, arquivo: 'Extrato Mensal - Nov 2026.pdf' }))); }
     let k = 0; for (const u of upd) { try { await db.doc('funcionarios/' + u.f.id).update(u.o); k++; } catch (e) { console.log('cadastro não atualizado:', e.message); } }
     await db.doc('folha_imp/' + (ex ? r.comp + '_' + r.tipo : r.comp)).set({ ...(ex ? { calc: r.tipo } : {}), comp: r.comp, arquivo: 'Extrato Mensal - Nov 2026.pdf', n: M.length, semCadastro: M.filter(m => !m.f).length, proventos: r.func.reduce((s, x) => s + num(x.proventos), 0), cadastroCompletado: k, em: now, por });
     console.log('EXTRATO gravado:', M.length, 'pessoas;', k, 'cadastros completados.');
-  } else console.log('EXTRATO: teste, nada gravado.');
+  } else console.log('EXTRATO: nada gravado.');
 }
 /* ---------- 2) CONTRACHEQUES ---------- */
 if (REC) {
@@ -72,8 +73,10 @@ if (REC) {
   if (GRAVAR) {
     const jaArq = (await db.collection('cc_arq').where('nome', '==', nomeArq).where('bytes', '==', buf.length).get()).docs[0]; let aid;
     if (jaArq) { aid = jaArq.id; console.log('arquivo já estava guardado; reaproveitando.'); } else { const PARTE = 700000, aref = db.collection('cc_arq').doc(); aid = aref.id; const b64 = buf.toString('base64'), partes = Math.ceil(b64.length / PARTE); for (let i = 0; i < partes; i++) await db.doc(`cc_arq/${aid}/p/${i}`).set({ i, d: b64.slice(i * PARTE, (i + 1) * PARTE) }); await aref.set({ nome: nomeArq, bytes: buf.length, partes, recibos: itens.length, em: now, por }); }
-    let n = 0, dup = 0, corr = 0;
+    let n = 0, dup = 0, corr = 0, fix = 0; const vazios = (await db.collection('contracheques').where('comp', '==', '').get()).docs.filter(d => d.data().origem === nomeArq || str(d.data().origem).startsWith('Recibo de Pagamento'));
+    const usados = new Set(); console.log('RECIBOS com mês vazio vindos deste arquivo:', vazios.length);
     for (const x of itens) {
+      const velho = x.f && vazios.find(d => !usados.has(d.id) && d.data().funcionarioId === x.f.id); if (velho) { usados.add(velho.id); await velho.ref.update({ cod: x.cod || '', nome: x.nome || '', cargo: x.cargo || '', comp: x.comp || '', tipo: x.tipo || 'folha', liq: x.liq == null ? null : x.liq, venc: x.venc == null ? null : x.venc, desc: x.desc == null ? null : x.desc, arq: aid, origem: nomeArq, p0: x.p0, np: x.np || 1, atual: true, corrigidoEm: now }); fix++; continue; }
       const doc = { funcionarioId: x.f ? x.f.id : '', cod: x.cod || '', nome: x.nome || '', cargo: x.cargo || '', comp: x.comp || '', tipo: x.tipo || 'folha', liq: x.liq == null ? null : x.liq, venc: x.venc == null ? null : x.venc, desc: x.desc == null ? null : x.desc, arq: aid, origem: nomeArq, p0: x.p0, np: x.np || 1, atual: true, em: now, por };
       if (doc.funcionarioId && doc.comp) { const ant = (await db.collection('contracheques').where('funcionarioId', '==', doc.funcionarioId).get()).docs; let achou = false;
         if (doc.tipo === '13a' || doc.tipo === '13') { for (const a of ant) { const v = a.data(); if (v.comp !== doc.comp) continue; if (v.tipo === doc.tipo && v.liq === doc.liq) achou = true; else if (v.tipo === 'folha' && v.liq === doc.liq && !achou) { await a.ref.update({ tipo: doc.tipo, atual: true }); achou = true; corr++; } } }
@@ -82,6 +85,6 @@ if (REC) {
         if (achou) { dup++; continue; } }
       await db.collection('contracheques').add(doc); n++;
     }
-    console.log(`RECIBOS gravados: ${n} | já existiam (ignorados): ${dup} | corrigidos para 13º: ${corr}`);
-  } else console.log('RECIBOS: teste, nada gravado.');
+    console.log(`RECIBOS gravados: ${n} | corrigidos no lugar (mês vazio): ${fix} | já existiam (ignorados): ${dup} | corrigidos para 13º: ${corr}`);
+  } else { const v = (await db.collection('contracheques').where('comp', '==', '').get()).docs; console.log('RECIBOS: teste, nada gravado. Já no portal com mês vazio:', v.length, '| origens:', JSON.stringify([...new Set(v.map(d => d.data().origem))]).slice(0, 200), '| com valor líquido:', v.filter(d => d.data().liq != null).length); }
 }

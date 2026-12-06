@@ -11,6 +11,9 @@ on:
       diag:
         description: '1 = só diagnóstico'
         default: ''
+      so_recibo:
+        description: '1 = não regravar o extrato'
+        default: ''
       modo:
         description: teste ou gravar
         default: 'teste'
@@ -33,6 +36,7 @@ jobs:
           RECIBO_ID: ${{ inputs.recibo }}
           MODO: ${{ inputs.modo }}
           DIAG: ${{ inputs.diag }}
+          SO_RECIBO: ${{ inputs.so_recibo }}
         run: |
           cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 pdfjs-dist@3.11.174 --no-audit --no-fund >/dev/null
           node folha-import.mjs
