@@ -1,0 +1,19 @@
+name: "E-mails: busca no índice"
+on:
+  workflow_dispatch:
+    inputs:
+      busca: { description: 'Expressão (regex, sem acento)', required: true }
+      de: { description: 'De (AAAA-MM-DD)', required: false, default: '0000' }
+      ate: { description: 'Até (AAAA-MM-DD)', required: false, default: '9999' }
+permissions:
+  contents: read
+jobs:
+  buscar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}", BUSCA: "${{ inputs.busca }}", DE: "${{ inputs.de }}", ATE: "${{ inputs.ate }}", NODE_OPTIONS: "--max-old-space-size=6000" }
+        run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && node emails-busca.mjs
