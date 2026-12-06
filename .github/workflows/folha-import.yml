@@ -8,6 +8,9 @@ on:
       recibo:
         description: id do PDF do Recibo de Pagamento no Drive compartilhado
         default: '1DvRGqObnLdC0CGHMXPpmum7AEAhtJESy'
+      lista:
+        description: 'Gravar lista dos sem cadastro (arquivo restrito no Drive)'
+        default: ''
       diag:
         description: '1 = só diagnóstico'
         default: ''
@@ -33,6 +36,7 @@ jobs:
       - env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           EXTRATO_ID: ${{ inputs.extrato }}
+          LISTA: ${{ inputs.lista }}
           RECIBO_ID: ${{ inputs.recibo }}
           MODO: ${{ inputs.modo }}
           DIAG: ${{ inputs.diag }}
