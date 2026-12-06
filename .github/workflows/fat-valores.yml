@@ -1,0 +1,20 @@
+name: "Faturamento: valores das planilhas de medição"
+on:
+  workflow_dispatch:
+  push:
+    paths: ['tools/fat-valores.mjs']
+permissions:
+  contents: read
+concurrency:
+  group: fat-valores
+  cancel-in-progress: true
+jobs:
+  ler:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}", NODE_OPTIONS: "--max-old-space-size=6000" }
+        run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 exceljs@4 --no-audit --no-fund >/dev/null && node fat-valores.mjs
