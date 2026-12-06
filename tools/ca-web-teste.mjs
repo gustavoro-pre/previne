@@ -25,6 +25,8 @@ console.log('tela de notas de compra:', new URL(p.url()).pathname + new URL(p.ur
 const corpo = await p.locator('body').innerText().catch(() => ''); const linhas = await p.locator('tr').count();
 console.log('linhas na tabela:', linhas, '| aparece "A informar":', (corpo.match(/A informar/g) || []).length, '| outras situações:', [...new Set((corpo.match(/\b(Informada|Confirmada|Recusada|Desconhecida|Ciência|Importada|Lançada)\b/gi) || []))].join(','));
 console.log('botões por linha:', await p.locator('tr').nth(1).locator('a, button, [role=button], svg').count());
+const bt = p.locator('tr').nth(1).locator('a, button, [role=button]'); const nb = await bt.count();
+for (let i = 0; i < nb; i++) { const e = bt.nth(i); const info = await e.evaluate(x => [x.getAttribute('title'), x.getAttribute('aria-label'), x.getAttribute('data-original-title'), (x.innerText || '').trim().slice(0, 30), x.className.toString().slice(0, 40)].join(' | ')); await e.hover().catch(() => {}); await p.waitForTimeout(500); const tip = await p.locator('[role=tooltip], .tooltip, .popover').allInnerTexts().catch(() => []); console.log('botão', i + 1, ':', info, '| dica:', tip.join(' / ').slice(0, 80)); }
 console.log('permissão negada:', /sem permiss|não tem permiss|acesso negado/i.test(corpo));
 const menu = await p.locator('a, button').allInnerTexts().catch(() => []); console.log('menu:', [...new Set(menu.map(x => x.trim()).filter(x => x && x.length < 35))].slice(0, 50).join(' | '));
 await b.close();

@@ -1,13 +1,17 @@
 name: Rotina financeira diaria
 on:
+  schedule:
+    - cron: '*/5 9-23,0-1 * * *'
   workflow_dispatch:
     inputs:
       modo:
         description: teste ou gravar
-        default: teste
+        default: gravar
 permissions:
   contents: read
-concurrency: conta-azul
+concurrency:
+  group: conta-azul
+  cancel-in-progress: false
 jobs:
   c:
     runs-on: ubuntu-latest
@@ -20,7 +24,7 @@ jobs:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           CA_CLIENT_ID: ${{ secrets.CA_CLIENT_ID }}
           CA_CLIENT_SECRET: ${{ secrets.CA_CLIENT_SECRET }}
-          MODO: ${{ inputs.modo }}
+          MODO: ${{ inputs.modo || 'gravar' }}
         run: |
           cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null
           node fin-rotina.mjs

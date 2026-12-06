@@ -15,4 +15,8 @@ const alertas = []; const d = new Date(hoje + 'T12:00:00Z'), dm = d.getUTCDate()
 const soma = a => a.reduce((s, x) => s + (x.valor || 0), 0);
 const resumo = { data: hoje, obs: `Robô (GitHub). Hoje ${vencHoje.length} (R$ ${soma(vencHoje).toFixed(2)}), próximos 7 dias ${prox7.length} (R$ ${soma(prox7).toFixed(2)}), vencidas ${vencidos.length} (R$ ${soma(vencidos).toFixed(2)}). NF-e, e-mail nf@ e Drive ainda não rodam no robô.`, feito: ['Contas a pagar lidas no Conta Azul (robô)'], lancados: [], vencHoje, prox7, vencidos, alertas };
 console.log(resumo.obs, '| alertas', alertas.length);
-if (!teste) { await db.doc('fin_resumo/' + hoje).set({ ...resumo, criadoEm: new Date().toISOString(), criadoPor: 'robô', pushEnviado: false, _upd: Date.now() }, { merge: true }); console.log('gravado fin_resumo/' + hoje); }
+import crypto from 'crypto';
+const hash = crypto.createHash('sha1').update(JSON.stringify({ ...resumo, obs: '' })).digest('hex');
+if (!teste) { const ref = db.doc('fin_resumo/' + hoje), ex = await ref.get();
+  if (ex.exists && ex.data().hash === hash) console.log('sem mudança, nada gravado');
+  else { await ref.set({ ...resumo, hash, atualizadoEm: new Date().toISOString(), _upd: Date.now(), ...(ex.exists ? {} : { criadoEm: new Date().toISOString(), criadoPor: 'robô', pushEnviado: false }) }, { merge: true }); console.log(ex.exists ? 'resumo atualizado' : 'resumo criado (avisa 1x)'); } }
