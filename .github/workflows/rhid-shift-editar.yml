@@ -1,0 +1,38 @@
+name: RHiD - editar parâmetro de um horário
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: id do horário
+        default: '132'
+      campo:
+        description: nome exato do parâmetro
+        default: 'Atraso (horas de falta no início da jornada)'
+      novo:
+        description: valor novo (texto da opção)
+        default: 'Considera horas de atraso no inicio da jornada'
+      modo:
+        description: teste ou gravar
+        default: 'teste'
+permissions:
+  contents: read
+concurrency:
+  group: rhid-editar
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          RHID_USUARIO: ${{ secrets.RHID_USUARIO }}
+          RHID_SENHA: ${{ secrets.RHID_SENHA }}
+          SHIFT_ID: ${{ inputs.id }}
+          CAMPO: ${{ inputs.campo }}
+          NOVO: ${{ inputs.novo }}
+          MODO: ${{ inputs.modo }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          node rhid-shift-editar.mjs
