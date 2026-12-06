@@ -1,0 +1,34 @@
+name: Importar extrato da folha e contracheques (Drive compartilhado → portal)
+on:
+  workflow_dispatch:
+    inputs:
+      extrato:
+        description: id do PDF do Extrato Mensal no Drive compartilhado
+        default: '1X74vAH_boxI2I8lnF8BFt2tzG6jxTS2I'
+      recibo:
+        description: id do PDF do Recibo de Pagamento no Drive compartilhado
+        default: '1DvRGqObnLdC0CGHMXPpmum7AEAhtJESy'
+      modo:
+        description: teste ou gravar
+        default: 'teste'
+permissions:
+  contents: read
+concurrency:
+  group: folha-import
+jobs:
+  i:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          EXTRATO_ID: ${{ inputs.extrato }}
+          RECIBO_ID: ${{ inputs.recibo }}
+          MODO: ${{ inputs.modo }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 pdfjs-dist@3.11.174 --no-audit --no-fund >/dev/null
+          node folha-import.mjs

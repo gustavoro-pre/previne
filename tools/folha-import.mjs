@@ -1,0 +1,72 @@
+// PREVINE · importa o Extrato Mensal da folha e o Recibo de Pagamento (contracheques) do Drive compartilhado para o portal,
+// com as MESMAS regras do importador do navegador (indicadores/pessoas.js e contracheques.js). Log só com contagens. MODO=teste não grava nada.
+import admin from 'firebase-admin'; import { google } from 'googleapis'; import { createRequire } from 'module'; import fs from 'fs';
+const require = createRequire(import.meta.url); const pdfjs = require('pdfjs-dist/legacy/build/pdf.js'); const { folhaParse } = require('../indicadores/folha-parse.js');
+const sa = JSON.parse(process.env.FIREBASE_SA || '{}'); admin.initializeApp({ credential: admin.credential.cert(sa) }); const db = admin.firestore();
+const drive = google.drive({ version: 'v3', auth: new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive.readonly'] }) });
+const GRAVAR = process.env.MODO === 'gravar'; const EXT = process.env.EXTRATO_ID, REC = process.env.RECIBO_ID;
+const str = v => v == null ? '' : String(v), num = v => { const n = typeof v === 'number' ? v : parseFloat(str(v)); return isFinite(n) ? n : 0; };
+const norm = s => str(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(), soDig = s => str(s).replace(/\D/g, ''), fmtCpf = s => { const d = soDig(s); return d.length === 11 ? d.slice(0, 3) + '.' + d.slice(3, 6) + '.' + d.slice(6, 9) + '-' + d.slice(9) : str(s); };
+const src = fs.readFileSync(new URL('../indicadores/pessoas.js', import.meta.url), 'utf8'); const a = src.indexOf('const RUB'), b = src.indexOf('const CALC_NOME');
+const agrega = new Function('str', 'num', src.slice(a, b) + '\nreturn agrega;')(str, num);
+const baixa = async id => Buffer.from((await drive.files.get({ fileId: id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' })).data);
+const leItens = async buf => { const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf), useSystemFonts: true, isEvalSupported: false }).promise; const pages = []; for (let i = 1; i <= pdf.numPages; i++) { const tc = await (await pdf.getPage(i)).getTextContent(); pages.push(tc.items.map(t => ({ x: t.transform[4], y: t.transform[5], s: t.str }))); } return pages; };
+const FUNC = (await db.collection('funcionarios').get()).docs.map(d => ({ id: d.id, ...d.data() }));
+const now = new Date().toISOString(), por = 'robô (importação de ' + now.slice(0, 10) + ')';
+/* ---------- 1) EXTRATO ---------- */
+if (EXT) {
+  const buf = await baixa(EXT); const r = folhaParse(await leItens(buf)); console.log('EXTRATO: competência', r.comp, '| tipo', r.tipo, '| CNPJ ok:', soDig(r.cnpj) === '03052261000143', '| funcionários:', r.func.length, '| proventos:', Math.round(r.totalProv));
+  if (!r.comp || !r.func.length) throw new Error('extrato não reconhecido');
+  const porCpf = {}, porMat = {}, porNome = {}; FUNC.forEach(f => { const c = soDig(f.cpf); if (c.length === 11) porCpf[c] = f; if (str(f.matricula).trim()) porMat[str(f.matricula).trim().replace(/^0+/, '')] = f; const n = norm(f.nome).replace(/\s+/g, ' '); (porNome[n] = porNome[n] || []).push(f); });
+  const M = r.func.map(x => { let f = porCpf[x.cpf], como = f ? 'CPF' : ''; if (!f) { const L = porNome[norm(x.nome).replace(/\s+/g, ' ')] || []; if (L.length === 1) { f = L[0]; como = 'nome'; } else if (L.length > 1) { f = L.find(y => str(y.matricula).replace(/^0+/, '') === x.cod) || L.find(y => y.ativo !== false) || L[0]; como = 'nome'; } } if (!f) { const m = porMat[x.cod]; if (m && norm(m.nome).split(' ')[0] === norm(x.nome).split(' ')[0]) { f = m; como = 'matrícula'; } } return { x, f, como }; });
+  const upd = M.filter(m => m.f).map(m => { const o = {}; if (soDig(m.f.cpf).length !== 11 && m.x.cpf.length === 11) o.cpf = fmtCpf(m.x.cpf); if (!str(m.f.matricula).trim()) o.matricula = m.x.cod; if (!m.f.admissao && m.x.adm) o.admissao = m.x.adm; return { f: m.f, o }; }).filter(u => Object.keys(u.o).length);
+  const ex = r.tipo && r.tipo !== 'mensal'; const pre = ex ? r.comp + '_' + r.tipo + '_' : r.comp + '_';
+  const exist = (await db.collection('folha').where('comp', '==', r.comp).get()).docs.map(d => ({ id: d.id, ...d.data() })); const velhos = ex ? exist.filter(x => x.calc === r.tipo) : exist.filter(x => !x.calc);
+  console.log(`EXTRATO: casados ${M.filter(m => m.f).length}/${M.length} (CPF ${M.filter(m => m.como === 'CPF').length}, nome ${M.filter(m => m.como === 'nome').length}, matrícula ${M.filter(m => m.como === 'matrícula').length}) | sem cadastro ${M.filter(m => !m.f).length} | cadastros a completar ${upd.length} (CPF ${upd.filter(u => u.o.cpf).length}, matrícula ${upd.filter(u => u.o.matricula).length}, admissão ${upd.filter(u => u.o.admissao).length}) | já importado antes: ${velhos.length}`);
+  if (GRAVAR) {
+    const exM = {}; velhos.forEach(x => { const o = {}; ['absExcl', 'heExcl', 'notExcl'].forEach(k => { if (x[k] === true) o[k] = true; }); if (Object.keys(o).length) exM[x.id] = o; });
+    for (const v of velhos) await db.doc('folha/' + v.id).delete();
+    for (const m of M) { const x = m.x; await db.doc('folha/' + pre + x.cod).set(JSON.parse(JSON.stringify({ ...(ex ? { calc: r.tipo, calcNome: str(r.calc) } : (exM[r.comp + '_' + x.cod] || {})), comp: r.comp, cod: x.cod, nome: x.nome, cpf: x.cpf, adm: x.adm, situacao: x.situacao, demData: str(x.demData || ''), demMotivo: str(x.demMotivo || ''), demMotivoCod: str(x.demMotivoCod || ''), vinculo: str(x.vinculo), cargo: str(x.cargo), cbo: str(x.cbo), salario: num(x.salario), horasMes: num(x.horasMes), proventos: num(x.proventos), descontos: num(x.descontos), liquido: num(x.liquido), fgts: num(x.fgts), baseInss: num(x.baseInss), rub: x.rub, ag: agrega(x.rub), obs: str(x.obs), funcionarioId: m.f ? m.f.id : '', importadoEm: now, por, arquivo: 'Extrato Mensal - Nov 2026.pdf' }))); }
+    let k = 0; for (const u of upd) { try { await db.doc('funcionarios/' + u.f.id).update(u.o); k++; } catch (e) { console.log('cadastro não atualizado:', e.message); } }
+    await db.doc('folha_imp/' + (ex ? r.comp + '_' + r.tipo : r.comp)).set({ ...(ex ? { calc: r.tipo } : {}), comp: r.comp, arquivo: 'Extrato Mensal - Nov 2026.pdf', n: M.length, semCadastro: M.filter(m => !m.f).length, proventos: r.func.reduce((s, x) => s + num(x.proventos), 0), cadastroCompletado: k, em: now, por });
+    console.log('EXTRATO gravado:', M.length, 'pessoas;', k, 'cadastros completados.');
+  } else console.log('EXTRATO: teste, nada gravado.');
+}
+/* ---------- 2) CONTRACHEQUES ---------- */
+if (REC) {
+  const buf = await baixa(REC); const nomeArq = process.env.RECIBO_NOME || 'Recibo de Pagamento - Nov 2026.pdf'; const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const ccNum = s => s == null || s === '' ? null : Number(String(s).replace(/\./g, '').replace(',', '.')), ccNorm = s => norm(s).replace(/\s+/g, ' ').trim();
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf), useSystemFonts: true, isEvalSupported: false }).promise; const itens = []; const compl = /complem|diferen/i.test(nomeArq);
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const tc = await (await pdf.getPage(i)).getTextContent(); const L = {}; tc.items.forEach(t => { const y = Math.round(t.transform[5] / 3); (L[y] = L[y] || []).push({ x: t.transform[4], s: t.str }); });
+    const T = Object.keys(L).map(Number).sort((a, b) => b - a).map(y => L[y].sort((a, b) => a.x - b.x).map(o => o.s).join('   ')).filter(l => l.trim()).join('\n'); const r = { pag: i - 1 }; let m;
+    if ((m = T.match(/(janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro) de (\d{4})/i))) r.comp = m[2] + '-' + String(meses.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0');
+    if ((m = T.match(/Filial\s*\n\s*(\d{1,5})\s{2,}(\S.*?\S)\s{2,}(\d{6})/))) { r.cod = m[1]; r.nome = m[2].trim(); }
+    if ((m = T.match(/\n\s*([A-ZÀ-Ú][^\n]*?)\s{2,}Admiss.o:\s+(\d{2}\/\d{2}\/\d{4})/))) { r.cargo = m[1].trim(); r.adm = m[2]; }
+    if ((m = T.match(/Valor L\S{1,3}quido[^\n]*\n[^\d\n]*([\d.]+,\d{2})/))) r.liq = ccNum(m[1]);
+    if ((m = T.match(/Total de Descontos[^\n]*\n(?:[^\n]*\n){0,3}?[^\n]*?([\d.]+,\d{2})\s+([\d.]+,\d{2})/))) { r.venc = ccNum(m[1]); r.desc = ccNum(m[2]); }
+    if (!r.cod && (m = T.match(/Prezad[oa]\(a\)\s+([A-ZÀ-Ú][A-ZÀ-Ú ]+)/))) { r.nome = m[1].trim(); r.tipo = 'comunicado'; if (!r.comp && (m = T.match(/compet.ncia (\d{2})\/(\d{4})/))) r.comp = m[2] + '-' + m[1]; }
+    if (!r.tipo) { const t13 = /13\s*[oº°]?\.?\s*(SAL[AÁ]RIO|ADIANT|INTEGRAL|PARCELA)|D[EÉ]CIMO\s+TERCEIRO|ADIANTAMENTO\s+(DE\s+|DO\s+)?13/i, a13 = /13[^\n]{0,25}ADIANT|ADIANT[^\n]{0,25}13|1\s*[aª]\.?\s*PARCELA|PRIMEIRA PARCELA/i; if (t13.test(T) || t13.test(nomeArq) || /13/.test(nomeArq) && /parcela|adiant|sal/i.test(nomeArq)) r.tipo = a13.test(T) || a13.test(nomeArq) ? '13a' : '13'; }
+    if (!r.tipo) r.tipo = /ESTAGI/i.test(T) && /BOLSA/i.test(T) ? 'estagio' : compl ? 'complementar' : 'folha';
+    const p = itens[itens.length - 1]; if (p && r.cod && p.cod === r.cod && p.comp === r.comp && p.liq == null && r.tipo !== 'comunicado') { p.np++; ['liq', 'venc', 'desc'].forEach(k => { if (r[k] != null) p[k] = r[k]; }); continue; }
+    itens.push(Object.assign(r, { p0: i - 1, np: 1 }));
+  }
+  const casar = x => { const c = str(x.cod).replace(/^0+/, ''); let f = c && FUNC.find(y => str(y.matricula).trim().replace(/^0+/, '') === c); if (!f && x.nome) { const n = ccNorm(x.nome); const L = FUNC.filter(y => ccNorm(y.nome) === n); f = L.find(y => y.ativo !== false) || L[0]; } if (!f && x.nome) { const n = ccNorm(x.nome); const L = FUNC.filter(y => { const m = ccNorm(y.nome); return m.startsWith(n) || n.startsWith(m); }); if (L.length === 1) f = L[0]; } return f || null; };
+  itens.forEach(x => { x.f = casar(x); }); const tipos = {}; itens.forEach(x => { tipos[x.tipo] = (tipos[x.tipo] || 0) + 1; });
+  console.log(`RECIBOS: páginas ${pdf.numPages} | recibos ${itens.length} | tipos ${JSON.stringify(tipos)} | competências ${[...new Set(itens.map(x => x.comp).filter(Boolean))].join(',')} | ligados ao cadastro ${itens.filter(x => x.f).length} | sem cadastro ${itens.filter(x => !x.f).length} | sem valor líquido (não comunicado) ${itens.filter(x => x.liq == null && x.tipo !== 'comunicado').length}`);
+  if (GRAVAR) {
+    const jaArq = (await db.collection('cc_arq').where('nome', '==', nomeArq).where('bytes', '==', buf.length).get()).docs[0]; let aid;
+    if (jaArq) { aid = jaArq.id; console.log('arquivo já estava guardado; reaproveitando.'); } else { const PARTE = 700000, aref = db.collection('cc_arq').doc(); aid = aref.id; const b64 = buf.toString('base64'), partes = Math.ceil(b64.length / PARTE); for (let i = 0; i < partes; i++) await db.doc(`cc_arq/${aid}/p/${i}`).set({ i, d: b64.slice(i * PARTE, (i + 1) * PARTE) }); await aref.set({ nome: nomeArq, bytes: buf.length, partes, recibos: itens.length, em: now, por }); }
+    let n = 0, dup = 0, corr = 0;
+    for (const x of itens) {
+      const doc = { funcionarioId: x.f ? x.f.id : '', cod: x.cod || '', nome: x.nome || '', cargo: x.cargo || '', comp: x.comp || '', tipo: x.tipo || 'folha', liq: x.liq == null ? null : x.liq, venc: x.venc == null ? null : x.venc, desc: x.desc == null ? null : x.desc, arq: aid, origem: nomeArq, p0: x.p0, np: x.np || 1, atual: true, em: now, por };
+      if (doc.funcionarioId && doc.comp) { const ant = (await db.collection('contracheques').where('funcionarioId', '==', doc.funcionarioId).get()).docs; let achou = false;
+        if (doc.tipo === '13a' || doc.tipo === '13') { for (const a of ant) { const v = a.data(); if (v.comp !== doc.comp) continue; if (v.tipo === doc.tipo && v.liq === doc.liq) achou = true; else if (v.tipo === 'folha' && v.liq === doc.liq && !achou) { await a.ref.update({ tipo: doc.tipo, atual: true }); achou = true; corr++; } } }
+        else if (doc.tipo === 'folha') { for (const a of ant) { const v = a.data(); if (v.comp === doc.comp && v.tipo === 'folha' && v.atual) { if (v.liq === doc.liq) { achou = true; break; } await a.ref.update({ atual: false }); } } }
+        else achou = ant.some(a => { const v = a.data(); return v.comp === doc.comp && v.tipo === doc.tipo && v.liq === doc.liq; });
+        if (achou) { dup++; continue; } }
+      await db.collection('contracheques').add(doc); n++;
+    }
+    console.log(`RECIBOS gravados: ${n} | já existiam (ignorados): ${dup} | corrigidos para 13º: ${corr}`);
+  } else console.log('RECIBOS: teste, nada gravado.');
+}
