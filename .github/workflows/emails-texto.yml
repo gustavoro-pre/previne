@@ -1,0 +1,53 @@
+name: "Faturamento: texto dos e-mails de medição e BRO"
+on:
+  workflow_dispatch:
+  push:
+    paths: ['tools/emails-texto.mjs']
+permissions:
+  contents: read
+concurrency:
+  group: emails-texto
+  cancel-in-progress: false
+jobs:
+  listar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      ids: ${{ steps.l.outputs.ids }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - id: l
+        env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}" }
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null
+          node -e "const a=require('firebase-admin');a.initializeApp({credential:a.credential.cert(JSON.parse(process.env.FIREBASE_SA))});a.firestore().doc('config/emails_estado').get().then(d=>{require('fs').appendFileSync(process.env.GITHUB_OUTPUT,'ids='+JSON.stringify((d.data().zips||[]).map(z=>z.id))+'\n');process.exit(0)})"
+  ler:
+    needs: listar
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 18
+      matrix:
+        id: ${{ fromJson(needs.listar.outputs.ids) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}", MODO: ler, ARQ_ID: "${{ matrix.id }}", NODE_OPTIONS: "--max-old-space-size=6000" }
+        run: |
+          sudo apt-get install -y -qq poppler-utils >/dev/null 2>&1 || true
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 exceljs@4 mailparser@3 --no-audit --no-fund >/dev/null && node emails-texto.mjs
+  juntar:
+    needs: ler
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - env: { FIREBASE_SA: "${{ secrets.FIREBASE_SA }}", MODO: juntar }
+        run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 exceljs@4 mailparser@3 --no-audit --no-fund >/dev/null && node emails-texto.mjs
