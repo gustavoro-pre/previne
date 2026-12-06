@@ -56,7 +56,7 @@ if (REC) {
     if (ix >= 0 && Ls[ix + 1]) {
       const tk = Ls[ix + 1].split(' '); r.cod = tk[0]; const k = tk.findIndex((t, j) => j > 1 && /^\d{6}$/.test(t)); r.nome = tk.slice(1, k > 0 ? k : undefined).join(' ');
       const cab = Ls.slice(0, ix + 1).join(' '); if ((m = cab.match(new RegExp('(' + MES + ') de (\\d{4})', 'i')))) r.comp = m[2] + '-' + String(meses.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0');
-      const fo = Ls.slice(0, ix + 1).find(l => /CC:.*Folha/i.test(l)) || ''; const fl0 = (fo.match(/Folha\s+(.*)$/i) || [, ''])[1]; const cc = Ls.slice(0, ix + 1).find(l => /CC:/i.test(l)) || ''; const a13 = /1[ºo°]\.?\s*adiant/i.test(cc) || /13[ºo°]/.test(nomeArq); const fl = fl0 || (a13 ? '13 adiantamento' : '');
+      const fo = Ls.slice(0, ix + 1).find(l => /CC:.*Folha/i.test(l)) || ''; const fl0 = (fo.match(/Folha\s+(.*)$/i) || [, ''])[1]; const cc = Ls.slice(0, ix + 1).find(l => /CC:/i.test(l)) || ''; const a13 = /13[ºo°]?\.?\s*adiant/i.test(cc) || /13[ºo°]/.test(nomeArq); const fl = fl0 || (a13 ? '13 adiantamento' : '');
       const ia = Ls.findIndex((l, j) => j > ix && /^Admiss.o:/i.test(l)); if (ia > 0) { r.adm = (Ls[ia].match(/\d{2}\/\d{2}\/\d{4}/) || [''])[0]; const c = Ls[ia + 1]; if (c && !/^C.digo Descri/i.test(c)) r.cargo = c; }
       const iv = Ls.findIndex((l, j) => j > ix && /^Valor L.quido/i.test(l)); if (iv > 0) { const n = Ls[iv].match(/([\d.]+,\d{2})/); if (n) r.liq = ccNum(n[1]); }
       const it = Ls.findIndex((l, j) => j > ix && /^Total de Vencimentos/i.test(l)); if (it > 0 && Ls[it + 1]) { const n = Ls[it + 1].match(/([\d.]+,\d{2})\s+([\d.]+,\d{2})/); if (n) { r.venc = ccNum(n[1]); r.desc = ccNum(n[2]); } }
