@@ -46,23 +46,29 @@ if (REC) {
   const buf = await baixa(REC); const nomeArq = process.env.RECIBO_NOME || 'Recibo de Pagamento - Nov 2026.pdf'; const meses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   const ccNum = s => s == null || s === '' ? null : Number(String(s).replace(/\./g, '').replace(',', '.')), ccNorm = s => norm(s).replace(/\s+/g, ' ').trim();
   const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf), useSystemFonts: true, isEvalSupported: false }).promise; const itens = []; const compl = /complem|diferen/i.test(nomeArq);
+  const MES = meses.join('|');
   for (let i = 1; i <= pdf.numPages; i++) {
     const tc = await (await pdf.getPage(i)).getTextContent(); const L = {}; tc.items.forEach(t => { const y = Math.round(t.transform[5] / 3); (L[y] = L[y] || []).push({ x: t.transform[4], s: t.str }); });
-    const T = Object.keys(L).map(Number).sort((a, b) => b - a).map(y => L[y].sort((a, b) => a.x - b.x).map(o => o.s).join('   ')).filter(l => l.trim()).join('\n'); const r = { pag: i - 1 }; let m;
-    if ((m = T.match(/(janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro) de (\d{4})/i))) r.comp = m[2] + '-' + String(meses.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0');
-    if ((m = T.match(/Filial\s*\n\s*(\d{1,5})\s{2,}(\S.*?\S)\s{2,}(\d{6})/))) { r.cod = m[1]; r.nome = m[2].trim(); }
-    if ((m = T.match(/\n\s*([A-ZÀ-Ú][^\n]*?)\s{2,}Admiss.o:\s+(\d{2}\/\d{2}\/\d{4})/))) { r.cargo = m[1].trim(); r.adm = m[2]; }
-    if ((m = T.match(/Valor L\S{1,3}quido[^\n]*\n[^\d\n]*([\d.]+,\d{2})/))) r.liq = ccNum(m[1]);
-    if ((m = T.match(/Total de Descontos[^\n]*\n(?:[^\n]*\n){0,3}?[^\n]*?([\d.]+,\d{2})\s+([\d.]+,\d{2})/))) { r.venc = ccNum(m[1]); r.desc = ccNum(m[2]); }
-    if (!r.cod && (m = T.match(/Prezad[oa]\(a\)\s+([A-ZÀ-Ú][A-ZÀ-Ú ]+)/))) { r.nome = m[1].trim(); r.tipo = 'comunicado'; if (!r.comp && (m = T.match(/compet.ncia (\d{2})\/(\d{4})/))) r.comp = m[2] + '-' + m[1]; }
-    if (!r.tipo) { const t13 = /13\s*[oº°]?\.?\s*(SAL[AÁ]RIO|ADIANT|INTEGRAL|PARCELA)|D[EÉ]CIMO\s+TERCEIRO|ADIANTAMENTO\s+(DE\s+|DO\s+)?13/i, a13 = /13[^\n]{0,25}ADIANT|ADIANT[^\n]{0,25}13|1\s*[aª]\.?\s*PARCELA|PRIMEIRA PARCELA/i; if (t13.test(T) || t13.test(nomeArq) || /13/.test(nomeArq) && /parcela|adiant|sal/i.test(nomeArq)) r.tipo = a13.test(T) || a13.test(nomeArq) ? '13a' : '13'; }
-    if (!r.tipo) r.tipo = /ESTAGI/i.test(T) && /BOLSA/i.test(T) ? 'estagio' : compl ? 'complementar' : 'folha';
-    const p = itens[itens.length - 1]; if (p && r.cod && p.cod === r.cod && p.comp === r.comp && p.liq == null && r.tipo !== 'comunicado') { p.np++; ['liq', 'venc', 'desc'].forEach(k => { if (r[k] != null) p[k] = r[k]; }); continue; }
+    const Ls = Object.keys(L).map(Number).sort((a, b) => b - a).map(y => L[y].sort((a, b) => a.x - b.x).map(o => o.s).join(' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
+    /* cada página traz o mesmo recibo impresso 2 vezes (vias): vale só a primeira via */
+    const r = { pag: i - 1 }; let m; const ix = Ls.findIndex(l => /^C.digo Nome do Funcion/i.test(l));
+    if (ix >= 0 && Ls[ix + 1]) {
+      const tk = Ls[ix + 1].split(' '); r.cod = tk[0]; const k = tk.findIndex((t, j) => j > 1 && /^\d{6}$/.test(t)); r.nome = tk.slice(1, k > 0 ? k : undefined).join(' ');
+      const cab = Ls.slice(0, ix + 1).join(' '); if ((m = cab.match(new RegExp('(' + MES + ') de (\\d{4})', 'i')))) r.comp = m[2] + '-' + String(meses.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0');
+      const fo = Ls.slice(0, ix + 1).find(l => /CC:.*Folha/i.test(l)) || ''; const fl = (fo.match(/Folha\s+(.*)$/i) || [, ''])[1];
+      const ia = Ls.findIndex((l, j) => j > ix && /^Admiss.o:/i.test(l)); if (ia > 0) { r.adm = (Ls[ia].match(/\d{2}\/\d{2}\/\d{4}/) || [''])[0]; const c = Ls[ia + 1]; if (c && !/^C.digo Descri/i.test(c)) r.cargo = c; }
+      const iv = Ls.findIndex((l, j) => j > ix && /^Valor L.quido/i.test(l)); if (iv > 0) { const n = Ls[iv].match(/([\d.]+,\d{2})/); if (n) r.liq = ccNum(n[1]); }
+      const it = Ls.findIndex((l, j) => j > ix && /^Total de Vencimentos/i.test(l)); if (it > 0 && Ls[it + 1]) { const n = Ls[it + 1].match(/([\d.]+,\d{2})\s+([\d.]+,\d{2})/); if (n) { r.venc = ccNum(n[1]); r.desc = ccNum(n[2]); } }
+      const t13 = /13/.test(fl) || /13[ºo°]/i.test(fl); r.tipo = t13 ? (/adiant|1|primeira/i.test(fl) ? '13a' : '13') : /complem|diferen/i.test(fl) || compl ? 'complementar' : /estag|bolsa/i.test(fl) ? 'estagio' : 'folha';
+      r.fl = fl;
+    } else { const T = Ls.join('\n'); if ((m = T.replace(/\s+/g, ' ').match(/Prezad[oa]\(a\) ([A-ZÀ-Ú][A-ZÀ-Ú ]+)/))) { r.nome = m[1].trim(); r.tipo = 'comunicado'; if ((m = T.match(/compet.ncia (\d{2})\/(\d{4})/))) r.comp = m[2] + '-' + m[1]; } else continue; }
+    if (r.tipo !== 'comunicado' && r.liq == null) continue;
+    const dup = itens.find(p => p.cod && p.cod === r.cod && p.comp === r.comp && p.tipo === r.tipo); if (dup) { dup.np++; continue; }
     itens.push(Object.assign(r, { p0: i - 1, np: 1 }));
   }
   const casar = x => { const c = str(x.cod).replace(/^0+/, ''); let f = c && FUNC.find(y => str(y.matricula).trim().replace(/^0+/, '') === c); if (!f && x.nome) { const n = ccNorm(x.nome); const L = FUNC.filter(y => ccNorm(y.nome) === n); f = L.find(y => y.ativo !== false) || L[0]; } if (!f && x.nome) { const n = ccNorm(x.nome); const L = FUNC.filter(y => { const m = ccNorm(y.nome); return m.startsWith(n) || n.startsWith(m); }); if (L.length === 1) f = L[0]; } return f || null; };
   itens.forEach(x => { x.f = casar(x); }); const tipos = {}; itens.forEach(x => { tipos[x.tipo] = (tipos[x.tipo] || 0) + 1; });
-  console.log(`RECIBOS: páginas ${pdf.numPages} | recibos ${itens.length} | tipos ${JSON.stringify(tipos)} | competências ${[...new Set(itens.map(x => x.comp).filter(Boolean))].join(',')} | ligados ao cadastro ${itens.filter(x => x.f).length} | sem cadastro ${itens.filter(x => !x.f).length} | sem valor líquido (não comunicado) ${itens.filter(x => x.liq == null && x.tipo !== 'comunicado').length}`);
+  console.log(`RECIBOS: páginas ${pdf.numPages} | recibos ${itens.length} | cabeçalhos ${JSON.stringify([...new Set(itens.map(x => x.fl))])} | tipos ${JSON.stringify(tipos)} | competências ${[...new Set(itens.map(x => x.comp).filter(Boolean))].join(',')} | ligados ao cadastro ${itens.filter(x => x.f).length} | sem cadastro ${itens.filter(x => !x.f).length} | sem valor líquido (não comunicado) ${itens.filter(x => x.liq == null && x.tipo !== 'comunicado').length}`);
   if (GRAVAR) {
     const jaArq = (await db.collection('cc_arq').where('nome', '==', nomeArq).where('bytes', '==', buf.length).get()).docs[0]; let aid;
     if (jaArq) { aid = jaArq.id; console.log('arquivo já estava guardado; reaproveitando.'); } else { const PARTE = 700000, aref = db.collection('cc_arq').doc(); aid = aref.id; const b64 = buf.toString('base64'), partes = Math.ceil(b64.length / PARTE); for (let i = 0; i < partes; i++) await db.doc(`cc_arq/${aid}/p/${i}`).set({ i, d: b64.slice(i * PARTE, (i + 1) * PARTE) }); await aref.set({ nome: nomeArq, bytes: buf.length, partes, recibos: itens.length, em: now, por }); }
