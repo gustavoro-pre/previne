@@ -86,7 +86,7 @@ if (quer('lst')) {
   const fs2 = (await lista("name contains 'LISTA' and name contains 'FUNCION' and trashed = false")).filter(f => /\.xlsx$/i.test(f.name) && !/^~\$/.test(f.name));
   const out = [];
   for (const f of fs2) { try { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await baixa(f.id)); const abas = {};
-      for (const ws of wb.worksheets) { const R = []; ws.eachRow({ includeEmpty: false }, row => { if (R.length < 600) R.push(row.values.slice(1, 30).map(c => c && typeof c === 'object' && !(c instanceof Date) ? (c.result !== undefined ? c.result : c.text !== undefined ? c.text : (c.richText ? c.richText.map(x => x.text).join('') : '')) : (c instanceof Date ? c.toISOString().slice(0, 10) : c))); }); abas[ws.name] = R; }
+      for (const ws of wb.worksheets) { if (/sal[aá]rio/i.test(ws.name)) continue; const R = []; ws.eachRow({ includeEmpty: false }, row => { if (R.length < 600) R.push(row.values.slice(1, 30).map(c => c && typeof c === 'object' && !(c instanceof Date) ? (c.result !== undefined ? c.result : c.text !== undefined ? c.text : (c.richText ? c.richText.map(x => x.text).join('') : '')) : (c instanceof Date ? c.toISOString().slice(0, 10) : c))); }); abas[ws.name] = R; }
       out.push({ id: f.id, nome: f.name, mod: f.modifiedTime, abas }); } catch (e) { out.push({ id: f.id, nome: f.name, erro: String(e.message || e).slice(0, 100) }); } }
   console.log('listas de funcionários:', out.length); await grava('listas', out);
 }
