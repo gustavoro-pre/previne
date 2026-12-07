@@ -1,0 +1,29 @@
+name: "Etiquetas de bloqueio das admissões em aberto"
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: "ids de admissão (vazio = todas em aberto)"
+        required: false
+        default: ""
+permissions:
+  contents: read
+jobs:
+  etq:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Fontes
+        run: sudo apt-get install -y -qq fonts-liberation >/dev/null
+      - name: Gerar
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          IDS: ${{ github.event.inputs.ids }}
+        run: |
+          npm init -y >/dev/null
+          npm install firebase-admin@12 googleapis@144 @napi-rs/canvas pdf-lib --no-audit --no-fund >/dev/null
+          node tools/etq-bloqueio.mjs
