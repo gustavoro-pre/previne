@@ -1,5 +1,5 @@
 // PREVINE · Exporta para o Drive compartilhado os EPIs de quem está em admissão (status aberto): kit da função (+ adicionais altura/quente), tamanhos do candidato e marcações da separação.
-// Sem salário. Arquivo: PREVINE – DOCUMENTAÇÃO / _epi_admissao.txt (JSON). Log só com contagens.
+// Sem salário. Arquivo: PREVINE – DOCUMENTAÇÃO / _epi_admissao.txt (JSON). Log só com contagens. (rodar de novo: 07/12 10h50)
 import admin from 'firebase-admin';
 import { google } from 'googleapis';
 import { Readable } from 'stream';
