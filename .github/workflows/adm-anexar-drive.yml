@@ -1,0 +1,23 @@
+name: "Anexar nas admissões os PDFs da contabilidade (Drive)"
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  anexar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Anexar
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          PASTA: 1_u-ypWWywjQ7UBkmV_442MC4GWSBoZHB
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
+          node adm-anexar-drive.mjs
