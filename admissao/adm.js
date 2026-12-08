@@ -407,12 +407,18 @@ function sepBadge(a) {
   const m = (sp && sp.marc) || {}; const n = k.epis.length, ok = k.epis.filter(e => m[e.epiId] === 'ok').length, fal = k.epis.filter(e => m[e.epiId] === 'falta').length;
   return `<span class="badge ${fal ? 'b-bad' : ok === n ? 'b-ok' : 'b-warn'}" title="Separação de EPI pelo almoxarifado">EPI ${ok}/${n}${fal ? ' · falta ' + fal : ''}</span>`;
 }
+function envBadge(a) {
+  const L = a.envios || []; const ok = L.filter(x => x.status === 'enviado').sort((x, y) => str(y.enviadoEm).localeCompare(str(x.enviadoEm)))[0];
+  if (ok) return `<span class="badge b-ok" title="Enviado à contabilidade em ${fmtDH(ok.enviadoEm)}">📧 Enviado à contabilidade ${fmtD(str(ok.enviadoEm).slice(0, 10))}</span>`;
+  const ag = L.find(x => x.status === 'agendado'); if (ag) return `<span class="badge b-info" title="Envio marcado para ${fmtDH(ag.quando)}">Envio à contabilidade agendado</span>`;
+  return '';
+}
 function cardAdm(a) {
   const d = diasMob(a), ds = ADM.docsSt(a); const foto = ((a.cand || {}).docs || {}).foto; const th = foto && foto[0] && foto[0].thumb;
   return `<div class="card adm" data-open="${esc(a.id)}"><div style="display:flex;gap:12px;align-items:flex-start">${th ? `<img class="foto" src="${th}" alt="">` : ''}
     <div style="flex:1;min-width:0"><b>${esc(a.nome)}</b><div class="t2">${a.vinculo === 'PJ' ? '<span class="badge b-warn">PJ</span> ' : ''}${esc(a.funcao || '')}${a.area ? ' · ' + esc(a.area) : ''}${a.subarea ? ' → ' + esc(a.subarea) : ''}${a.pedidoCad ? ' · <b>Pedido ' + esc(a.pedidoCad) + '</b>' : ''}</div>
     <div class="t2">Aberto em ${fmtD(a.abertoEm)}${(a.cand || {}).em ? ' · candidato mexeu em ' + fmtD(a.cand.em) : ' · candidato ainda não abriu o link'}${ds.pendRev.length && a.status === 'aberto' ? ` · <b style="color:var(--info)">${ds.pendRev.length} doc(s) para conferir</b>` : ''}</div></div>
-    <div style="text-align:right"><div class="dias ${d > PRAZO ? 'bad' : ''}">${d}d</div><div class="t2">${fimMob(a) ? 'mobilizado' : 'mobilização'}</div>${precisaJust(a) && a.status === 'aberto' ? '<span class="badge b-bad">Justificar</span>' : ''}${(a.envios || []).some(x => x.status === 'aprovacao') ? '<span class="badge b-bad">Aguardando de acordo</span>' : ''}${sepBadge(a)}</div></div>${pills(a)}</div>`;
+    <div style="text-align:right"><div class="dias ${d > PRAZO ? 'bad' : ''}">${d}d</div><div class="t2">${fimMob(a) ? 'mobilizado' : 'mobilização'}</div>${precisaJust(a) && a.status === 'aberto' ? '<span class="badge b-bad">Justificar</span>' : ''}${(a.envios || []).some(x => x.status === 'aprovacao') ? '<span class="badge b-bad">Aguardando de acordo</span>' : ''}${envBadge(a)}${sepBadge(a)}</div></div>${pills(a)}</div>`;
 }
 function rAnd() {
   let L = D.adm.filter(a => a.status === 'aberto'); if (V.q) { const q = norm(V.q); L = L.filter(a => norm(a.nome + ' ' + a.funcao + ' ' + a.area + ' ' + a.cpf + ' ' + (a.pedidoCad || '')).includes(q)); }
