@@ -15,7 +15,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - run: |
+      - name: Rodar
+        run: |
           npm init -y >/dev/null
           npm install firebase-admin@12 --no-audit --no-fund >/dev/null
           node tools/nr34-verso.mjs
