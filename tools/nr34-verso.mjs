@@ -7,6 +7,8 @@ const tr = (await db.collection('treinamentos').where('tipoId', '==', 'nr34').ge
 const cursos = [...new Set(tr.map(t => t.cursoId).filter(Boolean))]; console.log('registros EAD NR-34:', tr.length, '| cursos:', cursos.length);
 let ch = 0, conteudo = '';
 for (const id of cursos) { const c = (await db.doc('cursos/' + id).get()).data() || {}; console.log('CURSO', id, '|', c.nome || c.titulo, '| carga', c.cargaHoraria, '| conteudo', String(c.conteudo || '').length, 'chars | chaves', Object.keys(c).join(',')); if (!conteudo && String(c.conteudo || '').trim()) { conteudo = String(c.conteudo).trim(); ch = Number(c.cargaHoraria) || 0; } }
+const c0 = (await db.doc('cursos/' + cursos[0]).get()).data() || {}; const mods = Array.isArray(c0.mods) ? c0.mods : [];
+console.log('MODS', mods.length, '| chaves do módulo:', mods[0] ? Object.keys(mods[0]).join(',') : '-', '| títulos:', mods.map(m => String(m.titulo || m.nome || m.t || '').slice(0, 80)).join(' || '), '| descricao:', String(c0.descricao || '').slice(0, 300));
 const ch2 = ch || Math.max(0, ...tr.map(t => Number(t.cargaHoraria) || 0));
 console.log('conteúdo encontrado:', conteudo ? conteudo.split(/\n/).length + ' linhas' : 'NÃO', '| carga horária:', ch2);
 if (GRAVAR && conteudo) {
