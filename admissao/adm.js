@@ -695,6 +695,19 @@ async function emPdf(blob, arq) {
     return doc.output('blob');
   } catch (e) { return null; } finally { URL.revokeObjectURL(url); }
 }
+/* junta todos os arquivos de um documento (ex.: frente e verso da CNH) num PDF só; imagens viram páginas A4, PDFs entram com todas as páginas. Devolve null se não der. */
+async function juntarPdf(a, slot, lista) {
+  await loadPdfLib(); const out = await window.PDFLib.PDFDocument.create(); let n = 0;
+  for (const arq of lista) { const blob = await ADM.ler(arq, slot, getPart(a.id)); const pdf = await emPdf(blob, arq); if (!pdf) continue;
+    try { const src = await window.PDFLib.PDFDocument.load(await pdf.arrayBuffer(), { ignoreEncryption: true }); (await out.copyPages(src, src.getPageIndices())).forEach(pg => { out.addPage(pg); n++; }); } catch (e) { /* arquivo ilegível: segue sem ele */ } }
+  return n ? new Blob([await out.save()], { type: 'application/pdf' }) : null;
+}
+async function baixarSlotPdf(a, slot, lista, btn) {
+  const t = btn.textContent; btn.disabled = true; btn.textContent = 'Juntando…';
+  try { const pdf = await juntarPdf(a, slot, lista); if (!pdf) { toast('Não foi possível converter estes arquivos para PDF.', 'bad'); return; }
+    const tit = (ADM.SLOTS.find(x => x.id === slot) || {}).t || slot; await baixar(`${tit} - ${a.nome}.pdf`.replace(/[\\/:*?"<>|]+/g, ' '), pdf); }
+  catch (e) { toast(e.message || 'Não foi possível juntar os arquivos.', 'bad'); } finally { btn.disabled = false; btn.textContent = t; }
+}
 /* pacote ZIP com CPF, RG/CNH, ASO, integração, NRs/certificados (enviados + externos do portal), OS, ficha/termo de EPI e ficha cadastral (sem salário), tudo em PDF e na mesma pasta */
 async function baixarPacote(a, btn) {
   const txt = btn.textContent; btn.disabled = true; btn.textContent = 'Juntando…';
@@ -704,6 +717,7 @@ async function baixarPacote(a, btn) {
     const ext = arq => (str(arq.nome).match(/\.[a-z0-9]+$/i) || [''])[0] || (/pdf/.test(arq.tipo) ? '.pdf' : '.jpg');
     const add = async (pasta, titulo, lista, slot) => {
       if (!lista || !lista.length) return false;
+      if (lista.length > 1) { const junto = await juntarPdf(a, slot, lista).catch(() => null); if (junto) { zip.file(limpa(titulo + ' - ' + a.nome) + '.pdf', junto); return true; } }
       for (let i = 0; i < lista.length; i++) { const arq = lista[i]; const blob = await ADM.ler(arq, slot, getPart(a.id)); const pdf = await emPdf(blob, arq);
         zip.file(limpa(titulo + (lista.length > 1 ? ' ' + (i + 1) : '') + ' - ' + a.nome) + (pdf ? '.pdf' : ext(arq)), pdf || blob); }
       return true;
@@ -761,6 +775,7 @@ async function detalhe(id, refresh) {
       return `<div class="dslot"><div class="main"><b>${esc(s.t)}</b>${s.obr ? '' : ' <span class="t2">(se tiver)</span>'} ${st}${L.some(f => f.q === 'baixa') ? ' <span class="badge b-warn">qualidade baixa</span>' : ''}
         ${atual && r.st === 'rej' ? `<div class="t2">Motivo: ${esc(r.motivo)}</div>` : ''}
         ${L.length ? `<div class="thumbs">${L.map((f, i) => `<button data-ver="${s.id}|${i}" title="${esc(f.nome)}">${f.thumb ? `<img src="${f.thumb}" alt="">` : 'PDF'}</button>`).join('')}</div>` : ''}
+        ${L.length ? `<div class="actions" style="margin-top:6px;justify-content:flex-start"><button class="btn sm ghost" data-pdfslot="${s.id}" type="button">Baixar PDF${L.length > 1 ? ' (' + L.length + ' arquivos juntos)' : ''}</button></div>` : ''}
         ${ro ? '' : `<div class="actions" style="margin-top:6px">${L.length ? `<button class="btn sm ghost" data-ok="${s.id}">✓ Conferido</button><button class="btn sm danger" data-rej="${s.id}">Recusar</button>` : ''}<button class="btn sm ghost" data-anx="${s.id}">Anexar</button></div>`}</div></div>`; }).join('')}</div>
     <h3>Dados do candidato</h3><div class="card">${Object.keys(dd).length ? `<dl class="kv">${[['Nascimento', fmtD(dd.nascimento)], ['Sexo', dd.sexo], ['Estado civil', dd.estadoCivil], ['Mãe', dd.mae], ['Pai', dd.pai], ['Celular', dd.telefone], ['E-mail', dd.email],
         ['Endereço', [dd.rua, dd.numero, dd.complemento, dd.bairro, dd.cidade && dd.cidade + '/' + dd.uf, dd.cep].filter(Boolean).join(', ')], ['Escolaridade', dd.escolaridade], ['PIS', dd.pis], ['Banco', [dd.banco, dd.agencia && 'ag. ' + dd.agencia, dd.conta && 'cc ' + dd.conta, dd.pix && 'PIX ' + dd.pix].filter(Boolean).join(' · ')],
@@ -990,6 +1005,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('#seg [data-tab]'); if (t) { V.tab = t.dataset.tab; render(); window.scrollTo(0, 0); return; }
   const o = e.target.closest('[data-open]'); if (o) { detalhe(o.dataset.open); return; }
   const a = D.adm.find(x => x.id === ABERTO); if (!a) { if (e.target.id === 'modal') fechar(); return; }
+  const ps = e.target.closest('[data-pdfslot]'); if (ps) { const sl = ps.dataset.pdfslot; baixarSlotPdf(a, sl, a.cand.docs[sl] || [], ps); return; }
   const v = e.target.closest('[data-ver]'); if (v) { const [s, i] = v.dataset.ver.split('|'); ver(a, s, a.cand.docs[s][+i]); return; }
   const va = e.target.closest('[data-veraso]'); if (va) { ver(a, 'aso', etp(a).aso.arq[+va.dataset.veraso]); return; }
   const vi = e.target.closest('[data-verinteg]'); if (vi) { ver(a, 'integ', etp(a).integ.arq[+vi.dataset.verinteg]); return; }
