@@ -2265,9 +2265,16 @@ function fichaInto(P, f, entregador) {
     const cols = [['Data', 20], ['EPI', 58], ['CA', 15], ['Qtd', 9], ['Tam.', 11], ['Motivo', 30], ['Assinatura', 37]];
     const th = () => { P.need(8); doc.setFillColor(20, 33, 61); doc.rect(P.L, P.y, P.W, 6.5, 'F'); P.font(8, true, [255, 255, 255]); let x = P.L; cols.forEach(([t, w]) => { doc.text(t, x + 1.5, P.y + 4.4); x += w; }); P.y += 6.5; };
     th();
-    const rows = fichaRows(f).slice().reverse();
+    let rows = fichaRows(f).slice().reverse();
+    /* admissão: ainda não há entregas lançadas; a ficha sai com o kit da função (e adicionais) como entrega inicial */
+    if (!rows.length && f.__adm) {
+      const tamDe = p => { const n = norm(p.nome); return /botina|bota|calcad|sapato/.test(n) ? str(f.tamCalcado) : /blusa|blusao|camisa|jaleco|camiseta|uniforme/.test(n) ? str(f.tamCamisa) : /calca/.test(n) ? str(f.tamCalca) : ''; };
+      rows = [...kitEpisF(f).entries()].map(([id, q]) => [S.epis.find(p => p.id === id), q]).filter(x => x[0])
+        .map(([p, q]) => ({ data: str(f.admissao), epiNome: str(p.nome), ca: str(p.ca), validadeCA: str(p.validadeCA), qtd: q, tamanho: tamDe(p), motivo: 'inicial' }));
+      if (!rows.length) P.text('Nenhum kit de EPI cadastrado para a função ' + str(f.funcao) + ' (Ferramentas & EPI → Cadastros → Kits).', { size: 8.5, color: [179, 38, 30] });
+    }
     if (!rows.length && f.__modelo) { for (let i = 0; i < 14; i++) { const h = 10.5; if (P.need(h)) th(); let x = P.L; doc.setDrawColor(200); doc.setLineWidth(0.15); cols.forEach(([, w]) => { doc.line(x, P.y, x, P.y + h); x += w; }); doc.line(P.R, P.y, P.R, P.y + h); doc.line(P.L, P.y + h, P.R, P.y + h); P.y += h; } }
-    else if (!rows.length) { P.text('Nenhuma entrega registrada.', { size: 8.5, color: [120, 120, 120] }); }
+    else if (!rows.length && !f.__adm) { P.text('Nenhuma entrega registrada.', { size: 8.5, color: [120, 120, 120] }); }
     rows.forEach((e, i) => {
       const h = 10.5;
       if (P.need(h)) th();
@@ -3039,7 +3046,7 @@ function termoEpiInto(P, f) {
     try {
       const sn = await db.doc('admissoes/' + tk).get(); if (!sn.exists) return fim({ erro: 'Admissão não encontrada.' });
       const a = sn.data(), dd = (a.cand || {}).dados || {};
-      const f = { id: a.funcionarioId || 'adm-' + tk, nome: str(a.nome), cpf: str(a.cpf || dd.cpf), matricula: str(a.matricula), funcao: str(a.funcao), area: str(a.area), areaId: str(a.areaId), subarea: str(a.subarea), subareaId: str(a.subareaId), subareas: a.subareaId ? [a.subareaId] : [], unidade: str(a.unidade), tamCamisa: str(dd.tamCamisa), tamCalca: str(dd.tamCalca), tamCalcado: str(dd.tamCalcado), altura: !!a.altura };
+      const f = { id: a.funcionarioId || 'adm-' + tk, nome: str(a.nome), cpf: str(a.cpf || dd.cpf), matricula: str(a.matricula), funcao: str(a.funcao), area: str(a.area), areaId: str(a.areaId), subarea: str(a.subarea), subareaId: str(a.subareaId), subareas: a.subareaId ? [a.subareaId] : [], unidade: str(a.unidade), tamCamisa: str(dd.tamCamisa), tamCalca: str(dd.tamCalca), tamCalcado: str(dd.tamCalcado), altura: !!a.altura, quente: !!a.quente, admissao: str(a.dataAdmissao), __adm: true };
       await loadPDF(); const P = PDFW(); const modelo = osInto(P, f);
       P.footer('Admissão · ' + f.nome + ' · documento para assinatura eletrônica · gerado em ' + fmtDT(new Date().toISOString()));
       const P2 = PDFW(); fichaInto(P2, f, entregadoresDe(f)[0] || ''); P2.newPage(); termoEpiInto(P2, f);
