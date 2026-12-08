@@ -1,0 +1,24 @@
+name: "Função Analista de Manutenção IV - Elétrica"
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        default: "teste"
+permissions:
+  contents: read
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: |
+          npm init -y >/dev/null
+          npm install firebase-admin@12 --no-audit --no-fund >/dev/null
+          node tools/analista-iv.mjs
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: ${{ github.event.inputs.modo }}
