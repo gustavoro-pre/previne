@@ -19,5 +19,5 @@ jobs:
         run: |
           cd tools
           npm init -y >/dev/null
-          npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
+          npm install firebase-admin@12 googleapis@144 adm-zip@0.5 --no-audit --no-fund >/dev/null
           node adm-anexar-drive.mjs
