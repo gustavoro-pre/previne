@@ -1,0 +1,34 @@
+name: Corrigir instrutor em branco no certificado
+on:
+  workflow_dispatch:
+    inputs:
+      nome:
+        description: parte do nome (regex, sem acento)
+        required: true
+      tipo:
+        description: tipo (regex)
+        required: true
+      modo:
+        description: teste ou gravar
+        default: teste
+permissions:
+  contents: read
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          NOME: ${{ inputs.nome }}
+          TIPO: ${{ inputs.tipo }}
+          MODO: ${{ inputs.modo }}
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 --no-audit --no-fund >/dev/null
+          node cert-instrutor.mjs
