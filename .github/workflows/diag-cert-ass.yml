@@ -8,6 +8,9 @@ on:
       tipo:
         description: tipo/norma (regex)
         default: .
+      script:
+        description: script
+        default: diag-cert-ass.mjs
 permissions:
   contents: read
 jobs:
@@ -23,8 +26,9 @@ jobs:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           NOME: ${{ inputs.nome }}
           TIPO: ${{ inputs.tipo }}
+          SCRIPT: ${{ inputs.script }}
         run: |
           cd tools
           npm init -y >/dev/null
           npm install firebase-admin@12 --no-audit --no-fund >/dev/null
-          node diag-cert-ass.mjs
+          node ${SCRIPT:-diag-cert-ass.mjs}
