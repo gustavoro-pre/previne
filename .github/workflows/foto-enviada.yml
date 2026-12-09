@@ -1,0 +1,27 @@
+name: Fotos enviadas (cadastro e admissão)
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: teste ou gravar
+        default: teste
+permissions:
+  contents: read
+jobs:
+  f:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: ${{ inputs.modo }}
+          PASTA: 1_u-ypWWywjQ7UBkmV_442MC4GWSBoZHB
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 googleapis@144 sharp@0.33 --no-audit --no-fund >/dev/null
+          node foto-enviada.mjs
