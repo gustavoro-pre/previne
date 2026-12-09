@@ -1,0 +1,30 @@
+name: Diagnóstico de acordo dos certificados
+on:
+  workflow_dispatch:
+    inputs:
+      nome:
+        description: parte do nome (regex, sem acento)
+        required: true
+      tipo:
+        description: tipo/norma (regex)
+        default: .
+permissions:
+  contents: read
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          NOME: ${{ inputs.nome }}
+          TIPO: ${{ inputs.tipo }}
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 --no-audit --no-fund >/dev/null
+          node diag-cert-ass.mjs
