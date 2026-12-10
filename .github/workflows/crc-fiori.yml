@@ -5,6 +5,9 @@ on:
       modo:
         description: "exportar | conferir | gravar"
         default: "exportar"
+      ids:
+        description: "gravar: ids do APP separados por vírgula (vazio = todas as corretas)"
+        default: ""
 permissions:
   contents: read
 jobs:
@@ -19,8 +22,9 @@ jobs:
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           MODO: ${{ inputs.modo }}
+          IDS: ${{ inputs.ids }}
         run: |
           cd tools
           npm init -y >/dev/null
-          sudo apt-get install -y -qq poppler-utils >/dev/null; npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
+          sudo apt-get install -y -qq poppler-utils >/dev/null; npm install firebase-admin@12 googleapis@144 exceljs@4 sharp@0.33 --no-audit --no-fund >/dev/null
           node crc-fiori.mjs
