@@ -186,6 +186,7 @@ if (MODO === 'conferir' || MODO === 'gravar') {
   const cont = {}; R.forEach(r => cont[r.situacao] = (cont[r.situacao] || 0) + 1);
   console.log('PDFs:', L.length, '· resultado:', JSON.stringify(cont));
   const freq = {}; R.forEach(r => r.E.forEach(e => { const k = e.replace(/\(.*?\)|".*?"|\d{2}\/\d{2}\/\d{4}/g, '').replace(/\s+/g, ' ').trim().slice(0, 70); freq[k] = (freq[k] || 0) + 1; }));
+  console.log('Erros por tipo (pessoas):'); Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 40).forEach(([k, v]) => console.log(String(v).padStart(4), k));
   // planilha
   const ExcelJS = (await import('exceljs')).default; const wb = new ExcelJS.Workbook();
   const ws1 = wb.addWorksheet('Resumo'); ws1.addRow(['Conferência das CRCs (SAP Fiori × APP Previne)', '']); ws1.addRow(['Gerado em', new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })]); ws1.addRow([]);
