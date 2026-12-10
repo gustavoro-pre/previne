@@ -171,7 +171,8 @@ if (MODO === 'conferir' || MODO === 'gravar') {
   const extra = new Map(); // matrícula achada pelo nome no Fiori → id do APP
   const csv = await lerJson(p, '_matriculas_por_nome.csv');
   const csvSit = new Map(); // id do APP → { mat, situacao } da busca pelo nome
-  if (csv) for (const ln of csv.split(/\r?\n/).slice(1)) { const c = ln.split(';'); const m = so(c[2]); const id = (c[0] || '').trim(); if (id && pnOk(m)) extra.set(m, id); if (id) csvSit.set(id, { mat: pnOk(m) ? m : '', sit: normT(c[4]), nomeFiori: (c[3] || '').trim() }); }
+  if (csv) for (const ln of csv.replace(/^\uFEFF/, '').split(/\r?\n/).slice(1)) { const c = ln.split(';').map(x => x.trim().replace(/^"|"$/g, '').replace(/""/g, '"')); const m = so(c[2]); const id = (c[0] || '').trim(); if (id && pnOk(m)) extra.set(m, id); if (id) csvSit.set(id, { mat: pnOk(m) ? m : '', sit: normT(c[4]), nomeFiori: (c[3] || '').trim() }); }
+  for (const [m, a] of [...porMat]) { const cs = csvSit.get(a.id); if (cs && cs.mat && cs.mat !== m) porMat.delete(m); }
   const porId = new Map(base.ativos.map(a => [a.id, a]));
   const L = await pdfs(p); const R = []; const visto = new Set();
   for (const f of L) {
