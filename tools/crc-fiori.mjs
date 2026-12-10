@@ -84,8 +84,8 @@ function chaveTrein(t) { const T = normT(t);
   if (/\bNR ?20\b|INFLAMAV/.test(T)) return 'nr20';
   if (/\bNR ?0?6\b/.test(T)) return 'nr06';
   return 'outro'; }
-const APTO_T = { 'TRABALHO EM ALTURA': ['nr35'], 'TRABALHO A QUENTE': ['nr34'], 'ESPACO CONFINADO': ['nr33'], 'NR10 E NR10 SEP': ['nr10', 'nr10sep'] };
-const aptoDe = k => ({ nr35: 'TRABALHO EM ALTURA', nr34: 'TRABALHO A QUENTE', nr33: 'ESPACO CONFINADO', nr10: 'NR10 E NR10 SEP', nr10sep: 'NR10 E NR10 SEP' }[k]);
+const APTO_T = { 'TRABALHO EM ALTURA': ['nr35'], 'TRABALHO A QUENTE': ['nr34'], 'NR10 E NR10 SEP': ['nr10', 'nr10sep'] };
+const aptoDe = k => ({ nr35: 'TRABALHO EM ALTURA', nr34: 'TRABALHO A QUENTE', nr10: 'NR10 E NR10 SEP', nr10sep: 'NR10 E NR10 SEP' }[k]);
 const APTO_NOME = { 'TRABALHO EM ALTURA': 'Apto para Trabalho em altura', 'TRABALHO A QUENTE': 'Apto para Trabalho a Quente', 'ESPACO CONFINADO': 'Apto para Espaço Confinado', 'NR10 E NR10 SEP': 'Apto para NR10 e NR10 SEP' };
 
 function palavras(arq) {
@@ -170,7 +170,8 @@ if (MODO === 'conferir' || MODO === 'gravar') {
   const porMat = new Map(); base.ativos.forEach(a => a.matAM.forEach(m => porMat.set(m, a)));
   const extra = new Map(); // matrícula achada pelo nome no Fiori → id do APP
   const csv = await lerJson(p, '_matriculas_por_nome.csv');
-  if (csv) for (const ln of csv.split(/\r?\n/).slice(1)) { const c = ln.split(';'); const m = so(c[2]); if (c[0] && pnOk(m)) extra.set(m, c[0].trim()); }
+  const csvSit = new Map(); // id do APP → { mat, situacao } da busca pelo nome
+  if (csv) for (const ln of csv.split(/\r?\n/).slice(1)) { const c = ln.split(';'); const m = so(c[2]); const id = (c[0] || '').trim(); if (id && pnOk(m)) extra.set(m, id); if (id) csvSit.set(id, { mat: pnOk(m) ? m : '', sit: normT(c[4]), nomeFiori: (c[3] || '').trim() }); }
   const porId = new Map(base.ativos.map(a => [a.id, a]));
   const L = await pdfs(p); const R = []; const visto = new Set();
   for (const f of L) {
@@ -182,7 +183,11 @@ if (MODO === 'conferir' || MODO === 'gravar') {
     const { E, O } = conferir(a, c);
     R.push({ a, c, mat, arquivo: f.id, situacao: E.length ? 'COM ERRO' : 'CORRETA', E, O, matNova: !a.matAM.includes(mat) });
   }
-  for (const a of base.ativos) if (!visto.has(a.id)) R.push({ a, mat: a.matAM[0] || '', situacao: a.matAM.length ? 'NÃO ENCONTRADO NO FIORI' : 'NÃO ENCONTRADO (sem matrícula AM no APP)', E: [], O: [] });
+  for (const a of base.ativos) if (!visto.has(a.id)) { const cs = csvSit.get(a.id);
+    if (cs && /ERRO/.test(cs.sit)) R.push({ a, mat: cs.mat, situacao: 'ERRO NO FIORI (crachá não carrega)', E: ['O Fiori devolve "Houve um erro ao carregar o crachá" (também pela tela)'], O: [], matNova: !a.matAM.includes(cs.mat) });
+    else R.push({ a, mat: (cs && cs.mat) || a.matAM[0] || '', situacao: 'NÃO ENCONTRADO NO FIORI', E: [], O: cs && cs.mat ? [`Parecido no Fiori: ${cs.mat} ${cs.nomeFiori} (não confirmado)`] : [] }); }
+  for (const r of R) if (r.matNova && r.a && r.a.matAM.length) r.O.push(`Matrícula AM errada no APP: está ${r.a.matAM.join(', ')}, no Fiori é ${r.mat}`);
+    else if (r.matNova && r.a) r.O.push(`Matrícula AM não cadastrada no APP: ${r.mat} (achada pelo nome)`);
   const cont = {}; R.forEach(r => cont[r.situacao] = (cont[r.situacao] || 0) + 1);
   console.log('PDFs:', L.length, '· resultado:', JSON.stringify(cont));
   const freq = {}; R.forEach(r => r.E.forEach(e => { const k = e.replace(/\(.*?\)|".*?"|\d{2}\/\d{2}\/\d{4}/g, '').replace(/\s+/g, ' ').trim().slice(0, 70); freq[k] = (freq[k] || 0) + 1; }));
