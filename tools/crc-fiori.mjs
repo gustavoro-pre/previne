@@ -6,6 +6,8 @@
 import admin from 'firebase-admin';
 import { google } from 'googleapis';
 import { Readable } from 'node:stream';
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 const sa = JSON.parse(process.env.FIREBASE_SA || '{}');
 admin.initializeApp({ credential: admin.credential.cert(sa) });
 const db = admin.firestore();
@@ -47,4 +49,17 @@ if (MODO === 'exportar') {
   const p = await pasta();
   await gravaArquivo(p, '_ativos_treinamentos.json', JSON.stringify({ geradoEm: new Date().toISOString(), tipos, ativos: out }));
   console.log('Ativos:', out.length, '· com matrícula AM:', out.filter(a => a.matAM.length === 1).length, '· com mais de uma:', out.filter(a => a.matAM.length > 1).length, '· altura:', out.filter(a => a.altura).length, '· quente:', out.filter(a => a.quente).length, '· tipos:', tipos.length);
+}
+
+async function pdfs(p) { const out = []; let pageToken; do { const r = await drive.files.list({ q: `'${p}' in parents and trashed = false and mimeType = 'application/pdf'`, pageSize: 1000, pageToken, fields: 'nextPageToken, files(id, name, modifiedTime)', ...A }); out.push(...(r.data.files || [])); pageToken = r.data.nextPageToken; } while (pageToken); return out; }
+async function baixa(id, arq) { const r = await drive.files.get({ fileId: id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' }); fs.writeFileSync(arq, Buffer.from(r.data)); }
+const texto = (arq, modo) => execFileSync('pdftotext', [...(modo ? [modo] : []), arq, '-'], { encoding: 'utf8' });
+
+if (MODO === 'amostra') {
+  const p = await pasta(); const L = await pdfs(p); console.log('PDFs na pasta:', L.length);
+  let out = '';
+  for (const f of L.filter(x => /^70071061|^70213328/.test(x.name)).concat(L.slice(0, 2))) { await baixa(f.id, '/tmp/a.pdf');
+    for (const m of ['', '-layout', '-raw']) out += `===== ${f.name} ${m || 'padrão'}\n` + texto('/tmp/a.pdf', m) + '\n';
+    out += '===== pdfimages\n' + execFileSync('pdfimages', ['-list', '/tmp/a.pdf'], { encoding: 'utf8' }) + '\n'; }
+  await gravaArquivo(p, '_amostra_texto.txt', out);
 }
