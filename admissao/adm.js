@@ -433,10 +433,10 @@ function rAnd() {
   L.sort((ORD[V.ord] || ORD.tempo)[1]);
   const uniq = k => [...new Set(base.map(a => str(a[k])).filter(Boolean))].sort(cmp);
   const filtros = `<div class="grid4" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:12px">
-    <div><label for="f-ord">Ordenar por</label><select id="f-ord">${Object.entries(ORD).map(([k, v]) => `<option value="${k}" ${V.ord === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></div>
-    <div><label for="f-fun">Função</label><select id="f-fun"><option value="">Todas</option>${uniq('funcao').map(x => `<option ${V.fFun === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
-    <div><label for="f-area">Área</label><select id="f-area"><option value="">Todas</option>${uniq('area').map(x => `<option ${V.fArea === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
-    <div><label for="f-sit">Situação</label><select id="f-sit"><option value="">Todas</option>${Object.entries(SIT).map(([k, v]) => `<option value="${k}" ${V.fSit === k ? 'selected' : ''}>${v[0]} (${base.filter(v[1]).length})</option>`).join('')}</select></div></div>
+    <div><label for="f-ord">Ordenar por</label><select id="f-ord" autocomplete="off">${Object.entries(ORD).map(([k, v]) => `<option value="${k}" ${V.ord === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></div>
+    <div><label for="f-fun">Função</label><select id="f-fun" autocomplete="off"><option value="">Todas</option>${uniq('funcao').map(x => `<option ${V.fFun === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+    <div><label for="f-area">Área</label><select id="f-area" autocomplete="off"><option value="">Todas</option>${uniq('area').map(x => `<option ${V.fArea === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+    <div><label for="f-sit">Situação</label><select id="f-sit" autocomplete="off"><option value="">Todas</option>${Object.entries(SIT).map(([k, v]) => `<option value="${k}" ${V.fSit === k ? 'selected' : ''}>${v[0]} (${base.filter(v[1]).length})</option>`).join('')}</select></div></div>
     ${V.fFun || V.fArea || V.fSit ? `<p class="note" style="margin:-4px 0 10px">Mostrando ${L.length} de ${base.length}. <button class="link" id="f-limpa" type="button">Limpar filtros</button></p>` : ''}`;
   const conf = L.filter(a => ADM.docsSt(a).pendRev.length).length, atr = L.filter(atrasado).length, semInt = L.filter(a => !fimMob(a)).length;
   const pAp = podeAprovar() ? D.adm.filter(a => (a.envios || []).some(x => x.status === 'aprovacao')) : [];
