@@ -38,6 +38,13 @@ function fcEstado(a) {
 let FC_TESS = null;
 const fcLoad = (src, ok) => new Promise((res, rej) => { if (ok()) return res(); const s = document.createElement('script'); s.src = src; s.onload = () => ok() ? res() : rej(new Error('lib')); s.onerror = () => rej(new Error('Sem internet para carregar o leitor de documentos.')); document.head.appendChild(s); });
 async function fcPdfjs() { await fcLoad('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js', () => window.pdfjsLib); pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'; return window.pdfjsLib; }
+/* 1ª página de um PDF -> JPEG, cortando as margens brancas (foto escaneada/salva em PDF) */
+async function fcPdfFoto(blob) { const L = await fcPdfjs(); const pdf = await L.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise; const pg = await pdf.getPage(1);
+  const vp = pg.getViewport({ scale: 2 }); const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+  await pg.render({ canvasContext: cx, viewport: vp }).promise; const d = cx.getImageData(0, 0, cv.width, cv.height).data; let x0 = cv.width, y0 = cv.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < cv.height; y += 2) for (let x = 0; x < cv.width; x += 2) { const k = (y * cv.width + x) * 4; if (d[k] < 235 || d[k + 1] < 235 || d[k + 2] < 235) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  let out = cv; if (x1 > x0 && y1 > y0) { out = document.createElement('canvas'); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1; out.getContext('2d').drawImage(cv, x0, y0, out.width, out.height, 0, 0, out.width, out.height); }
+  return await new Promise(r => out.toBlob(r, 'image/jpeg', 0.9)); }
 async function fcOcr(img) {
   await fcLoad('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js', () => window.Tesseract);
   const o = Object.assign({ workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js', corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1', langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/por@1.0.0/4.0.0_best_int' }, window.FC_TESS_OPT || {});
@@ -178,8 +185,10 @@ async function fichaPdf(a, o = {}) {
     doc.setFontSize(7); doc.setTextColor(20); [['Código', M.codigo], ['Revisão', M.rev + (M.data && M.data !== '—' ? ' · ' + M.data : '')], ['Elaborado por', M.elab], ['Aprovado por', M.aprov], ['Emitido', emit]].forEach(([k, v], i) => { doc.setFont('helvetica', 'bold'); doc.text(k + ':', bx + 2, 12.3 + i * 4.3); doc.setFont('helvetica', 'normal'); doc.text(doc.splitTextToSize(str(v), 39)[0], bx + 20, 12.3 + i * 4.3); }); };
   cab(); let y = 37;
   /* foto */
-  const ft = (docs.foto || [])[0]; let fw = 0;
-  if (ft) { try { const b = await ADM.ler(ft, 'foto', getPart(a.id)); const im = await imgB64(b); const h = 40, w = Math.min(32, h * im.w / im.h); doc.addImage('data:image/jpeg;base64,' + im.b64, 'JPEG', R - w, y + 1, w, h); doc.setDrawColor(200); doc.rect(R - w, y + 1, w, h); fw = w + 3; } catch (e) { console.warn('foto', e); } }
+  // foto: prefere imagem (de boa qualidade); se o candidato mandou a foto em PDF, usa a 1ª página, sem as margens brancas
+  const fts = docs.foto || []; const isImg = f => /^image\//.test(f.tipo || '') || /\.(jpe?g|png|webp|heic)$/i.test(f.nome || '');
+  const ft = fts.filter(isImg).sort((x, z) => (z.q === 'ok') - (x.q === 'ok'))[0] || fts[0]; let fw = 0;
+  if (ft) { try { let b = await ADM.ler(ft, 'foto', getPart(a.id)); if (!isImg(ft)) b = await fcPdfFoto(b); const im = await imgB64(b); const h = 40, w = Math.min(32, h * im.w / im.h); doc.addImage('data:image/jpeg;base64,' + im.b64, 'JPEG', R - w, y + 1, w, h); doc.setDrawColor(200); doc.rect(R - w, y + 1, w, h); fw = w + 3; } catch (e) { console.warn('foto', e); } }
   const sec = (tit, linhas, larg) => { const lw = (larg || (R - Lm)); doc.autoTable({ startY: y, margin: { left: Lm, right: W - Lm - lw, top: 37, bottom: 18 }, tableWidth: lw, theme: 'grid',
       head: [[{ content: tit.toUpperCase(), colSpan: 4 }]], body: linhas, rowPageBreak: 'avoid',
       styles: { font: 'helvetica', fontSize: 8, cellPadding: 1.3, overflow: 'linebreak', lineColor: [210, 216, 226], lineWidth: 0.1, valign: 'middle', halign: 'left' },
