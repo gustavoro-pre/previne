@@ -36,7 +36,7 @@ async function gravaArquivo(pai, nome, texto, mime = 'text/plain') {
 if (MODO === 'exportar') {
   const F = []; (await db.collection('funcionarios').get()).forEach(d => F.push(Object.assign({ id: d.id }, d.data())));
   { const sit = {}; F.forEach(f => { const k = (f.ativo === false ? 'inativo' : 'ativo') + ' · ' + (f.situacao || '(sem situação)'); sit[k] = (sit[k] || 0) + 1; }); console.log('Cadastro por situação:', JSON.stringify(sit)); }
-  const ativos = F.filter(f => f.ativo !== false && !['Desistiu', 'Em admissão'].includes(f.situacao));
+  const ativos = F.filter(f => (f.ativo !== false && f.situacao !== 'Desistiu') || f.situacao === 'Em admissão');
   const ids = new Set(ativos.map(f => f.id));
   const TR = {}; (await db.collection('treinamentos').get()).forEach(d => { const r = d.data(); if (!ids.has(r.funcionarioId)) return;
     (TR[r.funcionarioId] = TR[r.funcionarioId] || []).push({ id: d.id, tipoId: r.tipoId || '', tipoNome: r.tipoNome || '', norma: r.norma || '', inicio: r.inicio || '', termino: r.termino || '', validade: r.validade || '', origem: r.origem || '', desconsiderar: !!r.desconsiderar, dataPendente: !!r.dataPendente, nivel: r.nivel || null }); });
@@ -44,7 +44,7 @@ if (MODO === 'exportar') {
   const CA = {}; (await db.collection('cart').select('crc.validade', 'crc.numero', 'atualizadoEm').get()).forEach(d => { const c = d.data().crc; if (c) CA[d.id] = { validade: c.validade || '', numero: c.numero || '' }; });
   const tipos = []; (await db.collection('trein_tipos').get()).forEach(d => { const t = d.data(); tipos.push({ id: d.id, nome: t.nome || '', norma: t.norma || '', validadeMeses: t.validadeMeses || 0, obrig: t.obrig || [], ativo: t.ativo !== false, desconsiderar: !!t.desconsiderar }); });
   const out = ativos.map(f => { const mats = [...new Set(['matCliente', 'pn', 'matriculaAM'].map(k => so(f[k])).filter(pnOk))];
-    return { id: f.id, nome: f.nome || '', funcao: f.funcao || '', area: f.area || '', subareas: f.subareas || [], situacao: f.situacao || '', matAM: mats, matricula: f.matricula || '', altura: !!f.altura, quente: !!f.quente, crcPortal: CA[f.id] || null, treinamentos: TR[f.id] || [], ext: EX[f.id] || [] }; })
+    return { id: f.id, nome: f.nome || '', funcao: f.funcao || '', area: f.area || '', subareas: f.subareas || [], situacao: f.situacao || '', emAdmissao: f.situacao === 'Em admissão', matAM: mats, matricula: f.matricula || '', altura: !!f.altura, quente: !!f.quente, crcPortal: CA[f.id] || null, treinamentos: TR[f.id] || [], ext: EX[f.id] || [] }; })
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
   const p = await pasta();
   await gravaArquivo(p, '_ativos_treinamentos.json', JSON.stringify({ geradoEm: new Date().toISOString(), tipos, ativos: out }));
