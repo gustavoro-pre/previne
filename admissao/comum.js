@@ -134,10 +134,24 @@ Eu, {nome}, CPF {cpf}, declaro estar ciente de que a {empresa}, inscrita no CNPJ
   async function sha256(txt) { const b = new TextEncoder().encode(txt); const h = await crypto.subtle.digest('SHA-256', b); return [...new Uint8Array(h)].map(x => x.toString(16).padStart(2, '0')).join(''); }
   /* foto de rosto da admissão → etiqueta de bloqueio (cart/{funcionarioId}.foto). Só preenche se ainda não houver foto e ninguém a recusou. */
   const _fc = new Set();
+  /* escolhe a melhor foto (boa qualidade, imagem antes de PDF) */
+  const fotoImg = f => /^image\//.test(f.tipo || '') || /\.(jpe?g|png|webp|heic)$/i.test(f.nome || '');
+  const melhorFoto = L => (L || []).slice().sort((x, z) => ((z.q === 'ok' ? 2 : 0) + (fotoImg(z) ? 1 : 0)) - ((x.q === 'ok' ? 2 : 0) + (fotoImg(x) ? 1 : 0)))[0];
+  /* foto enviada em PDF: 1ª página vira JPEG, sem as margens brancas */
+  async function pdfFoto(blob) {
+    if (!window.pdfjsLib) await new Promise((ok, er) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'; s.onload = ok; s.onerror = er; document.head.appendChild(s); });
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+    const pg = await (await pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise).getPage(1); const vp = pg.getViewport({ scale: 2 });
+    const cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); await pg.render({ canvasContext: cx, viewport: vp }).promise;
+    const d = cx.getImageData(0, 0, cv.width, cv.height).data; let x0 = cv.width, y0 = cv.height, x1 = -1, y1 = -1;
+    for (let y = 0; y < cv.height; y += 2) for (let x = 0; x < cv.width; x += 2) { const k = (y * cv.width + x) * 4; if (d[k] < 235 || d[k + 1] < 235 || d[k + 2] < 235) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+    let out = cv; if (x1 > x0 && y1 > y0) { out = document.createElement('canvas'); out.width = x1 - x0 + 1; out.height = y1 - y0 + 1; out.getContext('2d').drawImage(cv, x0, y0, out.width, out.height, 0, 0, out.width, out.height); }
+    return await new Promise(r => out.toBlob(r, 'image/jpeg', 0.9));
+  }
   async function fotoCart(db, a) {
     const fid = a && a.funcionarioId, ft = (((a || {}).cand || {}).docs || {}).foto; if (!fid || !ft || !ft[0] || a.status === 'cancelado' || _fc.has(fid)) return false; _fc.add(fid);
     try { const c = await db.doc('cart/' + fid).get(); const d = c.exists ? c.data() : {}; if (d.foto || d.fotoRecusada) return false;
-      const blob = await ler(ft[0], 'foto', id => db.doc('admissoes/' + a.id + '/p/' + id).get().then(x => x.exists ? x.data().d : null));
+      const f0 = melhorFoto(ft); let blob = await ler(f0, 'foto', id => db.doc('admissoes/' + a.id + '/p/' + id).get().then(x => x.exists ? x.data().d : null)); if (!fotoImg(f0)) blob = await pdfFoto(blob);
       const url = URL.createObjectURL(blob); let foto;
       try { const im = await new Promise((ok, er) => { const i = new Image(); i.onload = () => ok(i); i.onerror = er; i.src = url; });
         const k = Math.min(1, 520 / Math.max(im.width, im.height)), cv = document.createElement('canvas'); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
@@ -145,5 +159,5 @@ Eu, {nome}, CPF {cpf}, declaro estar ciente de que a {empresa}, inscrita no CNPJ
       await db.doc('cart/' + fid).set({ foto, fotoRevisar: false, fotoOrigem: 'admissao', atualizadoEm: new Date().toISOString() }, { merge: true }); return true;
     } catch (e) { _fc.delete(fid); return false; }
   }
-  window.ADM = { CARTA_PADRAO, LGPD_PADRAO, BENEF_PADRAO, BENEF_PJ, moeda, preencher, sha256, SLOTS, slotsDe, rand, dig, cpfOk, fmtCpf, preparar, gravar, ler, docsSt, ultimoEnvio, qualidade, fotoCart };
+  window.ADM = { CARTA_PADRAO, LGPD_PADRAO, BENEF_PADRAO, BENEF_PJ, moeda, preencher, sha256, SLOTS, slotsDe, rand, dig, cpfOk, fmtCpf, preparar, gravar, ler, docsSt, ultimoEnvio, qualidade, fotoCart, melhorFoto, pdfFoto, fotoImg };
 })();
