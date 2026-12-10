@@ -33,6 +33,7 @@ async function gravaArquivo(pai, nome, texto, mime = 'text/plain') {
 
 if (MODO === 'exportar') {
   const F = []; (await db.collection('funcionarios').get()).forEach(d => F.push(Object.assign({ id: d.id }, d.data())));
+  { const sit = {}; F.forEach(f => { const k = (f.ativo === false ? 'inativo' : 'ativo') + ' · ' + (f.situacao || '(sem situação)'); sit[k] = (sit[k] || 0) + 1; }); console.log('Cadastro por situação:', JSON.stringify(sit)); }
   const ativos = F.filter(f => f.ativo !== false && !['Desistiu', 'Em admissão'].includes(f.situacao));
   const ids = new Set(ativos.map(f => f.id));
   const TR = {}; (await db.collection('treinamentos').get()).forEach(d => { const r = d.data(); if (!ids.has(r.funcionarioId)) return;
