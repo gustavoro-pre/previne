@@ -223,5 +223,9 @@ if (MODO === 'conferir' || MODO === 'gravar') {
       await db.doc('cart/' + r.a.id).set({ crc: { frente, verso, numero: r.mat, validade: [venc, c.aso].filter(Boolean).sort()[0] || '', origem: 'fiori', arquivoDrive: 'https://drive.google.com/file/d/' + r.arquivo + '/view', conferidaEm: new Date().toISOString() }, atualizadoEm: new Date().toISOString() }, { merge: true });
       n++; }
     console.log('CRCs gravadas no APP:', n);
+    // matrículas AM confirmadas pelo nome no Fiori (situação "encontrado"): aprovado pelo Gustavo em 10/12/2026
+    let nm = 0; for (const [id, cs] of csvSit) { if (!cs.mat || !/^ENCONTRADO$/.test(cs.sit)) continue; const a = porId.get(id); if (!a || (a.matAM.length === 1 && a.matAM[0] === cs.mat)) continue;
+      await db.doc('funcionarios/' + id).update({ matCliente: cs.mat, matClienteOrigem: 'busca pelo nome no SAP Fiori (10/12/2026)', ...(a.matAM.length ? { matClienteAnterior: a.matAM.join(',') } : {}), _upd: admin.firestore.FieldValue.serverTimestamp() }); nm++; }
+    console.log('Matrículas AM gravadas:', nm);
   }
 }
