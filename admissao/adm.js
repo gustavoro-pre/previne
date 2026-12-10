@@ -27,7 +27,9 @@ const kpi = (t, n, k, s) => `<div class="kpi ${k || ''}"><div class="n">${n}</di
 const PRAZO = 8;
 
 const D = { adm: [], func: [], areas: [], kits: [], tipos: [], mz: {}, cursos: [], cfg: {}, emp: {}, sep: {}, sepOk: false };
-const V = { tab: 'and', q: '', per: '180' };
+const V = { tab: 'and', q: '', per: '180', ord: 'tempo', fFun: '', fArea: '', fSit: '' };
+try { Object.assign(V, JSON.parse(localStorage.getItem('adm_filtro') || '{}')); } catch (e) {}
+const guardaFiltro = () => { try { localStorage.setItem('adm_filtro', JSON.stringify({ ord: V.ord, fFun: V.fFun, fArea: V.fArea, fSit: V.fSit })); } catch (e) {} };
 let db = null, PODE = false, MEU = ''; const VS = () => ((window.__FB || {}).perfil || {}).verSalarios === true;
 
 /* ---------- regras ---------- */
@@ -422,7 +424,20 @@ function cardAdm(a) {
 }
 function rAnd() {
   let L = D.adm.filter(a => a.status === 'aberto'); if (V.q) { const q = norm(V.q); L = L.filter(a => norm(a.nome + ' ' + a.funcao + ' ' + a.area + ' ' + a.cpf + ' ' + (a.pedidoCad || '')).includes(q)); }
-  L.sort((a, b) => diasMob(b) - diasMob(a));
+  const base = D.adm.filter(a => a.status === 'aberto');
+  const SIT = { atr: ['Acima do prazo', atrasado], conf: ['Docs para conferir', a => ADM.docsSt(a).pendRev.length > 0], semint: ['Sem integração', a => !fimMob(a)], aprov: ['Aguardando de acordo', a => (a.envios || []).some(x => x.status === 'aprovacao')], semaso: ['Sem ASO', a => !((a.etapas || {}).aso || {}).data] };
+  if (V.fFun) L = L.filter(a => str(a.funcao) === V.fFun); if (V.fArea) L = L.filter(a => str(a.area) === V.fArea); if (V.fSit && SIT[V.fSit]) L = L.filter(SIT[V.fSit][1]);
+  const cmp = (x, y) => str(x).localeCompare(str(y), 'pt', { sensitivity: 'base' });
+  const ORD = { tempo: ['Mais tempo em andamento', (a, b) => diasMob(b) - diasMob(a)], novo: ['Menos tempo em andamento', (a, b) => diasMob(a) - diasMob(b)], az: ['Nome (A–Z)', (a, b) => cmp(a.nome, b.nome)], za: ['Nome (Z–A)', (a, b) => cmp(b.nome, a.nome)],
+    funcao: ['Função', (a, b) => cmp(a.funcao, b.funcao) || cmp(a.nome, b.nome)], area: ['Área', (a, b) => cmp(a.area, b.area) || cmp(a.subarea, b.subarea) || cmp(a.nome, b.nome)], adm: ['Data de admissão', (a, b) => cmp(a.dataAdmissao || '9999', b.dataAdmissao || '9999') || cmp(a.nome, b.nome)] };
+  L.sort((ORD[V.ord] || ORD.tempo)[1]);
+  const uniq = k => [...new Set(base.map(a => str(a[k])).filter(Boolean))].sort(cmp);
+  const filtros = `<div class="grid4" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-bottom:12px">
+    <div><label for="f-ord">Ordenar por</label><select id="f-ord">${Object.entries(ORD).map(([k, v]) => `<option value="${k}" ${V.ord === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select></div>
+    <div><label for="f-fun">Função</label><select id="f-fun"><option value="">Todas</option>${uniq('funcao').map(x => `<option ${V.fFun === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+    <div><label for="f-area">Área</label><select id="f-area"><option value="">Todas</option>${uniq('area').map(x => `<option ${V.fArea === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+    <div><label for="f-sit">Situação</label><select id="f-sit"><option value="">Todas</option>${Object.entries(SIT).map(([k, v]) => `<option value="${k}" ${V.fSit === k ? 'selected' : ''}>${v[0]} (${base.filter(v[1]).length})</option>`).join('')}</select></div></div>
+    ${V.fFun || V.fArea || V.fSit ? `<p class="note" style="margin:-4px 0 10px">Mostrando ${L.length} de ${base.length}. <button class="link" id="f-limpa" type="button">Limpar filtros</button></p>` : ''}`;
   const conf = L.filter(a => ADM.docsSt(a).pendRev.length).length, atr = L.filter(atrasado).length, semInt = L.filter(a => !fimMob(a)).length;
   const pAp = podeAprovar() ? D.adm.filter(a => (a.envios || []).some(x => x.status === 'aprovacao')) : [];
   const ban = pAp.length ? `<div class="card" style="border:2px solid #d92d20;background:#fef3f2;margin-bottom:12px"><b style="color:#b42318">${pAp.length === 1 ? 'Contratação aguardando o seu de acordo' : pAp.length + ' contratações aguardando o seu de acordo'}</b>
@@ -431,8 +446,10 @@ function rAnd() {
   const ban2 = solt.length && PODE ? `<div class="card" style="border:2px solid #f79009;background:#fffaeb;margin-bottom:12px"><b style="color:#b54708">${solt.length === 1 ? 'E-mail da contabilidade sem candidato' : solt.length + ' e-mails da contabilidade sem candidato'}</b><p class="note" style="margin:2px 0 6px">O portal não achou o nome nem o CPF no e-mail. Escolha de quem são os documentos.</p>
     ${solt.map(m => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><span style="flex:1;min-width:220px">${esc(m.assunto || '(sem assunto)')} · ${esc(m.de)} · ${fmtD(m.em)} · ${(m.arquivos || []).map(f => esc(f.titulo)).join(', ')}</span><select data-ctsel="${esc(m.id)}" style="max-width:240px"><option value="">Escolher candidato…</option>${abt.map(a => `<option value="${esc(a.id)}">${esc(a.nome)}</option>`).join('')}</select><button class="btn sm primary" data-ctlig="${esc(m.id)}" type="button">Anexar</button><button class="link" data-ctign="${esc(m.id)}" type="button">ignorar</button></div>`).join('')}</div>` : '';
   $('#body').innerHTML = ban + ban2 + `<div class="kpis k5" style="margin-bottom:12px">${kpi('Em andamento', L.length)}${kpi('Acima de ' + PRAZO + ' dias', atr, atr ? 'bad' : 'ok')}${kpi('Docs para conferir', conf, conf ? 'info' : '')}${kpi('Sem integração', semInt, semInt ? 'warn' : '')}${kpi('Prazo', PRAZO + ' dias')}</div>
-    <input id="a-q" placeholder="Buscar nome, CPF, função ou área" value="${esc(V.q)}" style="margin-bottom:12px">
-    ${L.length ? L.map(cardAdm).join('') : '<div class="empty">Nenhuma admissão em andamento. Abra uma em “Nova admissão”.</div>'}`;
+    <input id="a-q" placeholder="Buscar nome, CPF, função ou área" value="${esc(V.q)}" style="margin-bottom:8px">${filtros}
+    ${L.length ? L.map(cardAdm).join('') : `<div class="empty">${base.length ? 'Nenhuma admissão com esses filtros.' : 'Nenhuma admissão em andamento. Abra uma em “Nova admissão”.'}</div>`}`;
+  [['f-ord', 'ord'], ['f-fun', 'fFun'], ['f-area', 'fArea'], ['f-sit', 'fSit']].forEach(([id, k]) => { const e = $('#' + id); if (e) e.onchange = () => { V[k] = e.value; guardaFiltro(); render(); }; });
+  const fl = $('#f-limpa'); if (fl) fl.onclick = () => { V.fFun = V.fArea = V.fSit = ''; guardaFiltro(); render(); };
   $$('[data-ctlig]').forEach(b => b.onclick = () => { const aid = ($(`[data-ctsel="${b.dataset.ctlig}"]`) || {}).value; if (!aid) return toast('Escolha o candidato.', 'bad'); b.disabled = true; ctLigar(b.dataset.ctlig, aid).catch(e => { b.disabled = false; toast('Não foi possível anexar: ' + ((e && e.message) || e), 'bad'); }); });
   $$('[data-ctign]').forEach(b => b.onclick = () => db.doc('contab_mail/' + b.dataset.ctign).update({ status: 'ignorado', ignoradoPor: MEU }).catch(() => toast('Não foi possível.', 'bad')));
   const q = $('#a-q'); q.oninput = () => { V.q = q.value; clearTimeout(q._t); q._t = setTimeout(() => { const p = q.selectionStart; q.blur(); render(); const n = $('#a-q'); n.focus(); n.setSelectionRange(p, p); }, 300); };
