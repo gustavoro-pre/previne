@@ -57,3 +57,15 @@ const media = { mimeType: 'application/json', body: JSON.stringify({ geradoEm: n
 const ex = (await drive.files.list({ q: `name = '${nm}' and trashed = false`, fields: 'files(id)', supportsAllDrives: true, includeItemsFromAllDrives: true })).data.files || [];
 if (ex.length) await drive.files.update({ fileId: ex[0].id, media, supportsAllDrives: true }); else await drive.files.create({ requestBody: { name: nm, parents: [pa] }, media, supportsAllDrives: true });
 console.log('Arquivo restrito gravado.');
+
+// resumo compacto por OM (para leitura rápida)
+const porOm = {};
+pend.forEach(x => { const o = porOm[x.om] = porOm[x.om] || { om: x.om, n: 0, datas: new Set(), pessoas: {}, restr: new Set(), just: new Set(), esc: new Set() };
+  o.n++; o.datas.add(x.data); (o.pessoas[x.nome] = o.pessoas[x.nome] || []).push(x.data.slice(5) + (x.ini ? ' ' + x.ini.slice(0, 5) + '-' + x.fim.slice(0, 5) : ''));
+  if (x.restricao && x.restricao !== '-') o.restr.add(x.restricao); if (x.justificativa && x.justificativa !== '-') o.just.add(x.justificativa); if (x.escala) o.esc.add(x.escala); });
+const resumo = Object.values(porOm).map(o => ({ om: o.om, pendentes: o.n, dias: [...o.datas].sort(), pessoas: o.pessoas, restricoes: [...o.restr], justificativas: [...o.just], escalas: [...o.esc] }));
+const nm2 = 'Reprovados PortalRDO resumo por OM (restrito).json';
+const media2 = { mimeType: 'application/json', body: JSON.stringify(resumo, null, 1) };
+const ex2 = (await drive.files.list({ q: `name = '${nm2}' and trashed = false`, fields: 'files(id)', supportsAllDrives: true, includeItemsFromAllDrives: true })).data.files || [];
+if (ex2.length) await drive.files.update({ fileId: ex2[0].id, media: media2, supportsAllDrives: true }); else await drive.files.create({ requestBody: { name: nm2, parents: [pa] }, media: media2, supportsAllDrives: true });
+console.log('Resumo por OM gravado:', resumo.length, 'OMs');
