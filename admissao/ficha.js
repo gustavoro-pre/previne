@@ -185,9 +185,9 @@ async function fichaPdf(a, o = {}) {
     doc.setFontSize(7); doc.setTextColor(20); [['Código', M.codigo], ['Revisão', M.rev + (M.data && M.data !== '—' ? ' · ' + M.data : '')], ['Elaborado por', M.elab], ['Aprovado por', M.aprov], ['Emitido', emit]].forEach(([k, v], i) => { doc.setFont('helvetica', 'bold'); doc.text(k + ':', bx + 2, 12.3 + i * 4.3); doc.setFont('helvetica', 'normal'); doc.text(doc.splitTextToSize(str(v), 39)[0], bx + 20, 12.3 + i * 4.3); }); };
   cab(); let y = 37;
   /* foto */
-  // foto: prefere imagem (de boa qualidade); se o candidato mandou a foto em PDF, usa a 1ª página, sem as margens brancas
+  // foto: prefere a de boa qualidade (imagem antes de PDF); se o candidato mandou a foto em PDF, usa a 1ª página, sem as margens brancas
   const fts = docs.foto || []; const isImg = f => /^image\//.test(f.tipo || '') || /\.(jpe?g|png|webp|heic)$/i.test(f.nome || '');
-  const ft = fts.filter(isImg).sort((x, z) => (z.q === 'ok') - (x.q === 'ok'))[0] || fts[0]; let fw = 0;
+  const nota = f => (f.q === 'ok' ? 2 : 0) + (isImg(f) ? 1 : 0); const ft = fts.slice().sort((x, z) => nota(z) - nota(x))[0]; let fw = 0;
   if (ft) { try { let b = await ADM.ler(ft, 'foto', getPart(a.id)); if (!isImg(ft)) b = await fcPdfFoto(b); const im = await imgB64(b); const h = 40, w = Math.min(32, h * im.w / im.h); doc.addImage('data:image/jpeg;base64,' + im.b64, 'JPEG', R - w, y + 1, w, h); doc.setDrawColor(200); doc.rect(R - w, y + 1, w, h); fw = w + 3; } catch (e) { console.warn('foto', e); } }
   const sec = (tit, linhas, larg) => { const lw = (larg || (R - Lm)); doc.autoTable({ startY: y, margin: { left: Lm, right: W - Lm - lw, top: 37, bottom: 18 }, tableWidth: lw, theme: 'grid',
       head: [[{ content: tit.toUpperCase(), colSpan: 4 }]], body: linhas, rowPageBreak: 'avoid',
