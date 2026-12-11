@@ -2532,7 +2532,7 @@ function openTurma() {
       for (const [i, p] of TU.parts.entries()) {
         const r = { turma, funcionarioId: p.funcionarioId, nome: p.nome.trim(), matricula: p.matricula, cpf: str(p.cpf), funcao: p.funcao, tipoId: d.t.id, tipoNome: str(d.t.nome), norma: str(d.t.norma), cargaHoraria: d.ch, conteudo: str(d.t.conteudo),
           inicio: d.inicio, termino: d.termino, validade: addMonths(d.termino, num(d.t.validadeMeses)), local: d.local, instrutor: d.instrutor, instrutorQualif: d.instrutorQualif, rt: d.rt, rtQualif: d.rtQualif, tst: d.tst, tstRegistro: d.tstRegistro,
-          codigo: 'T' + d.termino.replace(/-/g, '').slice(2) + '-' + turma.slice(-4) + '-' + String(i + 1).padStart(2, '0'), criadoEm: new Date().toISOString(), por: S.uid || '' };
+          codigo: 'T' + d.termino.replace(/-/g, '').slice(2) + '-' + turma.slice(-4) + '-' + String(i + 1).padStart(2, '0'), criadoEm: new Date().toISOString(), por: S.uid || '', assinPortal: !!p.funcionarioId };
         const ref = db.collection('treinamentos').doc(); await ref.set(r); regs.push(Object.assign({ id: ref.id }, r)); await sleep(50);
       }
       closeModal(); toast(`${regs.length} treinamento(s) registrado(s).`, 'ok');
@@ -2773,6 +2773,8 @@ function justTexto(doc, partes, x, y, larg, lh, setFont, centralizaUltima) {
 function certCanon(r) { return ['PREVINE-CERT-v1', r.codigo, r.nome, soDig(r.cpf), r.tipoNome, r.norma, num(r.cargaHoraria), r.inicio, r.termino, r.validade, r.instrutor, r.instrutorQualif, r.rt, r.rtQualif, r.tst, r.tstRegistro, str(r.conteudo).replace(/\s+/g, ' ').trim()].map(str).join('|'); }
 async function sha256Hex(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
 const certHash = r => sha256Hex(certCanon(r));
+/* o certificado só vai para o de acordo do instrutor / RT / TST depois que o participante terminou e assinou no portal (curso on-line ou turma com link) */
+const certPronto = r => !((r.origem === 'ead' || r.assinPortal) && !(r.assinAluno && r.assinAluno.img));
 /* quem precisa dar o de acordo em um certificado */
 function certAprovadores(r) { const L = []; const add = (nome, papel) => { if (str(nome).trim() && !L.some(x => norm(x.nome) === norm(nome))) L.push({ nome: str(nome).trim(), papel }); };
   add(r.instrutor, norm(r.rt) === norm(r.instrutor) ? 'Instrutor e Responsável Técnico' : 'Instrutor'); if (norm(r.rt) !== norm(r.instrutor)) add(r.rt, 'Responsável Técnico'); add(r.tst, 'Técnico de Segurança do Trabalho'); return L; }

@@ -39,7 +39,7 @@ async function carregar() {
   // certificados: de acordo do instrutor / RT / TST
   if (tem('treinamentos')) jobs.push((async () => {
     let T = null; try { T = (await db.collection('treinamentos').where('termino', '>=', new Date(Date.now() - 180 * 864e5).toISOString().slice(0, 10)).get()).docs.map(d => Object.assign({}, d.data(), { id: d.id })); } catch (e) {} if (T) {
-      const P = T.filter(r => [r.instrutor, r.rt, r.tst].some(n => nr(n) === EU) && !((r.aprov || {})[k]));
+      const P = T.filter(r => !((r.origem === 'ead' || r.assinPortal) && !(r.assinAluno && r.assinAluno.img)) && [r.instrutor, r.rt, r.tst].some(n => nr(n) === EU) && !((r.aprov || {})[k]));
       if (P.length) mim.push({ tipo: 'cert', titulo: P.length + (P.length === 1 ? ' certificado aguardando' : ' certificados aguardando') + ' o seu de acordo', det: [...new Set(P.map(r => str(r.tipoNome)))].slice(0, 4).join(', ') + (P.length > 1 ? ' · ' + P.slice(0, 3).map(r => str(r.nome).split(' ')[0]).join(', ') + (P.length > 3 ? '…' : '') : ' · ' + str(P[0].nome)), em: P.map(r => str(r.termino || r.inicio)).sort().pop(), href: '../treinamentos/#aprov', n: P.length });
     }
     const L = await get('aprov_lotes'); if (L) L.filter(l => ADM || l.uid === UID || nr(l.nome) === EU).forEach(l => hist.push({ tipo: 'cert', titulo: 'De acordo em ' + (l.qtd || (l.itens || []).length) + ' certificado(s)', det: [...new Set((l.itens || []).map(x => str(x.treinamento)))].slice(0, 3).join(', '), quem: l.nome, em: l.em, ver: str(l.hashLote).slice(0, 12).toUpperCase(), href: '../treinamentos/#aprov' }));

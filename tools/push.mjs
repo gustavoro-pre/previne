@@ -15,6 +15,7 @@ const snap = await db.collection('treinamentos').where('termino', '>=', desde).g
 const pend = {}; // chave do aprovador -> { nome, ids: [] }
 snap.forEach(d => {
   const r = d.data(); const vistos = new Set();
+  if ((r.origem === 'ead' || r.assinPortal) && !(r.assinAluno && r.assinAluno.img)) return; // participante ainda não terminou / não assinou
   [r.instrutor, r.rt, r.tst].forEach(n => {
     const k = chave(n); if (!k || vistos.has(k)) return; vistos.add(k);
     if ((r.aprov || {})[k]) return;

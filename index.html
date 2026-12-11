@@ -409,7 +409,7 @@ function renderUsers() {
   const F = window.__FB || {};
   if (temModulo(F.perfil, 'treinamentos')) db.collection('treinamentos').where('termino', '>=', new Date(Date.now() - 180 * 864e5).toISOString().slice(0, 10)).onSnapshot(q => { // só os recentes: o de acordo é dado logo após o curso
     const nr = v => str(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' '), eu = nr(F.nome), k = eu.replace(/[^a-z0-9]+/g, '_');
-    PEND = eu ? q.docs.map(x => x.data()).filter(r => [r.instrutor, r.rt, r.tst].some(n => nr(n) === eu) && !((r.aprov || {})[k])).length : 0;
+    PEND = eu ? q.docs.map(x => x.data()).filter(r => !((r.origem === 'ead' || r.assinPortal) && !(r.assinAluno && r.assinAluno.img)) && [r.instrutor, r.rt, r.tst].some(n => nr(n) === eu) && !((r.aprov || {})[k])).length : 0;
     PENDS.cert = new Array(PEND).fill(1); renderMods();
   }, () => {});
   /* documentos (novos ou novas revisões) aguardando a aprovação deste usuário */

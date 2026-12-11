@@ -202,7 +202,7 @@ function abrirCurso(mid) {
       ${!m.assinCert ? `<div class="card"><b>Assinar certificado</b><p class="note">Confira os dados do seu certificado. Depois da sua assinatura, a empresa inclui as assinaturas do instrutor e do técnico de segurança e arquiva o documento.</p>${previaCert(c, m)}<div id="cert-pad"></div><button class="btn primary big" id="cert-go" style="margin-top:10px">Assinar certificado</button></div>` : ''}` : ''}
     <h3>Módulos</h3>${mods.map((md, i) => { const pr = (m.prog || {})[md.id] || {}; const lib = i === 0 || modOk(m, mods[i - 1]); const vistos = (md.mats || []).filter(x => (pr.vistos || {})[x.id]).length;
       const trav = md.quiz && !pr.ok && num(pr.tent) >= num(md.quiz.tent);
-      const st = pr.ok ? '<span class="badge b-ok">Aprovado</span>' : trav ? '<span class="badge b-bad">Sem tentativas: fale com o RH</span>' : !lib ? '<span class="badge b-mut">Termine o módulo anterior</span>' : `<span class="badge b-warn">${vistos}/${(md.mats || []).length} materiais</span>`;
+      const st = pr.ok ? `<span class="badge b-ok">Aprovado${pr.nota != null ? ' · ' + num(pr.nota) + '%' : ''}</span>` : trav ? '<span class="badge b-bad">Sem tentativas: fale com o RH</span>' : !lib ? '<span class="badge b-mut">Termine o módulo anterior</span>' : `<span class="badge b-warn">${vistos}/${(md.mats || []).length} materiais</span>`;
       return `<button class="item" data-m="${i}" ${lib ? '' : 'disabled'}><div class="ico">${pr.ok ? '✅' : lib ? '📘' : '🔒'}</div><div class="main"><div class="t1">${i + 1}. ${esc(md.titulo)}</div><div class="t2">${st}</div></div></button>`; }).join('')}`;
   if ($('#cert-pad')) { const pd = padAss($('#cert-pad')); $('#cert-go').onclick = async () => { if (pd.vazio()) return toast('Faça a sua assinatura no quadro.', 'bad'); const b = $('#cert-go'); b.disabled = true;
     const reg = { img: pd.img(), em: new Date().toISOString(), ua: navigator.userAgent, curso: c.nome };
@@ -218,12 +218,12 @@ function abrirModulo(mid, i) {
   const trav = md.quiz && !pr.ok && num(pr.tent) >= num(md.quiz.tent);
   const ICO = { pdf: '📄', video: '▶️', texto: '📝', link: '🔗' };
   app.innerHTML = `<button class="back" id="bk">‹ ${esc(c.nome)}</button><h2>${i + 1}. ${esc(md.titulo)}</h2>
-    <p class="note" style="margin-top:-6px">Veja todos os materiais. ${md.quiz ? `Depois faça a prova para concluir o módulo.` : ''}</p>
+    <p class="note" style="margin-top:-6px">Veja todos os materiais. ${md.quiz ? `Depois faça a prova: precisa de ${MIN_EAD}% para passar (${num(md.quiz.tent)} tentativa(s)).` : ''}</p>
     ${(md.mats || []).map((x, j) => `<button class="item" data-x="${j}"><div class="ico">${ICO[x.tipo] || '📄'}</div><div class="main"><div class="t1">${esc(x.titulo)}</div><div class="t2"></div></div>${(pr.vistos || {})[x.id] ? '<span class="badge b-ok">Visto</span>' : '<span class="badge b-warn">Ver</span>'}</button>`).join('')}
-    ${pr.ok ? `<div class="card" style="border-color:var(--ok)"><b>✓ Módulo aprovado.</b></div>` : md.quiz ? (trav ? '<div class="card" style="border-color:var(--bad)">Você usou todas as tentativas. Fale com o RH para liberar de novo.</div>' : `<button class="btn accent" id="qz" ${todos ? '' : 'disabled'}>${todos ? 'Fazer a prova' : 'Veja todos os materiais para liberar a prova'}</button>${num(pr.tent) ? `<p class="note">Tentativas usadas: ${num(pr.tent)} de ${num(md.quiz.tent)}</p>` : ''}`) : ''}`;
+    ${pr.ok ? `<div class="card" style="border-color:var(--ok)"><b>✓ Módulo aprovado${pr.nota != null ? ' com ' + num(pr.nota) + '%' : ''}.</b></div>` : md.quiz ? (trav ? '<div class="card" style="border-color:var(--bad)">Você usou todas as tentativas. Fale com o RH para liberar de novo.</div>' : `<button class="btn accent" id="qz" ${todos ? '' : 'disabled'}>${todos ? 'Fazer a prova' : 'Veja todos os materiais para liberar a prova'}</button>${num(pr.tent) ? `<p class="note">Tentativas usadas: ${num(pr.tent)} de ${num(md.quiz.tent)}</p>` : ''}`) : ''}`;
   $('#bk').onclick = () => abrirCurso(m.id);
   $$('#app [data-x]').forEach(b => b.onclick = () => abrirMaterial(m.id, i, +b.dataset.x));
-  const q = $('#qz'); if (q) q.onclick = () => prova({ semNota: true, titulo: md.titulo, quiz: md.quiz, voltar: () => abrirModulo(m.id, i), fim: async (nota, ok) => {
+  const q = $('#qz'); if (q) q.onclick = () => prova({ titulo: md.titulo, quiz: Object.assign({}, md.quiz, { min: MIN_EAD }), voltar: () => abrirModulo(m.id, i), fim: async (nota, ok) => {
     const p2 = Object.assign({}, (m.prog || {})[md.id] || {}); p2.tent = num(p2.tent) + 1; p2.nota = nota; if (ok) { p2.ok = true; p2.okEm = new Date().toISOString(); }
     m.prog = Object.assign({}, m.prog, { [md.id]: p2 }); await API.salvarModulo(m.id, md.id, p2); await verificarConclusao(m);
   } });
@@ -235,6 +235,8 @@ async function marcarVisto(m, md, x) {
   try { await API.salvarModulo(m.id, md.id, p2); } catch (e) { toast('Não foi possível salvar. Verifique a internet.', 'bad'); throw e; }
   await verificarConclusao(m);
 }
+/* nota mínima de aprovação nas provas dos módulos dos cursos on-line (definida pelo Gustavo em 11/12/2026) */
+const MIN_EAD = 60;
 const precisaAssinar = m => { const c = cursoInfo(m).c; return !!(m.concluidoEm && !m.assinCert); };
 /* tela de assinatura do certificado: abre sozinha assim que o curso é concluído */
 function assinarCert(mid) {
@@ -315,7 +317,7 @@ function prova({ titulo, quiz, voltar, fim, semNota }) {
   app.onchange = e => { const l = e.target.closest('.opt'); if (!l) return; resp[l.dataset.q] = +l.dataset.o; $$(`#app .opt[data-q="${l.dataset.q}"]`).forEach(o => o.classList.toggle('sel', o === l)); };
   $('#env').onclick = async () => {
     if (Object.keys(resp).length < Q.length) return toast('Responda todas as questões.', 'bad');
-    const certas = Q.filter(x => resp[x.i] === x.q.c).length; const nota = Math.round(certas / Q.length * 100); const ok = semNota ? true : nota >= num(quiz.min); /* NRs/módulos do EAD: aprovado com qualquer número de acertos; a nota fica só no registro */
+    const certas = Q.filter(x => resp[x.i] === x.q.c).length; const nota = Math.round(certas / Q.length * 100); const ok = semNota ? true : nota >= num(quiz.min); /* módulos do EAD: nota mínima MIN_EAD (60%) */
     $('#env').disabled = true;
     try { await fim(nota, ok); } catch (e) { $('#env').disabled = false; return toast('Não foi possível enviar. Verifique a internet.', 'bad'); }
     window.scrollTo(0, 0);

@@ -152,10 +152,10 @@ let APSEL = new Set(), AP_HASH = {};
 const apChave = nome => norm(nome).replace(/[^a-z0-9]+/g, '_');
 const euNome = () => str((window.__FB || {}).nome || '');
 async function apHashes(L) { for (const r of L) if (!AP_HASH[r.id] || AP_HASH[r.id].k !== certCanon(r)) AP_HASH[r.id] = { k: certCanon(r), h: await certHash(r) }; }
-function apBadge() { const eu = norm(euNome()); const n = eu ? S.tr.filter(r => certAprovadores(r).some(a => norm(a.nome) === eu && !aprovDe(r, a.nome))).length : 0; const b = $('.tabs button[data-v=aprov]'); if (!b) return; let s = b.querySelector('.bn'); if (!n) { if (s) s.remove(); return; } if (!s) { s = document.createElement('span'); s.className = 'bn'; s.style.cssText = 'background:#c62828;color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:1px 7px;margin-left:4px'; b.appendChild(s); } s.textContent = n; }
+function apBadge() { const eu = norm(euNome()); const n = eu ? S.tr.filter(r => certPronto(r) && certAprovadores(r).some(a => norm(a.nome) === eu && !aprovDe(r, a.nome))).length : 0; const b = $('.tabs button[data-v=aprov]'); if (!b) return; let s = b.querySelector('.bn'); if (!n) { if (s) s.remove(); return; } if (!s) { s = document.createElement('span'); s.className = 'bn'; s.style.cssText = 'background:#c62828;color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:1px 7px;margin-left:4px'; b.appendChild(s); } s.textContent = n; }
 function apPendentes() {
   const eu = norm(euNome()); const L = []; const outros = {};
-  S.tr.forEach(r => certAprovadores(r).forEach(a => { const ap = aprovDe(r, a.nome); const valido = ap && AP_HASH[r.id] && ap.hash === AP_HASH[r.id].h; if (valido) return;
+  S.tr.filter(certPronto).forEach(r => certAprovadores(r).forEach(a => { const ap = aprovDe(r, a.nome); const valido = ap && AP_HASH[r.id] && ap.hash === AP_HASH[r.id].h; if (valido) return;
     if (norm(a.nome) === eu) L.push({ r, papel: a.papel, mudou: !!ap }); else outros[a.nome] = (outros[a.nome] || 0) + 1; }));
   return { L: L.sort((x, y) => str(y.r.termino).localeCompare(str(x.r.termino)) || str(x.r.nome).localeCompare(str(y.r.nome), 'pt')), outros };
 }
@@ -811,8 +811,8 @@ async function assinaturaPng(file) {
 function editCurso(id) {
   const c = id ? T.cursos.find(x => x.id === id) : null; if (id && !c) return;
   if (!S.tt.length) { toast('Cadastre os tipos de treinamento primeiro: o curso usa o tipo para emitir o certificado.', 'bad'); return; }
-  CU = { c, mods: c ? JSON.parse(JSON.stringify(c.mods || [])) : [{ id: novoId(), titulo: 'Módulo 1', mats: [], quiz: null, quizTxt: '', min: 70, tent: 3 }], files: {} };
-  CU.mods.forEach(m => { m.quizTxt = quizTexto(m.quiz); m.min = m.quiz ? num(m.quiz.min) : 70; m.tent = m.quiz ? num(m.quiz.tent) : 3; });
+  CU = { c, mods: c ? JSON.parse(JSON.stringify(c.mods || [])) : [{ id: novoId(), titulo: 'Módulo 1', mats: [], quiz: null, quizTxt: '', min: 60, tent: 3 }], files: {} };
+  CU.mods.forEach(m => { m.quizTxt = quizTexto(m.quiz); m.min = 60; m.tent = m.quiz ? num(m.quiz.tent) : 3; });
   const v = k => esc(c ? c[k] : '');
   openModal(mtop(c ? 'Editar curso' : 'Novo curso on-line') + `<div class="card">
     <label for="ce-n">Nome do curso *</label><input id="ce-n" value="${v('nome')}" placeholder="Ex.: NR-10 Básico (teoria EaD)">
@@ -839,7 +839,7 @@ function editCurso(id) {
         ${x.tipo === 'pdf' ? `<label>${x.arquivoId ? 'Trocar o PDF' : 'Arquivo PDF'}</label><input type="file" accept="application/pdf" data-cmxf="${i}|${j}" style="padding:8px">${x.arquivoId ? ' ' + arqBtn(x.arquivoId, 'Abrir atual') : ''}` : ''}</div>`).join('')}
       <div class="actions" style="margin-top:8px"><button class="btn sm ghost" data-cmadd="${i}|pdf" type="button">+ PDF</button><button class="btn sm ghost" data-cmadd="${i}|video" type="button">+ Vídeo</button><button class="btn sm ghost" data-cmadd="${i}|texto" type="button">+ Texto</button><button class="btn sm ghost" data-cmadd="${i}|link" type="button">+ Link</button></div>
       <span class="lbl" style="margin-top:14px">Prova do módulo</span>${i === 0 ? QUIZ_AJUDA : ''}<textarea rows="6" data-cmq="${i}" placeholder="Em branco = módulo sem prova">${esc(m.quizTxt)}</textarea>
-      <div class="grid2"><div><label>Nota mínima (%)</label><input type="number" min="1" max="100" data-cmqm="${i}" value="${num(m.min) || 70}"></div><div><label>Tentativas</label><input type="number" min="1" data-cmqt="${i}" value="${num(m.tent) || 3}"></div></div></div>`).join('');
+      <div class="grid2"><div><label>Nota mínima (%)</label><input type="number" min="1" max="100" data-cmqm="${i}" value="60" disabled title="Padrão da empresa: 60%"></div><div><label>Tentativas</label><input type="number" min="1" data-cmqt="${i}" value="${num(m.tent) || 3}"></div></div></div>`).join('');
   };
   draw();
   const ij = s => s.split('|').map(Number);
@@ -855,7 +855,7 @@ function editCurso(id) {
     if (d.cmxd) { const [i, j] = ij(d.cmxd); CU.mods[i].mats.splice(j, 1); draw(); }
     if (d.cmdel != null) { CU.mods.splice(+d.cmdel, 1); draw(); }
     if (d.cmup != null) { const i = +d.cmup; [CU.mods[i - 1], CU.mods[i]] = [CU.mods[i], CU.mods[i - 1]]; draw(); } });
-  $('#ce-addm').onclick = () => { CU.mods.push({ id: novoId(), titulo: 'Módulo ' + (CU.mods.length + 1), mats: [], quiz: null, quizTxt: '', min: 70, tent: 3 }); draw(); };
+  $('#ce-addm').onclick = () => { CU.mods.push({ id: novoId(), titulo: 'Módulo ' + (CU.mods.length + 1), mats: [], quiz: null, quizTxt: '', min: 60, tent: 3 }); draw(); };
   const at = $('#ce-at'); if (at) at.onclick = async () => { if (!guardWrite()) return; try { await db.doc('cursos/' + c.id).update({ ativo: c.ativo === false }); closeModal(); toast('Feito.', 'ok'); } catch (e) { handleErr(e); } };
   $('#ce-alt').onchange = ev => { $('#ce-altbox').style.display = ev.target.checked ? '' : 'none'; $('#ce-padr').style.display = ev.target.checked ? 'none' : ''; }; if ($('#ce-alt').checked) $('#ce-padr').style.display = 'none';
   $('#ce-sig').onchange = async () => { const f = $('#ce-sig').files[0]; if (!f) return; try { CU.sig = await assinaturaPng(f); $('#ce-sigv').innerHTML = `<img src="${CU.sig}" style="max-width:170px;max-height:54px">`; } catch (e) { toast('Não foi possível ler a imagem.', 'bad'); } };
@@ -890,7 +890,7 @@ function openCurso(id) {
   const w = papelAtual() !== 'consulta'; const t = S.tt.find(x => x.id === c.tipoId);
   const notas = m => (c.mods || []).map(md => { const pr = (m.prog || {})[md.id] || {}; return pr.nota != null ? num(pr.nota) + '%' : '—'; }).join(' · ');
   openModal(mtop(esc(c.nome)) + `<div class="card"><dl class="kv"><dt>Certificado</dt><dd>${esc(t ? t.nome : 'tipo removido!')}</dd><dt>Carga horária</dt><dd>${num(c.cargaHoraria)}h${num(c.minHoras) ? ` · exige ${num(c.minHoras)}h de estudo registradas` : ''}</dd><dt>Prática</dt><dd>${c.pratica ? 'presencial, marcada aqui' : 'não tem'}</dd><dt>Instrutor / RT</dt><dd>${esc(c.instrutor)} · ${esc(c.instrutorQualif)}</dd>
-    <dt>Módulos</dt><dd>${(c.mods || []).map((m, i) => `${i + 1}. ${esc(m.titulo)} <span class="note">(${(m.mats || []).length} materiais${m.quiz ? `, prova ${m.quiz.qs.length} questões, mín. ${num(m.quiz.min)}%` : ''})</span>`).join('<br>')}</dd></dl>
+    <dt>Módulos</dt><dd>${(c.mods || []).map((m, i) => `${i + 1}. ${esc(m.titulo)} <span class="note">(${(m.mats || []).length} materiais${m.quiz ? `, prova ${m.quiz.qs.length} questões, mín. 60%` : ''})</span>`).join('<br>')}</dd></dl>
     ${w ? `<div class="actions"><button class="btn ghost" id="co-ed" type="button">Editar curso</button><button class="btn accent" id="co-lib" type="button">Liberar para funcionários</button>${M.some(m => !m.certId) ? `<button class="btn ghost" id="co-links" type="button">Links dos alunos (${M.filter(m => !m.certId).length} em andamento)</button>` : ''}</div>` : ''}</div>
     <h3>Alunos (${M.length})</h3><div class="card" style="padding:4px 12px">${M.length ? M.map(m => `<div class="ritem" style="flex-wrap:wrap"><div class="main"><button class="link" data-ofunc="${esc(m.funcionarioId)}" style="padding:0;text-align:left">${esc(m.nome)}</button><div class="note">${matStatus(m, c)}</div><div class="note">Notas: ${notas(m)}${alunoDe(m.funcionarioId) ? '' : ' · <b style="color:var(--bad)">sem acesso ao portal</b>'}</div></div>
       ${w ? `${m.concluidoEm && c.pratica && !m.praticaOk ? `<button class="btn sm primary" data-mpr="${esc(m.id)}">Prática feita</button>` : ''}${(c.mods || []).some(md => { const pr = (m.prog || {})[md.id] || {}; return !pr.ok && num(pr.tent) > 0; }) ? `<button class="btn sm ghost" data-mrt="${esc(m.id)}">Nova tentativa</button>` : ''}${m.certId ? `<button class="btn sm ghost" data-trein="${esc(m.certId)}">Certificado</button>` : ''}${!m.inicioEm ? `<button class="btn sm danger" data-mrm="${esc(m.id)}">Remover</button>` : ''}` : ''}</div>`).join('') : '<p class="note">Ninguém liberado ainda.</p>'}</div>`);
