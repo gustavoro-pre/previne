@@ -2485,7 +2485,7 @@ function openTurma() {
     <div class="srow"><input id="tu-q" placeholder="Buscar funcionário pelo nome ou matrícula" autocomplete="off"><button class="qbtn" type="button" id="tu-ext" title="Adicionar pessoa sem cadastro" aria-label="Adicionar pessoa sem cadastro">+</button></div>
     <div id="tu-res" class="results"></div><div id="tu-parts" style="margin-top:8px"></div>
     <p class="note">O nome completo de cada participante vai no certificado: confira a grafia. Use “+” para quem não tem cadastro (ex.: terceiro).</p>
-    <p class="note">Ao salvar, sai um link do portal do aluno para cada participante: ele lê o conteúdo do treinamento e assina a lista de presença e o certificado no celular.</p></div>
+    <p class="note">Ao salvar, sai um link do portal do aluno para cada participante fazer o treinamento pelo celular (curso e prova, ou leitura do conteúdo) e assinar.</p></div>
     <div class="actions"><button class="btn ghost" data-close>Cancelar</button><button class="btn ghost" id="tu-lista">Lista de presença (PDF)</button><button class="btn primary" id="tu-go">Salvar e gerar links</button></div>`);
   const info = () => { const t = S.tt.find(x => x.id === $('#tu-t').value); $('#tu-info').innerHTML = t ? `${esc(t.norma || '')} · ${num(t.validadeMeses) ? 'validade ' + num(t.validadeMeses) + ' meses' : 'sem validade'} · ${str(t.conteudo).split(/\n/).filter(Boolean).length} itens no conteúdo programático` : ''; if (t) $('#tu-ch').value = num(t.cargaHoraria); 
     const cs = t ? TCUR().filter(c => c.tipoId === t.id && c.ativo !== false) : [];
