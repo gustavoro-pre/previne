@@ -1,0 +1,12 @@
+// Resumo das admissões (sem CPF, salário nem documentos) gravado no Drive compartilhado › _RESULTADOS/_auditoria/admissoes_resumo.json. Log só com contagens e nomes de campos.
+import admin from 'firebase-admin'; import { google } from 'googleapis'; import { Readable } from 'stream';
+const sa = JSON.parse(process.env.FIREBASE_SA || '{}'); admin.initializeApp({ credential: admin.credential.cert(sa) }); const db = admin.firestore();
+const drive = google.drive({ version: 'v3', auth: new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive'] }) });
+const PASTA = '17Ea9b0hKr0NGQVetRu_GdHte3kA86hHP', NAO = /cpf|sal[aá]r|remun|valor|rg$|pis|nasc|mae|pai|ender|fone|tel|email|banco|pix|token|senha|img|thumb|hash/i;
+const A = (await db.collection('admissoes').get()).docs.map(d => ({ id: d.id, ...d.data() })); const ks = {};
+const out = A.map(a => { const o = { id: a.id }; for (const [k, v] of Object.entries(a)) { ks[k] = (ks[k] || 0) + 1; if (NAO.test(k)) continue; if (['string', 'number', 'boolean'].includes(typeof v)) o[k] = typeof v === 'string' ? v.slice(0, 200) : v; else if (v && typeof v === 'object' && !Array.isArray(v) && ['vaga', 'aloc', 'mob', 'contrato', 'local', 'etapas', 'abertura'].includes(k)) { o[k] = {}; for (const [k2, v2] of Object.entries(v)) if (!NAO.test(k2) && ['string', 'number', 'boolean'].includes(typeof v2)) o[k][k2] = typeof v2 === 'string' ? v2.slice(0, 200) : v2; else if (v2 && typeof v2 === 'object' && !Array.isArray(v2)) { o[k][k2] = {}; for (const [k3, v3] of Object.entries(v2)) if (!NAO.test(k3) && ['string', 'number', 'boolean'].includes(typeof v3)) o[k][k2][k3] = typeof v3 === 'string' ? v3.slice(0, 120) : v3; } } } return o; });
+console.log('admissões:', A.length, '| campos:', Object.entries(ks).map(([k, n]) => k + ':' + n).join(' '));
+const body = JSON.stringify(out); const ex = (await drive.files.list({ q: `'${PASTA}' in parents and name='admissoes_resumo.json' and trashed=false`, fields: 'files(id)', supportsAllDrives: true, includeItemsFromAllDrives: true, corpora: 'allDrives' })).data.files[0];
+const media = { mimeType: 'application/json', body: Readable.from(Buffer.from(body)) };
+const r = ex ? await drive.files.update({ fileId: ex.id, media, supportsAllDrives: true, fields: 'id' }) : await drive.files.create({ requestBody: { name: 'admissoes_resumo.json', parents: [PASTA] }, media, fields: 'id', supportsAllDrives: true });
+console.log('gravado:', r.data.id, body.length, 'bytes');
