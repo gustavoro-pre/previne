@@ -1,0 +1,28 @@
+name: "Diag documentos pendentes"
+on:
+  workflow_dispatch:
+    inputs:
+      alvos:
+        description: nomes separados por ;
+        default: ''
+permissions:
+  contents: read
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Rodar
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
+          node diag-doc-pend.mjs
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          ALVOS: ${{ inputs.alvos }}
+          PASTA: 1_u-ypWWywjQ7UBkmV_442MC4GWSBoZHB
