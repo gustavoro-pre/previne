@@ -21,10 +21,10 @@ const gmsg = (t, bad) => { const m = gate.querySelector('.msg'); if (m) { m.text
 /* ---------- entrada ---------- */
 /* entrada direta pelo link da admissão: o candidato não digita CPF nem senha */
 /* link da turma enviado pelo RH/TST: #t=<treinamento> (entra com a própria senha) ou #c=<login + senha provisória + treinamento> (entra direto) */
-const LINK = (() => { const h = new URLSearchParams(location.hash.slice(1)); const o = { t: h.get('t') || '', c: null };
-  if (h.get('c')) { try { const b = h.get('c').replace(/-/g, '+').replace(/_/g, '/'); o.c = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4))))); if (o.c && o.c.t) o.t = o.c.t; } catch (_) { o.c = null; } }
+const LINK = (() => { const h = new URLSearchParams(location.hash.slice(1)); const o = { t: h.get('t') || '', m: h.get('m') || '', c: null };
+  if (h.get('c')) { try { const b = h.get('c').replace(/-/g, '+').replace(/_/g, '/'); o.c = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4))))); if (o.c && o.c.t) o.t = o.c.t; if (o.c && o.c.m) o.m = o.c.m; } catch (_) { o.c = null; } }
   if (location.hash) try { history.replaceState(null, '', location.pathname + location.search); } catch (_) {}
-  if (o.t) try { sessionStorage.setItem('abrirTrein', o.t); } catch (_) {}
+  if (o.t || o.m) try { sessionStorage.setItem('abrirTrein', o.m ? 'm:' + o.m : 't:' + o.t); } catch (_) {}
   return o; })();
 function autoLogin() { let a = null; try { a = JSON.parse(localStorage.getItem('alunoAuto') || 'null'); localStorage.removeItem('alunoAuto'); } catch (_) {}
   if (LINK.c && LINK.c.l && LINK.c.s) { const c = LINK.c; LINK.c = null; showGate('<h1>Abrindo o seu treinamento…</h1><p class="msg"></p>');
@@ -109,7 +109,10 @@ function home() {
   $$('#app [data-ac]').forEach(b => b.onclick = () => assinarCert(b.dataset.ac));
   $$('#app [data-tr]').forEach(b => b.onclick = () => abrirTreino(b.dataset.tr));
   const alvo = (() => { try { const t = sessionStorage.getItem('abrirTrein'); sessionStorage.removeItem('abrirTrein'); return t; } catch (_) { return ''; } })();
-  if (alvo) { if (A.trs.some(r => r.id === alvo)) return abrirTreino(alvo); toast('Este treinamento não está no seu cadastro. Fale com o RH.', 'bad'); }
+  if (alvo) { const [k, id] = alvo.includes(':') ? [alvo.slice(0, 1), alvo.slice(2)] : ['t', alvo];
+    if (k === 'm' && A.mats.some(m => m.id === id && A.cursos[m.cursoId])) return abrirCurso(id);
+    if (k === 't' && A.trs.some(r => r.id === id)) return abrirTreino(id);
+    toast('Este treinamento não está no seu cadastro. Fale com o RH.', 'bad'); }
   $$('#app [data-p]').forEach(b => b.onclick = () => abrirPadrao(b.dataset.p));
 }
 

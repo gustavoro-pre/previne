@@ -2471,6 +2471,7 @@ function openTurma() {
   openModal(mtop('Nova turma de treinamento') + `<div class="card">
     <label for="tu-t">Tipo de treinamento *</label><select id="tu-t"><option value="">Escolha…</option>${S.tt.slice().sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')).map(t => `<option value="${esc(t.id)}">${esc(t.nome)}</option>`).join('')}</select>
     <div id="tu-info" class="note" style="margin-top:6px"></div>
+    <div id="tu-modo" style="margin-top:8px"></div>
     <div class="grid3"><div><label for="tu-i">Data de início *</label><input type="date" id="tu-i" value="${todayStr()}"></div><div><label for="tu-f">Data de término *</label><input type="date" id="tu-f" value="${todayStr()}"></div><div><label for="tu-ch">Carga horária (h)</label><input id="tu-ch" type="number" min="1"></div></div>
     <label for="tu-l">Local de realização *</label><input id="tu-l" value="${esc(e.endereco || '')}" placeholder="Ex.: Sala de treinamento · Volta Redonda/RJ"></div>
     <div class="card"><span class="lbl">Instrutor e responsável técnico</span>
@@ -2486,7 +2487,13 @@ function openTurma() {
     <p class="note">O nome completo de cada participante vai no certificado: confira a grafia. Use “+” para quem não tem cadastro (ex.: terceiro).</p>
     <p class="note">Ao salvar, sai um link do portal do aluno para cada participante: ele lê o conteúdo do treinamento e assina a lista de presença e o certificado no celular.</p></div>
     <div class="actions"><button class="btn ghost" data-close>Cancelar</button><button class="btn ghost" id="tu-lista">Lista de presença (PDF)</button><button class="btn primary" id="tu-go">Salvar e gerar links</button></div>`);
-  const info = () => { const t = S.tt.find(x => x.id === $('#tu-t').value); $('#tu-info').innerHTML = t ? `${esc(t.norma || '')} · ${num(t.validadeMeses) ? 'validade ' + num(t.validadeMeses) + ' meses' : 'sem validade'} · ${str(t.conteudo).split(/\n/).filter(Boolean).length} itens no conteúdo programático` : ''; if (t) $('#tu-ch').value = num(t.cargaHoraria); };
+  const info = () => { const t = S.tt.find(x => x.id === $('#tu-t').value); $('#tu-info').innerHTML = t ? `${esc(t.norma || '')} · ${num(t.validadeMeses) ? 'validade ' + num(t.validadeMeses) + ' meses' : 'sem validade'} · ${str(t.conteudo).split(/\n/).filter(Boolean).length} itens no conteúdo programático` : ''; if (t) $('#tu-ch').value = num(t.cargaHoraria); 
+    const cs = t ? TCUR().filter(c => c.tipoId === t.id && c.ativo !== false) : [];
+    $('#tu-modo').innerHTML = !t ? '' : cs.length ? `<span class="lbl">Como os participantes fazem</span>
+      <label style="display:flex;gap:8px;align-items:flex-start;color:inherit;font-size:15px;margin:4px 0"><input type="radio" name="tu-md" value="ead" checked style="margin-top:3px"> <span>Curso on-line com prova no portal do aluno, como na contratação ${cs.length > 1 ? `<select id="tu-cur" style="margin-top:4px">${cs.map(c => `<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('')}</select>` : `<span class="note">(${esc(cs[0].nome)} · ${(cs[0].mods || []).length} módulo(s)${cs[0].pratica ? ' + prática presencial' : ''})</span>`}</span></label>
+      <label style="display:flex;gap:8px;align-items:flex-start;color:inherit;font-size:15px;margin:4px 0"><input type="radio" name="tu-md" value="pres" style="margin-top:3px"> <span>Presencial: no portal só leem o conteúdo e assinam a lista e o certificado</span></label>`
+      : `<p class="note" style="margin:0">Este tipo não tem curso on-line: os participantes só leem o conteúdo e assinam pelo portal. Para ter prova, crie o curso em Cursos on-line (EaD) com este tipo.</p>`;
+  };
   $('#tu-t').onchange = info;
   $('#tu-same').onchange = e2 => $('#tu-rtbox').classList.toggle('hidden', e2.target.checked);
   $('#tu-alt').onchange = e2 => { $('#tu-altbox').classList.toggle('hidden', !e2.target.checked); $('#tu-padr').classList.toggle('hidden', e2.target.checked); };
@@ -2515,6 +2522,8 @@ function openTurma() {
   $('#tu-lista').onclick = () => { const d = dados(); if (d) gerarLista(d, TU.parts); };
   $('#tu-go').onclick = async () => {
     if (!guardWrite()) return; const d = dados(); if (!d) return;
+    const md = $('#sheet input[name="tu-md"]:checked');
+    if (md && md.value === 'ead') return salvarTurmaEad(d, $('#tu-cur') ? $('#tu-cur').value : TCUR().find(c => c.tipoId === d.t.id && c.ativo !== false).id);
     const btn = $('#tu-go'); btn.disabled = true; btn.textContent = 'Salvando…';
     const turma = 'TU' + Date.now().toString(36).toUpperCase(); const regs = [];
     try {
@@ -2528,6 +2537,25 @@ function openTurma() {
       openLinksTurma(turma, regs);
     } catch (e2) { handleErr(e2); btn.disabled = false; btn.textContent = 'Salvar e gerar links'; }
   };
+}
+/* turma pelo curso on-line: libera o curso (matrícula) para cada participante com as datas da turma; o certificado sai sozinho quando a pessoa termina e assina */
+async function salvarTurmaEad(d, cursoId) {
+  const c = TCUR().find(x => x.id === cursoId); if (!c) return toast('Curso não encontrado.', 'bad');
+  const sem = TU.parts.filter(p => !p.funcionarioId); if (sem.length) return toast(`${sem[0].nome || 'Participante'} não tem cadastro: no curso on-line todos precisam estar cadastrados (ou use Presencial).`, 'bad');
+  const btn = $('#tu-go'); btn.disabled = true; btn.textContent = 'Liberando o curso…';
+  const turma = 'TU' + Date.now().toString(36).toUpperCase(); const itens = []; const hj = todayStr();
+  try {
+    for (const p of TU.parts) {
+      const ex = TMAT().filter(m => m.cursoId === c.id && m.funcionarioId === p.funcionarioId); const aberto = ex.find(m => !m.concluidoEm);
+      const base = { turmaId: turma, inicioCert: d.inicio, terminoCert: d.termino, prazo: d.termino >= hj ? d.termino : (num(c.prazoDias) ? addDays(num(c.prazoDias)) : '') };
+      let id, m;
+      if (aberto) { id = aberto.id; await db.doc('matriculas/' + id).update(base); m = Object.assign({}, aberto, base); }
+      else { id = c.id + '_' + p.funcionarioId + (ex.length ? '_' + turma : ''); m = Object.assign({ cursoId: c.id, funcionarioId: p.funcionarioId, nome: p.nome.trim(), matricula: str(p.matricula), liberadoEm: hj, prog: {}, tempo: 0, por: S.uid || '' }, base); await db.doc('matriculas/' + id).set(m); }
+      itens.push(itemDeMat(Object.assign({ id }, m))); await sleep(40);
+    }
+    closeModal(); toast(`Curso liberado para ${itens.length} participante(s).`, 'ok');
+    openLinksTurma(turma, itens);
+  } catch (e) { handleErr(e); btn.disabled = false; btn.textContent = 'Salvar e gerar links'; }
 }
 /* ---------- agenda de treinamentos: carga diária e conflitos ---------- */
 const jornada = () => num((S.emp || {}).jornadaTreino) || 8;
@@ -2638,7 +2666,7 @@ function openTreino(id) {
     <dt>Período</dt><dd>${fmtD(r.inicio)} a ${fmtD(r.termino)}</dd><dt>Validade</dt><dd>${trBadge(r)}</dd><dt>Local</dt><dd>${esc(r.local)}</dd><dt>Instrutor</dt><dd>${esc(r.instrutor)} · ${esc(r.instrutorQualif)}</dd>
     <dt>Resp. técnico</dt><dd>${esc(r.rt)} · ${esc(r.rtQualif)}</dd>${r.tst ? `<dt>Téc. Segurança</dt><dd>${esc(r.tst)}${r.tstRegistro ? ' · ' + esc(r.tstRegistro) : ''}</dd>` : ''}<dt>Certificado</dt><dd><span class="code">${esc(r.codigo)}</span></dd></dl></div>
     ${r.origem === 'historico' ? `<div class="note">Treinamento do sistema antigo${r.arquivoDrive && r.arquivoDrive.nome ? ': ' + esc(r.arquivoDrive.nome) : ''}. O certificado é o arquivo original guardado no Drive.</div>` : ''}
-    <div class="actions"><button class="btn danger" id="tr-del">Excluir</button>${r.turma && r.origem !== 'historico' ? `<button class="btn ghost" id="tr-turma">Certificados da turma (${S.tr.filter(x => x.turma === r.turma).length})</button>` : ''}${r.turma && r.origem !== 'historico' ? (() => { const T2 = S.tr.filter(x => x.turma === r.turma); return `<button class="btn ghost" id="tr-links">Links para assinar (${T2.filter(x => x.assinAluno).length}/${T2.length} assinaram)</button>`; })() : ''}<button class="btn primary" id="tr-cert">${r.origem === 'historico' ? 'Abrir certificado original' : 'Certificado (PDF)'}</button></div>`);
+    <div class="actions"><button class="btn danger" id="tr-del">Excluir</button>${r.turma && r.origem !== 'historico' ? `<button class="btn ghost" id="tr-turma">Certificados da turma (${S.tr.filter(x => x.turma === r.turma).length})</button>` : ''}${r.turma && r.origem !== 'historico' && r.origem !== 'ead' ? (() => { const T2 = S.tr.filter(x => x.turma === r.turma); return `<button class="btn ghost" id="tr-links">Links para assinar (${T2.filter(x => x.assinAluno).length}/${T2.length} assinaram)</button>`; })() : ''}<button class="btn primary" id="tr-cert">${r.origem === 'historico' ? 'Abrir certificado original' : 'Certificado (PDF)'}</button></div>`);
   $('#tr-cert').onclick = () => { if (r.origem === 'historico' && !(r.arquivoDrive && r.arquivoDrive.id)) return toast('Este registro antigo não tem o arquivo do certificado ligado.', 'bad'); gerarCertificados([r], 'certificado_' + norm(r.nome).replace(/[^a-z0-9]+/g, '_') + '_' + norm(r.norma || 'treinamento').replace(/[^a-z0-9]+/g, '_') + '.pdf'); };
   if ($('#tr-links')) $('#tr-links').onclick = () => openLinksTurma(r.turma);
   if ($('#tr-turma')) $('#tr-turma').onclick = () => gerarCertificados(S.tr.filter(x => x.turma && x.turma === r.turma).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')), 'certificados_turma_' + r.turma + '.pdf');
@@ -2652,12 +2680,22 @@ const b64url = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').re
 const TLINK = {}; /* treinoId → { link, msg } gerados nesta tela (a senha provisória fica só na memória) */
 function alunoDoFunc(fid) { const U = (window.__FB && window.__FB.users && window.__FB.users()) || {}; const k = Object.keys(U).find(id => U[id].papel === 'funcionario' && U[id].funcionarioId === fid && U[id].ativo !== false); return k ? Object.assign({ uid: k }, U[k]) : null; }
 const telWa = f => { const t = str(f && (f.telefone || f.celular || f.fone)).replace(/\D/g, ''); return t.length >= 10 ? (t.length <= 11 ? '55' + t : t) : ''; };
+/* itens de uma lista de links: treinamento presencial (assina) ou matrícula de curso on-line (curso + prova + assinatura) */
+const TCUR = () => (typeof T !== 'undefined' && T.cursos) ? T.cursos : [];
+const TMAT = () => (typeof T !== 'undefined' && T.mat) ? T.mat : [];
+function itemDeMat(m) { const c = TCUR().find(x => x.id === m.cursoId) || {}; const n = (c.mods || []).length, ok = (c.mods || []).filter(md => ((m.prog || {})[md.id] || {}).ok).length;
+  const fim = !!(m.concluidoEm && m.assinCert && (!c.pratica || m.praticaOk));
+  const st = fim ? `<span class="badge b-ok">Concluiu e assinou</span>` : m.concluidoEm && !m.assinCert ? '<span class="badge b-warn">Fez a prova · falta assinar o certificado</span>' : m.concluidoEm && c.pratica && !m.praticaOk ? '<span class="badge b-info">Teoria feita · falta a prática</span>' : `<span class="badge b-warn">${ok} de ${n} módulo(s)${m.inicioEm ? '' : ' · não começou'}</span>`;
+  return { kind: 'm', id: m.id, funcionarioId: m.funcionarioId, nome: m.nome, matricula: m.matricula, tipoNome: str(c.nome), inicio: str(m.inicioCert || m.liberadoEm), termino: str(m.terminoCert || m.prazo), feito: fim, st }; }
+function itemDeTr(r) { return { kind: 't', id: r.id, funcionarioId: r.funcionarioId, nome: r.nome, matricula: r.matricula, tipoNome: str(r.tipoNome), inicio: r.inicio, termino: r.termino, feito: !!r.assinAluno, st: r.assinAluno ? `<span class="badge b-ok">Assinou ${fmtDT(r.assinAluno.em)}</span>` : '<span class="badge b-warn">Falta assinar</span>' }; }
 async function gerarLinkAluno(r, novaSenha) {
   const f = S.func.find(x => x.id === r.funcionarioId); if (!f) throw { message: 'Participante sem cadastro de funcionário.' };
-  const al = alunoDoFunc(f.id); const per = r.inicio === r.termino ? fmtD(r.termino) : fmtD(r.inicio) + ' a ' + fmtD(r.termino);
-  const cab = `Olá, ${str(f.nome).split(' ')[0]}! Treinamento ${str(r.tipoNome)} (${per}).\nPelo link abaixo você lê o conteúdo do treinamento e assina a lista de presença e o seu certificado:\n`;
+  const al = alunoDoFunc(f.id); const per = !r.termino || r.inicio === r.termino ? fmtD(r.inicio || r.termino) : fmtD(r.inicio) + ' a ' + fmtD(r.termino);
+  const oque = r.kind === 'm' ? 'você faz o curso e a prova e, no fim, assina o seu certificado' : 'você lê o conteúdo do treinamento e assina a lista de presença e o seu certificado';
+  const cab = `Olá, ${str(f.nome).split(' ')[0]}! Treinamento ${str(r.tipoNome)} (${per}).\nPelo link abaixo ${oque}:\n`;
+  const alvo = r.kind === 'm' ? 'm' : 't';
   if (al && !al.trocarSenha && !novaSenha) {
-    const link = ALUNO_LINK + '#t=' + encodeURIComponent(r.id);
+    const link = ALUNO_LINK + '#' + alvo + '=' + encodeURIComponent(r.id);
     return { link, msg: cab + link + `\nEntre com o seu login (${str(al.login || f.matricula)}) e a senha que você criou. Esqueceu? Fale com o RH.`, tipo: 'senha própria' };
   }
   if (!window.__FB || !window.__FB.criarAluno) throw { message: 'Disponível só no app publicado.' };
@@ -2666,39 +2704,45 @@ async function gerarLinkAluno(r, novaSenha) {
   if (!chave) throw { message: f.nome + ': cadastre a matrícula (é o login do portal do aluno).' };
   if (!(al && al.login) && S.func.some(x => x.id !== f.id && norm(x.matricula).replace(/[^a-z0-9]/g, '') === chave)) throw { message: f.nome + ': outra pessoa tem a mesma matrícula. Corrija antes.' };
   const c = await window.__FB.criarAluno({ funcionarioId: f.id, nome: str(f.nome), chave });
-  const link = ALUNO_LINK + '#c=' + b64url(JSON.stringify({ l: chave, s: c.senha, t: r.id }));
+  const link = ALUNO_LINK + '#c=' + b64url(JSON.stringify({ l: chave, s: c.senha, [alvo]: r.id }));
   return { link, msg: cab + link + `\nNo primeiro acesso você cria a sua senha (login: ${chave}).`, tipo: 'senha provisória' };
 }
+/* turma presencial: itens = registros de treinamento; turma de curso on-line: itens = matrículas com turmaId */
 function openLinksTurma(turma, regs0) {
-  const regs = (S.tr.filter(x => x.turma === turma).length ? S.tr.filter(x => x.turma === turma) : (regs0 || [])).slice().sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt'));
-  if (!regs.length) return toast('Turma não encontrada.', 'bad');
-  const r0 = regs[0]; const assin = regs.filter(x => x.assinAluno).length;
+  const mats = TMAT().filter(m => m.turmaId === turma);
+  const trs = S.tr.filter(x => x.turma === turma);
+  const itens = mats.length ? mats.map(itemDeMat) : trs.length ? trs.map(itemDeTr) : (regs0 || []).map(x => x.kind ? x : itemDeTr(x));
+  return openLinksLista({ chave: turma, regs0, itens: itens.sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')), ead: mats.length > 0 || (regs0 || []).some(x => x.kind === 'm') });
+}
+function openLinksLista(o) {
+  const itens = o.itens; if (!itens.length) return toast('Turma não encontrada.', 'bad');
+  const r0 = itens[0]; const feitos = itens.filter(x => x.feito).length;
   const pode = !!(window.__FB && window.__FB.criarAluno);
   const linha = r => {
     const f = S.func.find(x => x.id === r.funcionarioId); const al = f ? alunoDoFunc(f.id) : null; const L = r.id && TLINK[r.id];
-    const st = r.assinAluno ? `<span class="badge b-ok">Assinou ${fmtDT(r.assinAluno.em)}</span>` : '<span class="badge b-warn">Falta assinar</span>';
     const ac = !f ? '<span class="note">Sem cadastro: assina a lista em papel</span>' : !al ? 'Sem acesso ao portal (o link cria)' : al.trocarSenha ? 'Acesso criado, ainda não entrou' : 'Já usa o portal';
     const bt = !f || !r.id ? '' : L ? `<a class="btn sm accent" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${telWa(f)}?text=${encodeURIComponent(L.msg)}">WhatsApp</a><button class="btn sm ghost" data-lkc="${esc(r.id)}">Copiar</button>`
-      : r.assinAluno ? '' : `<button class="btn sm primary" data-lkg="${esc(r.id)}">Gerar link</button>${al && !al.trocarSenha ? `<button class="btn sm ghost" data-lkn="${esc(r.id)}" title="Para quem esqueceu a senha">Com nova senha</button>` : ''}`;
-    return `<div class="item" style="cursor:default;flex-wrap:wrap"><div class="main"><div class="t1">${esc(r.nome)}</div><div class="t2">${esc([r.matricula, ac].filter(Boolean).join(' · '))}</div><div style="margin-top:3px">${st}${L ? ` <span class="note">link com ${esc(L.tipo)}</span>` : ''}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">${bt}</div></div>`;
+      : r.feito ? '' : `<button class="btn sm primary" data-lkg="${esc(r.id)}">Gerar link</button>${al && !al.trocarSenha ? `<button class="btn sm ghost" data-lkn="${esc(r.id)}" title="Para quem esqueceu a senha">Com nova senha</button>` : ''}`;
+    return `<div class="item" style="cursor:default;flex-wrap:wrap"><div class="main"><div class="t1">${esc(r.nome)}</div><div class="t2">${esc([r.matricula, ac].filter(Boolean).join(' · '))}</div><div style="margin-top:3px">${r.st}${L ? ` <span class="note">link com ${esc(L.tipo)}</span>` : ''}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">${bt}</div></div>`;
   };
-  const falta = regs.filter(r => r.id && r.funcionarioId && !r.assinAluno && !TLINK[r.id]);
-  openModal(mtop('Links para assinar') + `<div class="card"><p style="margin:0"><b>${esc(r0.tipoNome)}</b> · ${fmtD(r0.inicio)}${r0.termino !== r0.inicio ? ' a ' + fmtD(r0.termino) : ''}</p>
-    <p class="note" style="margin:4px 0 0">${assin} de ${regs.length} já assinaram. Cada pessoa abre o link no celular, lê o conteúdo do treinamento e assina uma vez: a assinatura vai na lista de presença e no certificado.</p>
+  const falta = itens.filter(r => r.id && r.funcionarioId && !r.feito && !TLINK[r.id]);
+  const reabrir = o.reabrir || (() => openLinksTurma(o.chave, o.regs0));
+  openModal(mtop('Links do portal do aluno') + `<div class="card"><p style="margin:0"><b>${esc(r0.tipoNome)}</b>${r0.inicio ? ' · ' + fmtD(r0.inicio) + (r0.termino && r0.termino !== r0.inicio ? ' a ' + fmtD(r0.termino) : '') : ''}</p>
+    <p class="note" style="margin:4px 0 0">${feitos} de ${itens.length} concluíram. ${o.ead ? 'Cada pessoa abre o link no celular, faz o curso e a prova e, no fim, assina o certificado (igual à contratação). O certificado sai sozinho quando terminar' + (TCUR().some(c => c.pratica && itens.some(i => TMAT().some(m => m.id === i.id && m.cursoId === c.id))) ? ' e a prática for confirmada' : '') + '.' : 'Cada pessoa abre o link no celular, lê o conteúdo do treinamento e assina uma vez: a assinatura vai na lista de presença e no certificado.'}</p>
     ${!pode ? '<p class="note" style="color:var(--bad)">Gerar links só funciona no app publicado.</p>' : ''}
     <p class="note" style="margin:6px 0 0">Para quem ainda não tem acesso, o link leva uma senha provisória nova (gerar de novo troca a senha e o link anterior para de funcionar). Envie só para a própria pessoa.</p></div>
     ${pode && falta.length ? `<button class="btn accent" id="lk-all" style="width:100%;margin-bottom:8px">Gerar links de todos que faltam (${falta.length})</button>` : ''}
-    <div class="list">${regs.map(linha).join('')}</div>
-    <div class="actions"><button class="btn ghost" id="lk-lista">Lista de presença (PDF)</button><button class="btn ghost" id="lk-cert">Certificados (PDF)</button><button class="btn primary" data-close>Concluído</button></div>`);
-  const um = async (id, nova) => { const r = regs.find(x => x.id === id) || S.tr.find(x => x.id === id); TLINK[id] = await gerarLinkAluno(r, nova); };
-  $$('#sheet [data-lkg],#sheet [data-lkn]').forEach(b => b.onclick = async () => { if (!guardWrite()) return; b.disabled = true; b.textContent = 'Gerando…'; try { await um(b.dataset.lkg || b.dataset.lkn, !!b.dataset.lkn); openLinksTurma(turma, regs0); } catch (e) { toast((e && (e.message || e.userMsg)) || 'Não foi possível gerar o link.', 'bad'); openLinksTurma(turma, regs0); } });
+    <div class="list">${itens.map(linha).join('')}</div>
+    <div class="actions">${o.ead ? '' : '<button class="btn ghost" id="lk-lista">Lista de presença (PDF)</button><button class="btn ghost" id="lk-cert">Certificados (PDF)</button>'}<button class="btn primary" data-close>Concluído</button></div>`);
+  const um = async (id, nova) => { TLINK[id] = await gerarLinkAluno(itens.find(x => x.id === id), nova); };
+  $$('#sheet [data-lkg],#sheet [data-lkn]').forEach(b => b.onclick = async () => { if (!guardWrite()) return; b.disabled = true; b.textContent = 'Gerando…'; try { await um(b.dataset.lkg || b.dataset.lkn, !!b.dataset.lkn); } catch (e) { toast((e && (e.message || e.userMsg)) || 'Não foi possível gerar o link.', 'bad'); } reabrir(); });
   $$('#sheet [data-lkc]').forEach(b => b.onclick = () => navigator.clipboard.writeText(TLINK[b.dataset.lkc].msg).then(() => toast('Mensagem copiada.', 'ok'), () => toast('Não foi possível copiar.', 'bad')));
   const la = $('#lk-all'); if (la) la.onclick = async () => { if (!guardWrite()) return; la.disabled = true; const erros = [];
     for (const [i, r] of falta.entries()) { la.textContent = `Gerando ${i + 1} de ${falta.length}…`; try { await um(r.id, false); } catch (e) { erros.push((e && e.message) || r.nome); } await sleep(150); }
     if (erros.length) toast(erros[0] + (erros.length > 1 ? ` (+${erros.length - 1})` : ''), 'bad'); else toast('Links gerados. Envie um por um no WhatsApp.', 'ok');
-    openLinksTurma(turma, regs0); };
-  $('#lk-lista').onclick = () => { const x = S.tr.find(y => y.turma === turma) || r0; const ld = listaDoRegistro(x); gerarLista(ld.d, ld.parts); };
-  $('#lk-cert').onclick = () => gerarCertificados((S.tr.filter(x => x.turma === turma).length ? S.tr.filter(x => x.turma === turma) : regs).slice().sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')), 'certificados_turma_' + turma + '.pdf');
+    reabrir(); };
+  if ($('#lk-lista')) $('#lk-lista').onclick = () => { const x = S.tr.find(y => y.turma === o.chave); if (!x) return toast('Aguarde: a turma ainda está sendo salva.', 'bad'); const ld = listaDoRegistro(x); gerarLista(ld.d, ld.parts); };
+  if ($('#lk-cert')) $('#lk-cert').onclick = () => gerarCertificados(S.tr.filter(x => x.turma === o.chave).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')), 'certificados_turma_' + o.chave + '.pdf');
 }
 async function sigPngDeArquivo(file) {
   const url = await new Promise((ok, er) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = er; fr.readAsDataURL(file); }); const img = new Image(); await new Promise((r, j) => { img.onload = r; img.onerror = j; img.src = url; });
