@@ -78,6 +78,10 @@ service cloud.firestore {
     match /treinamentos/{id} {
       allow read: if equipe() || (aluno() && resource.data.funcionarioId == meuFunc());
       allow write: if tem(['admin', 'gerente', 'gestao', 'tst', 'rh']) || trein(['gestor', 'tst', 'rh', 'instrutor']);
+      // o participante assina (lista de presença e certificado) o próprio treinamento de turma, uma vez, pelo portal do aluno
+      allow update: if aluno() && resource.data.funcionarioId == meuFunc() && resource.data.get('assinAluno', null) == null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['assinAluno'])
+        && request.resource.data.assinAluno.em is string && request.resource.data.assinAluno.img is string;
     }
     match /kits/{id}         { allow read: if equipe(); allow write: if tem(['admin', 'gerente', 'gestao', 'tst']); }
 

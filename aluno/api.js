@@ -45,6 +45,7 @@ window.API = {
   treinamentos: fid => lista(query(collection(fs, 'treinamentos'), where('funcionarioId', '==', fid))),
   externos: fid => lista(query(collection(fs, 'trein_ext'), where('funcionarioId', '==', fid))),
   salvarMatricula: (id, patch) => updateDoc(doc(fs, 'matriculas/' + id), patch),
+  assinarTreino: (id, reg) => updateDoc(doc(fs, 'treinamentos/' + id), { assinAluno: reg }),
   salvarModulo: (id, modId, obj) => updateDoc(doc(fs, 'matriculas/' + id), { ['prog.' + modId]: obj }),
   somarTempo: (id, seg) => updateDoc(doc(fs, 'matriculas/' + id), { tempo: increment(seg) }),
   registrarPadrao: reg => setDoc(doc(collection(fs, 'padrao_reg')), reg),

@@ -20,7 +20,16 @@ const gmsg = (t, bad) => { const m = gate.querySelector('.msg'); if (m) { m.text
 
 /* ---------- entrada ---------- */
 /* entrada direta pelo link da admissão: o candidato não digita CPF nem senha */
-function autoLogin() { let a = null; try { a = JSON.parse(localStorage.getItem('alunoAuto') || 'null'); localStorage.removeItem('alunoAuto'); } catch (_) {} if (!a || !a.l || !a.s || Date.now() - a.t > 10 * 60 * 1000) return false; try { sessionStorage.setItem('alunoAutoOk', '1'); } catch (_) {} showGate('<h1>Abrindo os seus treinamentos…</h1><p class="msg"></p>'); API.entrar(a.l, a.s).catch(er => { telaLogin(true); gmsg(er.message || 'Não foi possível entrar.', true); }); return true; }
+/* link da turma enviado pelo RH/TST: #t=<treinamento> (entra com a própria senha) ou #c=<login + senha provisória + treinamento> (entra direto) */
+const LINK = (() => { const h = new URLSearchParams(location.hash.slice(1)); const o = { t: h.get('t') || '', c: null };
+  if (h.get('c')) { try { const b = h.get('c').replace(/-/g, '+').replace(/_/g, '/'); o.c = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4))))); if (o.c && o.c.t) o.t = o.c.t; } catch (_) { o.c = null; } }
+  if (location.hash) try { history.replaceState(null, '', location.pathname + location.search); } catch (_) {}
+  if (o.t) try { sessionStorage.setItem('abrirTrein', o.t); } catch (_) {}
+  return o; })();
+function autoLogin() { let a = null; try { a = JSON.parse(localStorage.getItem('alunoAuto') || 'null'); localStorage.removeItem('alunoAuto'); } catch (_) {}
+  if (LINK.c && LINK.c.l && LINK.c.s) { const c = LINK.c; LINK.c = null; showGate('<h1>Abrindo o seu treinamento…</h1><p class="msg"></p>');
+    API.entrar(c.l, c.s).catch(() => { telaLogin(true); const m = $('#lm'); if (m) m.value = c.l; gmsg('Este link já foi usado (a senha provisória já foi trocada). Entre com o seu login e a senha que você criou. Esqueceu? Fale com o RH.', true); }); return true; }
+  if (!a || !a.l || !a.s || Date.now() - a.t > 10 * 60 * 1000) return false; try { sessionStorage.setItem('alunoAutoOk', '1'); } catch (_) {} showGate('<h1>Abrindo os seus treinamentos…</h1><p class="msg"></p>'); API.entrar(a.l, a.s).catch(er => { telaLogin(true); gmsg(er.message || 'Não foi possível entrar.', true); }); return true; }
 function telaLogin(semAuto) {
   if (!semAuto && autoLogin()) return;
   showGate(`<h1>Meus treinamentos</h1><p class="gsub">Entre com a sua matrícula e a senha.</p>
@@ -46,6 +55,7 @@ function iniciar() {
   API.onUser(async u => {
     pararTimer(); app.innerHTML = '';
     if (!u) { $('#out').hidden = true; return telaLogin(); }
+    if (LINK.c && LINK.c.l) { API.sair(); return; }
     if (!u.perfil) return telaBloq(u.erro || 'Seu acesso não foi encontrado. Fale com o RH.');
     if (u.perfil.papel !== 'funcionario') return telaBloq('Esta página é para os funcionários fazerem os cursos. A equipe usa o portal PREVINE. <a href="../">Ir para o portal</a>');
     if (u.perfil.ativo === false) return telaBloq('Seu acesso foi desativado. Fale com o RH.');
@@ -87,7 +97,9 @@ function home() {
   const cursos = A.mats.filter(m => A.cursos[m.cursoId] && A.cursos[m.cursoId].ativo !== false);
   const ult = {}; A.trs.filter(r => str(r.inicio) <= hoje()).forEach(r => { const k = r.norma || r.tipoNome; if (!ult[k] || str(ult[k].termino) < str(r.termino)) ult[k] = r; });
   const val = r => !r.validade ? '<span class="badge b-mut">Sem validade</span>' : r.validade < hoje() ? `<span class="badge b-bad">Vencido ${fmtD(r.validade)}</span>` : `<span class="badge b-ok">Válido até ${fmtD(r.validade)}</span>`;
+  const tAss = treinosParaAssinar();
   app.innerHTML = `<h1>Olá, ${esc(str(A.f.nome || A.perfil.nome).split(' ')[0])}</h1><p class="note" style="margin:0">${esc([A.f.matricula, A.f.funcao].filter(Boolean).join(' · '))}</p>
+    ${tAss.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>✍️ Treinamento para assinar</b><p class="note" style="margin:4px 0 8px">Leia o conteúdo e assine a lista de presença e o certificado.</p>${tAss.map(r => `<button class="btn primary" style="margin:4px 0" data-tr="${esc(r.id)}">${esc(r.norma || r.tipoNome)} · ${fmtD(r.termino)}</button>`).join('')}</div>` : ''}
     ${(() => { const pa = cursos.filter(precisaAssinar); return pa.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>✍️ Certificado para assinar</b><p class="note" style="margin:4px 0 8px">Você concluiu ${pa.length > 1 ? pa.length + ' cursos' : 'um curso'} e falta assinar o certificado.</p>${pa.map(m => `<button class="btn primary" style="margin:4px 0" data-ac="${esc(m.id)}">Assinar · ${esc(cursoInfo(m).c.nome)}</button>`).join('')}</div>` : ''; })()}<h3>Cursos</h3>${cursos.length ? cursos.map(m => { const { c, n, ok } = cursoInfo(m); const st = m.concluidoEm ? (c.pratica && !m.praticaOk ? '<span class="badge b-info">Falta a prática presencial</span>' : !m.assinCert ? '<span class="badge b-warn">Falta assinar o certificado</span>' : '<span class="badge b-ok">Concluído</span>') : m.prazo && m.prazo < hoje() ? `<span class="badge b-bad">Prazo vencido ${fmtD(m.prazo)}</span>` : m.prazo ? `<span class="badge b-warn">Até ${fmtD(m.prazo)}</span>` : '';
       return `<button class="item" data-c="${esc(m.id)}"><div class="ico">🎓</div><div class="main"><div class="t1">${esc(c.nome)}</div><div class="t2">${ok} de ${n} módulo(s) ${st}</div><div class="bar"><i style="width:${n ? Math.round(ok / n * 100) : 0}%"></i></div></div></button>`; }).join('') : '<div class="empty">Nenhum curso liberado para você.</div>'}
     <h3>Padrões operacionais para assinar (${pend.length})</h3>${pend.length ? pend.map(x => `<button class="item" data-p="${esc(x.p.id)}"><div class="ico">📄</div><div class="main"><div class="t1">${esc(x.p.codigo)} · ${esc(x.p.titulo)}</div><div class="t2">Revisão ${esc(x.p.rev)} ${x.st === 'rev' ? '<span class="badge b-warn">Revisão nova</span>' : x.st === 'recicl' ? '<span class="badge b-warn">Reciclagem</span>' : '<span class="badge b-bad">Pendente</span>'}</div></div></button>`).join('') : '<div class="empty">Nenhum padrão pendente. 👍</div>'}
@@ -95,6 +107,9 @@ function home() {
     <h3>Meus treinamentos</h3>${Object.values(ult).length || A.ext.length ? Object.values(ult).map(r => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(r.norma || r.tipoNome)}</div><div class="t2">${esc(r.tipoNome)} · ${fmtD(r.termino)}</div></div>${val(r)}</div>`).join('') + A.ext.map(r => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(r.tipo)}</div><div class="t2">${esc(r.entidade || '')} · ${fmtD(r.termino)}</div></div>${val(r)}</div>`).join('') : '<div class="empty">Nenhum treinamento registrado.</div>'}`;
   $$('#app [data-c]').forEach(b => b.onclick = () => abrirCurso(b.dataset.c));
   $$('#app [data-ac]').forEach(b => b.onclick = () => assinarCert(b.dataset.ac));
+  $$('#app [data-tr]').forEach(b => b.onclick = () => abrirTreino(b.dataset.tr));
+  const alvo = (() => { try { const t = sessionStorage.getItem('abrirTrein'); sessionStorage.removeItem('abrirTrein'); return t; } catch (_) { return ''; } })();
+  if (alvo) { if (A.trs.some(r => r.id === alvo)) return abrirTreino(alvo); toast('Este treinamento não está no seu cadastro. Fale com o RH.', 'bad'); }
   $$('#app [data-p]').forEach(b => b.onclick = () => abrirPadrao(b.dataset.p));
 }
 
@@ -120,6 +135,42 @@ function padAss(box) {
   cv.onpointerup = cv.onpointercancel = () => { des = false; };
   box.querySelector('button').onclick = () => { x.clearRect(0, 0, cv.width, cv.height); pts = 0; };
   return { vazio: () => pts < 12, img: () => { const o = document.createElement('canvas'); const k = Math.min(1, 600 / cv.width); o.width = Math.round(cv.width * k); o.height = Math.round(cv.height * k); o.getContext('2d').drawImage(cv, 0, 0, o.width, o.height); return o.toDataURL('image/png'); } };
+}
+/* ---------- treinamento presencial (turma): ler o conteúdo e assinar a lista de presença e o certificado ---------- */
+const treinosParaAssinar = () => A.trs.filter(r => r.turma && !r.cursoId && r.origem !== 'historico' && !r.assinAluno && str(r.inicio) && str(r.inicio) <= hoje()).sort((a, b) => str(a.termino).localeCompare(str(b.termino)));
+function abrirTreino(id) {
+  const r = A.trs.find(x => x.id === id); if (!r) return home(); pararTimer(); window.scrollTo(0, 0);
+  const per = r.inicio === r.termino ? `em ${fmtD(r.termino)}` : `no período de ${fmtD(r.inicio)} a ${fmtD(r.termino)}`;
+  const itens = str(r.conteudo).split(/\n/).map(x => x.trim()).filter(Boolean);
+  const futuro = str(r.inicio) > hoje();
+  app.innerHTML = `<button class="back" id="bk">‹ Início</button><h2>${esc(r.tipoNome)}</h2><p class="note" style="margin-top:-6px">${esc(r.norma || '')}</p>
+    <div class="card"><dl class="kv"><dt>Carga horária</dt><dd>${num(r.cargaHoraria)}h</dd><dt>Período</dt><dd>${fmtD(r.inicio)}${r.termino !== r.inicio ? ' a ' + fmtD(r.termino) : ''}</dd>${r.local ? `<dt>Local</dt><dd>${esc(r.local)}</dd>` : ''}<dt>Instrutor</dt><dd>${esc(r.instrutor)}${r.instrutorQualif ? ' · ' + esc(r.instrutorQualif) : ''}</dd>${r.validade ? `<dt>Validade</dt><dd>${fmtD(r.validade)}</dd>` : ''}</dl></div>
+    <div class="card"><b>Conteúdo do treinamento</b>${itens.length ? `<ol style="margin:8px 0 0;padding-left:20px;line-height:1.5">${itens.map(x => `<li>${esc(x.replace(/^[-•\d.)\s]+/, ''))}</li>`).join('')}</ol>` : '<p class="note">Sem conteúdo cadastrado.</p>'}</div>
+    ${r.assinAluno ? `<div class="card" style="border-color:var(--ok)"><b>✓ Assinado em ${fmtD(r.assinAluno.em)}.</b> A empresa inclui as assinaturas do instrutor e do técnico de segurança e arquiva o certificado.</div>`
+      : futuro ? `<div class="card">A assinatura abre no dia do treinamento (${fmtD(r.inicio)}).</div>`
+      : `<div class="card"><b>Assinar</b><label style="display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-size:15px"><input type="checkbox" id="tr-li" style="margin-top:4px"> <span>Eu, <b>${esc(A.f.nome)}</b>, declaro que participei do treinamento ${esc(r.tipoNome)}, ${per}, com carga horária de ${num(r.cargaHoraria)} horas, e que li o conteúdo acima.</span></label>
+      <p class="note">A sua assinatura vai na lista de presença e no certificado abaixo.</p>${previaTreino(r)}<div id="tr-pad"></div><button class="btn primary big" id="tr-go" style="margin-top:10px">Assinar lista de presença e certificado</button></div>`}`;
+  $('#bk').onclick = () => home();
+  if (!$('#tr-pad')) return;
+  const pd = padAss($('#tr-pad'));
+  $('#tr-go').onclick = async () => {
+    if (!$('#tr-li').checked) return toast('Marque a declaração de que participou e leu o conteúdo.', 'bad');
+    if (pd.vazio()) return toast('Faça a sua assinatura no quadro.', 'bad');
+    const b = $('#tr-go'); b.disabled = true; b.textContent = 'Salvando…';
+    const reg = { img: pd.img(), em: new Date().toISOString(), ua: navigator.userAgent, treino: str(r.tipoNome), forma: 'portal' };
+    try { await API.assinarTreino(r.id, reg); r.assinAluno = reg; toast('Assinado! Obrigado.', 'ok'); abrirTreino(r.id); }
+    catch (e) { b.disabled = false; b.textContent = 'Assinar lista de presença e certificado'; toast('Não foi possível salvar. Verifique a internet e tente de novo.', 'bad'); }
+  };
+}
+function previaTreino(r) {
+  const cpf = str(r.cpf || A.f.cpf); const per = r.inicio && r.inicio !== r.termino ? `no período de ${fmtD(r.inicio)} a ${fmtD(r.termino)}` : `em ${fmtD(r.termino)}`;
+  return `<div style="border:3px double #14213d;outline:1px solid #f2a900;outline-offset:-7px;border-radius:6px;background:#fcfaf4;padding:16px 14px;margin:10px 0;text-align:center">
+    <div style="font-size:11px;font-weight:700;color:#14213d">${esc(str(A.emp.nome))}</div>${A.emp.cnpj ? `<div style="font-size:10px;color:#6b7280">CNPJ ${esc(A.emp.cnpj)}</div>` : ''}
+    <div style="font-family:Georgia,serif;font-size:22px;font-weight:700;color:#14213d;margin-top:8px;letter-spacing:1px">CERTIFICADO</div>
+    <div style="font-size:9px;letter-spacing:3px;color:#b47d00;font-weight:700">DE CONCLUSÃO DE TREINAMENTO</div>
+    <div style="font-family:Georgia,serif;font-style:italic;font-size:18px;font-weight:700;color:#14213d;margin:10px 0 4px;border-bottom:1px solid #f2a900;padding-bottom:4px">${esc(str(r.nome))}</div>
+    <p style="font-size:13px;text-align:justify;text-align-last:center;margin:8px 0">${cpf ? 'CPF ' + esc(cpf) + ', ' : ''}concluiu com aproveitamento o treinamento ${esc(r.tipoNome)}${r.norma ? ' (' + esc(r.norma) + ')' : ''}, com carga horária de ${num(r.cargaHoraria)} horas, realizado ${per}.</p>
+    <div style="font-size:10px;color:#6b7280">Prévia para conferência · código ${esc(r.codigo || '')} · as assinaturas do instrutor e do técnico de segurança são incluídas pela empresa</div></div>`;
 }
 /* ---------- curso ---------- */
 /* prévia do certificado (sem as assinaturas da empresa), para o funcionário conferir antes de assinar */
