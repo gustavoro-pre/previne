@@ -52,7 +52,8 @@ for (const [d, s] of lista) {
     if (kL) {
       it.acao = 'anexar';
       // Original já anexado hoje pelo robô antes de ele guardar a chave: o lançamento já tem anexo criado hoje → este é repetido.
-      if (s.installmentId && !(estAnt.feitos || {})[s.extractionId]) { const a = await ca.api('GET', `https://services.contaazul.com/attachment-service/v2/attachments?entityId=${s.installmentId}&asc=createdAt`); const L = Array.isArray(a.j) ? a.j : (a.j?.items || a.j?.content || []); if (a.status === 200 && L.some(x => String(x.createdAt || '').startsWith(hoje))) { it.acao = 'duplicado'; it.duplicadoDe = 'anexo-de-hoje'; } it.confAnexo = a.status; }
+      if (s.installmentId && !(estAnt.feitos || {})[s.extractionId]) { const a = await ca.api('GET', `https://services.contaazul.com/attachment-service/v2/attachments?entityId=${s.installmentId}&asc=createdAt`); const L = Array.isArray(a.j) ? a.j : (a.j?.items || a.j?.content || []); const dia = x => { const v = x.createdAt ?? x.createdDate ?? x.created_at ?? x.uploadedAt ?? x.dataCriacao; if (v == null) return ''; const t = typeof v === 'number' ? v : Date.parse(v); return isNaN(t) ? String(v).slice(0, 10) : new Date(t).toISOString().slice(0, 10); };
+        if (a.status === 200 && L.some(x => dia(x) === hoje)) { it.acao = 'duplicado'; it.duplicadoDe = 'anexo-de-hoje'; } it.confAnexo = a.status + ':' + L.length + ':' + (L.map(dia).join(',') || Object.keys(a.j || {}).slice(0, 6).join('/')); }
     }
     else if (/nf-?e\b|nfe|product|produto|danfe/i.test(it.tipo) && !/nfs|servi/i.test(it.tipo)) it.acao = 'nfe_pelo_gerar';
     else it.acao = 'avaliar';
