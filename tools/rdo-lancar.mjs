@@ -11,7 +11,7 @@ if (!['simular', 'lancar', 'capturar'].includes(MODO)) { console.log('Modo desco
 // MODO=lancar: grava, gera o RDS e envia para aprovação UM item por execução, e só se o cálculo do portal
 // bater exatamente com os minutos "esperado" da lista e não houver restrição nem apontamento no mesmo dia na OM.
 // chamadas que o modo simular pode fazer além de GET (todas só consultam ou calculam)
-const POST_LANCAR = [/^api\/documentos\/\d+\/RDSs$/i, /^api\/Documentos\/GerarRDS$/i, /^api\/RDSPais\/EnviarParaAprovacao$/i];
+const POST_LANCAR = [/^api\/documentos\/Apontamentos$/i, /^api\/Documentos\/GerarRDS$/i, /^api\/RDSPais\/EnviarParaAprovacao$/i];
 const POST_OK = [/^api\/Documentos\/TodosApontamentos$/i, /^api\/ApontamentoAutomatico\/Calcular(Lote)?$/i, /^api\/documentos\/\d+\/Alocacoes\/CheckPN$/i, /^api\/Pessoas\/CalcularDiferencaEscalaData$/i];
 
 const lote = JSON.parse((await lerRestrito(/^lote-rdo[\w.-]*\.json$/.test(process.env.LOTE || '') ? process.env.LOTE : 'lote-rdo.json')) || '{"itens":[]}');
@@ -117,49 +117,31 @@ try {
       const calc = await api('POST', 'api/ApontamentoAutomatico/Calcular', { PedidoNumero: D.PedidoNumero, CentroTrabalho: D.CentroTrabalho, PedidoItem: D.PedidoItem, Pessoa_Id: pessoaId, EscalaManual_Id: e.Id, Contrato_Id: contrato.data.Id, HoraInicio: hIni, HoraFim: hFim, HoraInicioIntervalo: loc(it.intIni), HoraFimIntervalo: loc(it.intFim) });
       r.calculo = calc.ok ? calc.data : { erro: calc.msg, status: calc.status };
       if (calc.ok) r.minutos = Object.fromEntries((calc.data.TiposHoras || []).filter(t => t.QuantidadeMinutos).map(t => [t.TipoHoraCodigo, t.QuantidadeMinutos]));
-      // monta o apontamento NA TELA do portal e chama o Salvar da própria tela.
-      // liberar=false: a gravação é bloqueada no navegador (só para ver o formato). liberar=true: deixa passar UMA gravação em .../RDSs.
-      const viaTela = async (liberar) => {
-        const capt = []; let liberadas = 0;
-        await p.route(/\/api\//i, async rt => {
-          const rq = rt.request(), pa = rq.url().split('?')[0].replace(/^.*?\/(api\/)/i, '$1');
-          if (rq.method() === 'GET' || POST_OK.some(x => x.test(pa))) return rt.continue();
-          const reg = { metodo: rq.method(), url: pa, urlCompleta: rq.url().split('?')[0], corpo: rq.postData() }; capt.push(reg);
-          if (liberar && rq.method() === 'POST' && /^api\/documentos\/\d+\/RDSs$/i.test(pa) && liberadas === 0) {
-            liberadas++;
-            const resp = await rt.fetch(); reg.status = resp.status(); reg.resposta = (await resp.text()).slice(0, 4000);
-            return rt.fulfill({ response: resp });
-          }
-          reg.bloqueada = true; return rt.abort();
-        });
-        await p.evaluate(id => { location.hash = `#/apontamentos/${id}/apontar/new`; }, docId);
-        await p.waitForTimeout(15000);
-        const tela = await p.evaluate(async ({ pn, hIni, hFim, iIni, iFim, esc, tipos, intervalo }) => {
-          const core = sap.ui.getCore();
-          const views = [...document.querySelectorAll('.sapUiView')].map(e => core.byId(e.id)).filter(v => v && v.getController && v.getController() && v.getController().onSalvar && v.getController()._converteApontamentosTelaREST);
-          if (!views.length) return { erro: 'tela de apontar não encontrada' };
-          const c = views[0].getController(), m = c.getModel();
-          for (let k = 0; k < 20 && !(m.getProperty('/tabelaApontamentos') || []).length; k++) await new Promise(r => setTimeout(r, 1000));
-          const tab = m.getProperty('/tabelaApontamentos') || [], idx = tab.findIndex(x => String(x.PessoaPN) === String(pn));
-          if (idx < 0) return { erro: 'pessoa não está na tabela', linhas: tab.length };
-          const th = m.getProperty('/TipoHorasDocumento') || [];
-          m.setProperty('/horaInit', new Date(hIni)); m.setProperty('/horaFim', new Date(hFim));
-          const P = `/tabelaApontamentos/${idx}`;
-          m.setProperty(P + '/HoraInicio', new Date(hIni)); m.setProperty(P + '/HoraFim', new Date(hFim)); m.setProperty(P + '/DataFim', new Date(hFim));
-          m.setProperty(P + '/HoraInicioIntervalo', iIni ? new Date(iIni) : null); m.setProperty(P + '/HoraFimIntervalo', iFim ? new Date(iFim) : null);
-          m.setProperty(P + '/Intervalo', intervalo); m.setProperty(P + '/EscalaManual_Id', esc);
-          th.forEach((t, i) => m.setProperty(`${P}/QuantidadeMinuto${i}`, (tipos.find(x => x.TipoHoraCodigo === t) || {}).QuantidadeMinutos || 0));
-          c.onSalvar();
-          await new Promise(r => setTimeout(r, 12000));
-          const msgs = [...document.querySelectorAll('.sapMDialog, .sapMMessageToast')].map(e => (e.innerText || '').trim()).filter(Boolean).slice(0, 5);
-          return { ok: true, linhas: tab.length, msgs, hash: location.hash };
-        }, { pn: String(it.pn), hIni, hFim, iIni: loc(it.intIni), iFim: loc(it.intFim), esc: e.Id, tipos: calc.data.TiposHoras || [], intervalo: parseInt(calc.data.Intervalo || 0) }).catch(x => ({ erro: String(x.message || x).slice(0, 300) }));
-        await p.unroute(/\/api\//i);
-        return { tela, capt };
+      // monta o pedido de gravação igual à tela "Apontar por centro de trabalho" (a que a Previne usa no navegador):
+      // modelo do dia vindo do portal + horários e minutos calculados acima. Só Fabio/1 pessoa por pedido.
+      const montarCentro = async () => {
+        const ordem = docResumo.OrdemNumero || D.OrdemNumero;
+        const tpl = await api('GET', `api/documentos/${ordem}/CentroTrabalho/${encodeURIComponent(D.CentroTrabalho)}/Apontamentos/${ymd(it.data)}/Novo`);
+        if (!tpl.ok) return { erro: 'modelo do dia: ' + tpl.msg };
+        const linhas = Array.isArray(tpl.data) ? tpl.data : [tpl.data];
+        const ln = linhas.find(x => x && x.CentroTrabalho === D.CentroTrabalho && String(x.PedidoNumero) === String(D.PedidoNumero));
+        if (!ln) return { erro: 'linha da OM não veio no modelo do dia', modelo: tpl.data };
+        const pe = (ln.Apontamentos || []).find(x => x.Pessoa_Id == pessoaId) || {};
+        const pessoa = pe.Pessoa || (al && al.Pessoa) || {};
+        const ordemTipos = (th.ok ? th.data : []).map(x => x.TipoHoraCodigo || x.Codigo || x);
+        const tipos = (calc.data.TiposHoras || []).filter(t => parseInt(t.QuantidadeMinutos) > 0)
+          .sort((x, y) => ordemTipos.indexOf(x.TipoHoraCodigo) - ordemTipos.indexOf(y.TipoHoraCodigo))
+          .map(t => ({ TipoHoraCodigo: t.TipoHoraCodigo, QuantidadeMinutos: parseInt(t.QuantidadeMinutos), ContratoPreco: t.ContratoPreco }));
+        const corpo = { Apontamentos: [{ PedidoNumero: ln.PedidoNumero, CentroTrabalho: ln.CentroTrabalho, DataApontamento: new Date(`${it.data}T00:00:00-03:00`).toJSON(),
+          TrabalhoFinalizado: !!(pol.ok && pol.data && pol.data.TrabalhoFinalizadoPadrao), Contrato: ln.Contrato,
+          Apontamentos: [{ Pessoa_Id: pessoaId, PN: pessoa.PN || String(it.pn), Nome: pessoa.Nome, EspecialidadeDescricao: pe.EspecialidadeDescricao || (al && al.EspecialidadeDescricao),
+            HoraInicio: hIni, HoraFim: hFim, HoraInicioIntervalo: loc(it.intIni), HoraFimIntervalo: loc(it.intFim), Intervalo: parseInt(calc.data.Intervalo || 0),
+            MotivoRestricao_Id: pe.MotivoRestricao_Id || null, RestricaoRonda: null, ComCusto: true, Escala_Id: e.Id, Apontamento_Ids: [], TiposHoras: tipos }] }] };
+        return { modelo: ln, pessoaModelo: pe, corpo };
       };
-      if (MODO === 'capturar' && calc.ok && al) {
-        const v = await viaTela(false); r.captura = v.tela; r.capturado = v.capt;
-        console.log('captura:', v.tela && v.tela.ok ? 'tela montada' : 'falhou', '· requisições bloqueadas:', v.capt.length);
+      if (MODO === 'capturar' && calc.ok) {
+        r.centro = await montarCentro();
+        console.log('captura:', r.centro.corpo ? 'pedido montado (não enviado)' : 'falhou');
       }
       if (MODO === 'lancar') {
         r.lancar = { etapa: 'conferência' };
@@ -173,13 +155,19 @@ try {
         const antes = await listar();
         const mesmoDia = antes.filter(x => String(x.DataApontamento || '').slice(0, 10) === it.data);
         if (mesmoDia.length) { r.lancar.parou = 'já existe apontamento nesse dia na OM'; r.lancar.mesmoDia = mesmoDia; continue; }
-        // 1) gravar pela própria tela do portal (o portal recusou a gravação direta pela API com erro interno)
+        // 1) gravar como a tela "Apontar por centro de trabalho" (a gravação pela outra tela dá erro interno no portal)
         r.lancar.etapa = 'gravar';
-        const v = await viaTela(true);
-        r.lancar.tela = v.tela; r.lancar.requisicoes = v.capt;
-        const g0 = v.capt.find(x => !x.bloqueada);
-        r.lancar.gravar = g0 ? { status: g0.status, resposta: g0.resposta } : 'tela não chegou a gravar';
-        if (!g0 || g0.status >= 300) { r.lancar.parou = 'portal recusou a gravação'; continue; }
+        const mc = await montarCentro(); r.lancar.centro = mc;
+        if (!mc.corpo) { r.lancar.parou = 'não consegui montar o pedido de gravação'; continue; }
+        const ap = mc.corpo.Apontamentos;
+        if (ap.length !== 1 || ap[0].Apontamentos.length !== 1 || ap[0].Apontamentos[0].Pessoa_Id != pessoaId || !igual(Object.fromEntries(ap[0].Apontamentos[0].TiposHoras.map(t => [t.TipoHoraCodigo, t.QuantidadeMinutos])), it.esperado)) { r.lancar.parou = 'pedido montado não confere (pessoa ou minutos)'; continue; }
+        const gv = await p.evaluate(params => new Promise(res => {
+          const tk = (JSON.parse(localStorage.getItem('AuthToken') || '{}') || {}).access_token;
+          $.ajax({ url: '/api/documentos/Apontamentos', method: 'POST', cache: false, crossDomain: true, data: params, headers: { Authorization: 'Bearer ' + tk, 'Idempotency-Key': crypto.randomUUID() },
+            success: d => res({ ok: true, data: d }), error: x => res({ ok: false, status: x.status, msg: String(x.responseText || '').slice(0, 3000) }) });
+        }), mc.corpo);
+        r.lancar.gravar = gv;
+        if (!gv.ok) { r.lancar.parou = 'portal recusou a gravação'; continue; }
         const depois = await listar();
         const ids0 = new Set(antes.map(x => x.Id));
         const novos = depois.filter(x => !ids0.has(x.Id));
