@@ -18,7 +18,7 @@ const lote = JSON.parse((await lerRestrito(/^lote-rdo[\w.-]*\.json$/.test(proces
 const itens = (lote.itens || []).filter(x => String(x.matricula || MAT) === MAT);
 console.log(`modo ${MODO} · matrícula ${MAT} · itens na lista: ${itens.length}`);
 if (!itens.length) process.exit(0);
-if (MODO !== 'simular' && MODO !== 'sondar' && itens.length !== 1) { console.log('No modo lancar a lista deve ter 1 item. Nada feito.'); process.exit(1); }
+if (!['simular', 'sondar', 'mapear', 'extrair'].includes(MODO) && itens.length !== 1) { console.log('No modo lancar a lista deve ter 1 item. Nada feito.'); process.exit(1); }
 
 const b = await chromium.launch();
 const p = await (await novoContexto(b)).newPage();
