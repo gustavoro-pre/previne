@@ -9,11 +9,11 @@ on:
         description: Domínio do login da 4300
         default: AMERICAS
       local_4200:
-        description: "Local do Portal RDO da 4200 (vazio = só se a lista tiver uma opção)"
-        default: ''
+        description: "Local do Portal RDO da 4200"
+        default: AMERICAS
       local_4300:
-        description: "Local do Portal RDO da 4300 (vazio = só se a lista tiver uma opção)"
-        default: ''
+        description: "Local do Portal RDO da 4300"
+        default: AMERICAS
       modo:
         description: "login = entra nas duas matrículas; olhar = só abre a tela de login, sem digitar nada"
         default: login
