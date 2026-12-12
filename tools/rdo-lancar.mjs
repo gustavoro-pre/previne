@@ -215,7 +215,14 @@ try {
         const listar = async () => { const x = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: 1, PageSize: 500 }); if (!x.ok) throw new Error('lista de RDS: ' + x.msg); return (x.data && x.data.RDSs) || []; };
         const antes = await listar();
         const mesmoDia = antes.filter(x => String(x.DataApontamento || '').slice(0, 10) === it.data);
-        if (mesmoDia.length) { r.lancar.parou = 'já existe apontamento nesse dia na OM'; r.lancar.mesmoDia = mesmoDia; continue; }
+        // OM com várias pessoas: só barra se a MESMA pessoa já tiver apontamento nesse dia (lê o detalhe de cada linha do dia)
+        const daPessoa = [];
+        for (const x of mesmoDia) {
+          const det = await api('GET', `api/documentos/${docId}/RDSs/${x.Id}`);
+          if (!det.ok) { daPessoa.push({ Id: x.Id, erro: det.msg }); continue; }
+          if ((det.data.Apontamentos || []).some(a => a.Pessoa_Id == pessoaId || String(((a.Alocacao || {}).Pessoa || {}).PN) === String(it.pn))) daPessoa.push({ Id: x.Id, RDS: x.NumeroConsolidacao, Status: x.Status });
+        }
+        if (daPessoa.length) { r.lancar.parou = 'já existe apontamento dessa pessoa nesse dia na OM'; r.lancar.mesmoDia = daPessoa; continue; }
         // 1) gravar como a tela "Apontar por centro de trabalho" (a gravação pela outra tela dá erro interno no portal)
         r.lancar.etapa = 'gravar';
         const mc = await montarCentro(); r.lancar.centro = mc;
@@ -234,6 +241,8 @@ try {
         const novos = depois.filter(x => !ids0.has(x.Id) && String(x.DataApontamento).slice(0, 10) === it.data); // só o dia deste item: outras execuções em paralelo podem gravar outros dias na mesma OM
         r.lancar.novo = novos;
         if (novos.length !== 1 || novos[0].RDSPai_Id || String(novos[0].DataApontamento).slice(0, 10) !== it.data) { r.lancar.parou = 'gravou, mas não achei o apontamento novo com segurança'; continue; }
+        { const dn = await api('GET', `api/documentos/${docId}/RDSs/${novos[0].Id}`); const aps = dn.ok ? (dn.data.Apontamentos || []) : [];
+          if (aps.length !== 1 || aps[0].Pessoa_Id != pessoaId) { r.lancar.parou = 'gravou, mas o apontamento novo não é só dessa pessoa'; continue; } }
         // 2) gerar RDS só desse apontamento
         r.lancar.etapa = 'gerar';
         const gr = await api('POST', 'api/Documentos/GerarRDS', { Items: [{ DocumentoId: docId, ApontamentoIds: novos[0].ApontamentoIds }] });
