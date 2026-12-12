@@ -23,12 +23,14 @@ try {
   const hhmm = v => v == null ? '' : String(v).padStart(4, '0').replace(/(\d\d)(\d\d)$/, '$1:$2');
   const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
   for (const q of lote.pessoas || []) {
-    const achados = pessoas.filter(x => norm(x.name).includes(norm(q.busca)));
+    const pal = norm(q.busca).split(/\s+/).filter(Boolean);
+    const achados = pessoas.filter(x => q.palavras ? pal.every(w => norm(x.name).split(/\s+/).includes(w)) : norm(x.name).includes(norm(q.busca)));
     const reg = { busca: q.busca, achados: achados.map(x => ({ id: x.id, nome: x.name, matricula: x.registration || x.codigo || '' })) };
     if (achados.length === 1) {
       const dias = await ap(achados[0].id, q.de, q.ate);
       reg.dias = (dias || []).map(d => { const t = (d.listAfdtManutencao || []); return { data: String(d.date).slice(0, 10), jornada: (d.strHorarioContratualSimples || '').replace(/\r?\n/g, ' / '),
-        batidas: t.map(x => ({ hora: hhmm(x.hora), tipo: x._typeEntradaSaida, oculto: !!x.oculto, origem: x.origem || x.tipoRegistro || x.idDevice || null, data: x.data || x.date || null })),
+        batidas: t.map(x => ({ hora: hhmm(x.hora), tipo: x._typeEntradaSaida, oculto: !!x.oculto, origem: x.origem || x.tipoRegistro || x.idDevice || null, data: x.data || x.date || null, motivo: x.motivo || x.justificativa || x.descricaoMotivo || x.strMotivo || null })),
+        extras: Object.fromEntries(Object.entries(d).filter(([k, v]) => /abon|folga|falta|atest|ocorr|justif|feriad|dsr|compens|troca|afast|motivo|tipoDia|observ|interj|descanso|situac|evento|banco/i.test(k) && v != null && v !== '' && v !== 0 && v !== false && (typeof v !== 'object' || JSON.stringify(v).length < 600))),
         prev: d.horasUteis || 0, trab: d.totalHorasTrabalhadas || 0, extra: d.horasExtrasCalculadas || 0, noturno: d.horasNoturnas || d.adicionalNoturno || null, chaves: Object.keys(d).slice(0, 80) }; });
     }
     out.pessoas.push(reg);
