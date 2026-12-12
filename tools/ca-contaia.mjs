@@ -29,6 +29,8 @@ if (r.status !== 200) { console.log('chamadas que a tela fez:', [...vistos].join
 
 // 2) Plano pelas regras (Passo 1b da rotina, decisão do Gustavo 04/12/2026)
 const itens = [], chaves = new Map();
+// Já resolvidos contam como "original": um repetido deles é duplicado (não um novo original).
+for (const d of docs) for (const s of (d.statements || [])) if (s.isResolved && !s.isRemoved && s.hasLink && (s.installmentId || s.eventId)) { const k = [(s.beneficiaryName || '').toUpperCase(), s.value ?? null, s.installmentId || s.eventId].join('|'); if (!chaves.has(k)) chaves.set(k, s.extractionId); }
 for (const d of docs) for (const s of (d.statements || [])) {
   const it = { docId: d.id, extractionId: s.extractionId, titulo: d.title || '', enviadoPor: d.documentSenderName || '', criadoEm: d.createdAt || null,
     tipo: s.documentType || '', fornecedor: s.beneficiaryName || '', valor: s.value ?? null, categoria: s.categoryName || '',
