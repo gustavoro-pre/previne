@@ -39,7 +39,7 @@ async function foto(nome) {
   console.log(`tela "${nome}": ${controles.length} controles visíveis`);
 }
 async function clicarTexto(re, rotulo) {
-  const cand = p.locator('[role="button"], button, a, [role="link"], [role="menuitem"], [role="tab"], .sapMGT, .sapMSLI, .sapMLIB, .sapTntNavLIItem').filter({ hasText: re });
+  const cand = p.locator('.sapMTile, [role="option"], [role="button"], button, a, [role="link"], [role="menuitem"], [role="tab"], .sapMGT, .sapMSLI, .sapMLIB, .sapTntNavLIItem').filter({ hasText: re });
   const n = await cand.count();
   for (let i = 0; i < n; i++) { const c = cand.nth(i); if (await c.isVisible().catch(() => false)) { await clicarSeguro(c, rotulo); await p.waitForTimeout(6000); console.log('cliquei:', rotulo); return true; } }
   console.log('não achei:', rotulo); return false;
@@ -47,10 +47,10 @@ async function clicarTexto(re, rotulo) {
 
 let ok = false;
 try {
+  capturar = true; // desde o início; usuário e senha são trocados por *** antes de gravar
   ok = await entrar(p, MAT);
   console.log('entrou:', ok ? 'SIM' : 'NÃO');
   if (ok) {
-    capturar = true;
     await foto('inicio');
     if (!(await clicarTexto(/^\s*Apontamentos?\s*$/i, 'Apontamentos'))) {
       // menu lateral recolhido: tenta abrir o menu e procurar de novo
