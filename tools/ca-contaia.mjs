@@ -2,7 +2,7 @@
 // MODO=olhar     só lê: grava o plano em config_priv/contaia_plano (só a conta de serviço lê) e mostra contagens no log.
 // MODO=propor    igual + cria/atualiza fin_aprov/contaia_lote (aba Aprovações do Financeiro) para o Gustavo dar o OK.
 // MODO=executar  só se fin_aprov/contaia_lote estiver 'aprovado' e o plano for o mesmo aprovado: anexa ao lançamento os documentos
-//                que o Conta IA já ligou (hasLink) e marca como resolvidos. Não cria despesa, não exclui nada. Estado em config_priv/contaia_estado (retoma sem duplicar).
+//                que o Conta IA já ligou (hasLink) e marca como resolvidos; exclui da caixa os duplicados cujo original foi anexado (OK do Gustavo 12/12). Não cria despesa. Estado em config_priv/contaia_estado (retoma sem duplicar).
 // Se a função da tela não for encontrada (o Conta Azul mudou o código), o robô não executa nada e avisa no log.
 // Repositório público: o log só mostra contagens e endereços de API (sem nomes nem valores).
 import admin from 'firebase-admin'; import crypto from 'crypto'; import { caEntrar } from './ca-login.mjs';
@@ -80,13 +80,13 @@ if (MODO === 'propor') {
   if (ex && ex.status !== 'pendente' && ex.hash === hash) console.log('lote igual ao já decidido (' + ex.status + '): nada alterado');
   else {
     const A = ativos.filter(x => x.acao === 'anexar'), L = (t, a) => a.length ? [t + ` (${a.length}):`, ...a.map(x => `• ${dt(x.criadoEm)} · ${x.tipo || '?'} · ${x.fornecedor || x.titulo || '?'} · ${brl(x.valor)}${x.categoria ? ' · ' + x.categoria : ''}`)] : [];
-    const det = [...L('ANEXAR ao lançamento que o Conta IA já encontrou', A), ...L('DUPLICADOS (não anexar, não excluir)', ativos.filter(x => x.acao === 'duplicado')),
+    const det = [...L('ANEXAR ao lançamento que o Conta IA já encontrou', A), ...L('DUPLICADOS: EXCLUIR da caixa de Importações depois que o original for anexado (OK do Gustavo no chat, 12/12; o lançamento não é mexido)', ativos.filter(x => x.acao === 'duplicado')),
       ...L('NF-e de produto (entra pelo "Gerar" das notas de compra; nada a fazer aqui)', ativos.filter(x => x.acao === 'nfe_pelo_gerar')),
       ...L('SEM VÍNCULO: ficam para decidir (transformar em despesa ou anexar ao "Pago C6")', ativos.filter(x => x.acao === 'avaliar'))].join('\n');
-    await ref.set({ dia: agora.slice(0, 10), criadoEm: agora, titulo: `Lote da CONTA IA (Importações): anexar ${A.length} documento(s)`, det, fornecedor: 'Vários',
+    await ref.set({ dia: agora.slice(0, 10), criadoEm: agora, titulo: `Lote da CONTA IA (Importações): anexar ${A.length} e excluir ${ativos.filter(x => x.acao === 'duplicado').length} duplicado(s)`, det, fornecedor: 'Vários',
       valor: A.reduce((s, x) => s + (+x.valor || 0), 0), venc: '', categoria: '', motivo: 'Lote (várias ações de uma vez) precisa do seu OK.',
-      acao: `O robô anexa os ${A.length} documentos ao lançamento já existente e marca como resolvidos. Não cria despesa nova e não exclui nada. Os demais ficam listados para decidir.`,
-      status: 'pendente', hash, ids: A.map(x => x.extractionId), origem: 'robô ca-contaia' });
+      acao: `O robô anexa os ${A.length} documentos ao lançamento já existente e marca como resolvidos; depois exclui da caixa de Importações os duplicados cujo original já foi anexado. Não cria despesa e não mexe em lançamento. Os demais ficam listados para decidir.`,
+      status: 'pendente', hash, ids: A.map(x => x.extractionId), idsExcluir: ativos.filter(x => x.acao === 'duplicado').map(x => x.extractionId), origem: 'robô ca-contaia' });
     console.log('proposta gravada em fin_aprov/contaia_lote (aguarda o OK no portal):', A.length, 'para anexar');
   }
 }
@@ -106,9 +106,19 @@ if (MODO === 'executar') {
     if (res.ok) { ok++; est.feitos[it.extractionId] = { em: new Date().toISOString(), como: res.como }; await estRef.set(est); }
     else { erro++; console.log('falhou 1 item:', res.etapa); if (erro >= 3) { console.log('3 falhas: parei para não insistir'); break; } }
   }
-  const resto = ativos.filter(x => x.acao === 'anexar' && !est.feitos[x.extractionId]).length;
+  // Duplicados: exclui o documento repetido da caixa de Importações só se o original já foi anexado e o documento tem só essa extração.
+  const exc = new Set(ap.idsExcluir || []); let ex = 0;
+  for (const it of ativos.filter(x => x.acao === 'duplicado' && exc.has(x.extractionId) && !est.feitos[x.extractionId] && est.feitos[x.duplicadoDe])) {
+    if (erro >= 3 || ex + ok >= LIMITE) break;
+    const doc = docs.find(d => d.id === it.docId); if (!doc || (doc.statements || []).length !== 1) { console.log('duplicado com mais de uma extração: pulei'); continue; }
+    if (!ferr.excluir) { console.log('função de excluir da tela não encontrada: duplicados não excluídos'); break; }
+    const r = await ca.p.evaluate(async id => { try { await window.__ca.excluir(id); return { ok: true }; } catch (e) { return { ok: false, etapa: String(e?.message || e).slice(0, 100) }; } }, it.docId);
+    if (r.ok) { ex++; est.feitos[it.extractionId] = { em: new Date().toISOString(), como: 'excluído (duplicado de ' + it.duplicadoDe + ')' }; await estRef.set(est); } else { erro++; console.log('falhou excluir 1 duplicado:', r.etapa); }
+  }
+  console.log('duplicados excluídos nesta rodada:', ex);
+  const resto = ativos.filter(x => ['anexar', 'duplicado'].includes(x.acao) && !est.feitos[x.extractionId]).length;
   console.log('anexados nesta rodada:', ok, '| falhas:', erro, '| faltam:', resto);
-  await db.doc('fin_aprov/contaia_lote').update({ executadoEm: new Date().toISOString(), resultado: `Anexados ${Object.keys(est.feitos).length}; faltam ${resto}.`, ...(resto === 0 ? { status: 'feito' } : {}) });
+  await db.doc('fin_aprov/contaia_lote').update({ executadoEm: new Date().toISOString(), resultado: `Feitos ${Object.keys(est.feitos).length} (anexados + duplicados excluídos); faltam ${resto}.`, ...(resto === 0 ? { status: 'feito' } : {}) });
 }
 await ca.fechar();
 
@@ -120,6 +130,7 @@ async function acharFuncoes() {
     for (const u of urls) { let m; try { m = await import(u); } catch { continue; }
       for (const [k, v] of Object.entries(m)) {
         if (typeof v === 'function') { const f = Function.prototype.toString.call(v); if (f.length < 900 && /\{statement:\w+,documentId:\w+,type:\w+,authorizedBankSlipIds:\w+\}/.test(f) && !w.anexar) { w.anexar = v; out.anexar = k; } }
+        if (typeof v === 'function' && !w.excluir) { const f = Function.prototype.toString.call(v); if (f.length < 300 && /\.remove\(/.test(f) && /conta-ai-inbox\/v1\/documents\/\$\{\w+\}`\)/.test(f)) { w.excluir = v; out.excluir = k; out.excluirCodigo = f.replace(/\s+/g, ' '); } }
         else if (v && typeof v === 'object' && typeof v.getInstallment === 'function' && typeof v.updateInstallment === 'function' && !w.parc) { w.parc = v; out.parcelas = k; }
       } }
     return out;
