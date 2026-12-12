@@ -147,7 +147,7 @@ try {
         // o que o robô mandaria, codificado do mesmo jeito (jQuery), para comparar
         const alo = { ...al }; alo.Pessoa = undefined;
         r.meuCorpo = await p.evaluate(o => $.param(o), { Id: 0, DataHoraCriacao: new Date().toJSON(), Descricao: '', Documento_Id: docId, Status: 20, TrabalhoFinalizado: true, DataApontamento: hIni,
-          Apontamentos: [{ RDS_Id: 0, Id: 0, Alocacao_Id: al.Id, Alocacao: alo, HoraInicio: hIni, HoraFim: hFim, HoraInicioIntervalo: loc(it.intIni), HoraFimIntervalo: loc(it.intFim), Intervalo: parseInt(calc.data.Intervalo || 0), Escala_Id: e.Id, MotivoRestricao_Id: null, TextoJustificativa: null, RestricaoRonda: null, MarcacoesRonda: undefined,
+          Apontamentos: [{ RDS_Id: 0, Id: 0, Alocacao_Id: al.Id, Alocacao: alo, HoraInicio: hIni, HoraFim: hFim, HoraInicioIntervalo: loc(it.intIni), HoraFimIntervalo: loc(it.intFim), Intervalo: parseInt(calc.data.Intervalo || 0), Escala_Id: e.Id, MotivoRestricao_Id: null, TextoJustificativa: null, RestricaoRonda: null,
             ApontamentoTipoHoras: (calc.data.TiposHoras || []).filter(t => t.QuantidadeMinutos).map(t => ({ Id: 0, Apontamento_Id: 0, TipoHoraCodigo: t.TipoHoraCodigo, QuantidadeMinutos: parseInt(t.QuantidadeMinutos), ValorMinutos: 0, ContratoPreco: 0, Servico_Id: 0 })) }] });
         await p.unroute(/\/api\//i);
         console.log('captura:', r.captura && r.captura.ok ? 'tela montada' : 'falhou', '· requisições bloqueadas:', capt.length);
@@ -165,12 +165,12 @@ try {
         const mesmoDia = antes.filter(x => String(x.DataApontamento || '').slice(0, 10) === it.data);
         if (mesmoDia.length) { r.lancar.parou = 'já existe apontamento nesse dia na OM'; r.lancar.mesmoDia = mesmoDia; continue; }
         // 1) gravar (mesmo formato da tela "Novo apontamento")
-        const alo = { ...al }; alo.Pessoa = undefined; // igual à tela: vai como campo vazio
+        const alo = { ...al }; delete alo.Pessoa; // a tela não manda a pessoa
         const rds = { Id: 0, DataHoraCriacao: new Date().toJSON(), Descricao: '', Documento_Id: docId, Status: 20,
           TrabalhoFinalizado: pol.ok ? !!pol.data.TrabalhoFinalizadoPadrao : true, DataApontamento: hIni,
           Apontamentos: [{ RDS_Id: 0, Id: 0, Alocacao_Id: al.Id, Alocacao: alo, HoraInicio: hIni, HoraFim: hFim,
             HoraInicioIntervalo: loc(it.intIni), HoraFimIntervalo: loc(it.intFim), Intervalo: parseInt(calc.data.Intervalo || 0), Escala_Id: e.Id,
-            MotivoRestricao_Id: null, TextoJustificativa: null, RestricaoRonda: null, MarcacoesRonda: undefined,
+            MotivoRestricao_Id: null, TextoJustificativa: null, RestricaoRonda: null,
             ApontamentoTipoHoras: (calc.data.TiposHoras || []).filter(t => t.QuantidadeMinutos).map(t => ({ Id: 0, Apontamento_Id: 0, TipoHoraCodigo: t.TipoHoraCodigo, QuantidadeMinutos: parseInt(t.QuantidadeMinutos), ValorMinutos: 0, ContratoPreco: 0, Servico_Id: 0 })) }] };
         r.lancar.etapa = 'gravar';
         const sv = await api('POST', `api/documentos/${docId}/RDSs`, rds);
