@@ -231,6 +231,8 @@ Pedidos novos de 27/11 22h10:
   lê config_priv/contaia_plano e procura pela API oficial: mesmo fornecedor + valor + vencimento ±60 dias → "anexar" (parcelaId); fornecedor conhecido, categoria do histórico,
   até R$ 5.000, mês corrente → "criar" (Bradesco; engenheiros PJ → Inter); resto → "decidir" (motivo). Análise em config_priv/contaia_sv. Modo propor_sv → fin_aprov/contaia_sv_<data>
   (origem 'robô ca-contaia sv'). Aprovado: o job sv cria a despesa (estado.svCriados, marca "criando" antes de enviar) e o robô da tela anexa (estado.svFeitos) na rodada seguinte.
-  1º lote (12/12): 8 anexar, 1 criar, 21 decidir. Ainda NÃO confirmado que o id de parcela da API = id da caixa: a 1ª execução confirma (se não, falha sem mexer).
+  NF-e de produto da caixa: as 18 notas importadas em 120 dias já têm compra gerada (tools/ca-gerar.mjs + ca-gerar.yml, só olhar); o robô acha a compra
+  ("Compra de produto N (NFe …)") pelo nº da nota ou, sem número, pelo fornecedor + valor (nota inteira ou soma das parcelas) e propõe anexar à 1ª parcela.
+  1º lote (12/12): 12 anexar (8 + 4 NF-e), 1 criar, 23 decidir (2 NF-e sem compra achada). Ainda NÃO confirmado que o id de parcela da API = id da caixa: a 1ª execução confirma (se não, falha sem mexer).
 - CA_CODE (Secret) NÃO é o refresh token: tem 14 caracteres e é recusado como refresh e como código (era o código de autorização de 05/12, já usado).
   A chave renovável da API fica em config_priv/contaazul (renovada a cada rodada de fin-rotina). `ca-code-check.yml` confere de novo.
