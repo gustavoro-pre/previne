@@ -11,7 +11,7 @@ if (MODO !== 'simular') { console.log('Só o modo simular existe por enquanto. N
 // chamadas que o modo simular pode fazer além de GET (todas só consultam ou calculam)
 const POST_OK = [/^api\/Documentos\/TodosApontamentos$/i, /^api\/ApontamentoAutomatico\/Calcular(Lote)?$/i, /^api\/documentos\/\d+\/Alocacoes\/CheckPN$/i, /^api\/Pessoas\/CalcularDiferencaEscalaData$/i];
 
-const lote = JSON.parse((await lerRestrito('lote-rdo.json')) || '{"itens":[]}');
+const lote = JSON.parse((await lerRestrito(/^lote-rdo[\w.-]*\.json$/.test(process.env.LOTE || '') ? process.env.LOTE : 'lote-rdo.json')) || '{"itens":[]}');
 const itens = (lote.itens || []).filter(x => String(x.matricula || MAT) === MAT);
 console.log(`modo ${MODO} · matrícula ${MAT} · itens na lista: ${itens.length}`);
 if (!itens.length) process.exit(0);

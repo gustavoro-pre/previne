@@ -8,6 +8,9 @@ on:
       modo:
         description: "simular (só calcula, não grava)"
         default: "simular"
+      lote:
+        description: "nome do arquivo de lista na pasta restrita"
+        default: "lote-rdo.json"
 permissions:
   contents: read
 concurrency:
@@ -26,6 +29,7 @@ jobs:
         env:
           MATRICULA: ${{ github.event.inputs.matricula }}
           MODO: ${{ github.event.inputs.modo }}
+          LOTE: ${{ github.event.inputs.lote }}
           RDO_4200_USUARIO: ${{ secrets.RDO_4200_USUARIO }}
           RDO_4200_SENHA: ${{ secrets.RDO_4200_SENHA }}
           RDO_4300_USUARIO: ${{ secrets.RDO_4300_USUARIO }}
