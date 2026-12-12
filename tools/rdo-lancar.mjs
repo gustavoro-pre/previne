@@ -204,7 +204,7 @@ try {
         if (!gv.ok) { r.lancar.parou = 'portal recusou a gravação'; continue; }
         const depois = await listar();
         const ids0 = new Set(antes.map(x => x.Id));
-        const novos = depois.filter(x => !ids0.has(x.Id));
+        const novos = depois.filter(x => !ids0.has(x.Id) && String(x.DataApontamento).slice(0, 10) === it.data); // só o dia deste item: outras execuções em paralelo podem gravar outros dias na mesma OM
         r.lancar.novo = novos;
         if (novos.length !== 1 || novos[0].RDSPai_Id || String(novos[0].DataApontamento).slice(0, 10) !== it.data) { r.lancar.parou = 'gravou, mas não achei o apontamento novo com segurança'; continue; }
         // 2) gerar RDS só desse apontamento
