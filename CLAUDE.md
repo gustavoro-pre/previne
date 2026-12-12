@@ -217,3 +217,15 @@ Pedidos novos de 27/11 22h10:
 - Rotina financeira diária: tarefa agendada "Rotina financeira diária – Conta Azul" (08h51, todo dia, precisa do notebook; se fechado tenta de 30 em 30 min até 20h).
   Procedimento no Drive (previneime): "_ROTINA FINANCEIRA DIÁRIA - procedimento (Claude).md" (id 1l6aWP5tiRzKRRTJU5qMCJ6pEVn464vGW). Regra: recorrente lança sozinho; estranho vai para fin_aprov.
   E-mail nf@previneeletrica.com.br: acesso a liberar pelo Gustavo.
+
+## Feito em 12/12 — robô do Conta Azul pela tela (sem notebook)
+- `tools/ca-login.mjs`: login sozinho no Conta Azul (Secrets CA_USUARIO, CA_SENHA, CA_TOTP; código do 2FA gerado no script; 2 tentativas no máximo, depois para). Funciona no GitHub Actions.
+- `tools/ca-contaia.mjs` + `.github/workflows/ca-contaia.yml` (Conta Azul - CONTA IA (Importações)), entrada `modo`:
+  AGENDADO (main, 07h41 e 13h41, modo diario = executar + propor). Modos: olhar (só lê; plano em config_priv/contaia_plano) → propor (um lote pendente por vez em
+  fin_aprov/contaia_<data>, aba Aprovações do Financeiro, só documentos novos para anexar) → executar (só lotes 'aprovado'; anexa ao lançamento
+  os documentos que o Conta IA já ligou, pela própria função do botão "Anexar ao lançamento" (export da tela achado por acharFuncoes), e marca a extração como resolvida;
+  estado em config_priv/contaia_estado; 3 falhas seguidas = para). Repetidos (mesmo fornecedor + valor + mesmo lançamento OU mesmo nº de NF): exclui o extra da caixa e fica um (OK geral do Gustavo 12/12). Não cria despesa. Regras = Passo 1b da rotina (duplicado: mesmo fornecedor+valor+parcela).
+  12/12 (lote aprovado pelo Gustavo): 93 → 37 na caixa. Anexados 31, repetidos excluídos 25. Ficaram: 1 com lançamento inexistente (404, decidir na mão),
+  30 sem vínculo para decidir, 6 NF-e (entram pelo "Gerar"). Estado em config_priv/contaia_estado guarda a chave (fornecedor|valor|parcela e |NF) dos anexados.
+- CA_CODE (Secret) NÃO é o refresh token: tem 14 caracteres e é recusado como refresh e como código (era o código de autorização de 05/12, já usado).
+  A chave renovável da API fica em config_priv/contaazul (renovada a cada rodada de fin-rotina). `ca-code-check.yml` confere de novo.
