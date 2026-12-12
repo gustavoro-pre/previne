@@ -97,3 +97,11 @@ export async function apagarRestritos(filtro) {
   }
   return n;
 }
+
+// Lista os arquivos da pasta restrita cujo nome começa com o prefixo (nome e id).
+export async function listarRestritos(prefixo) {
+  const d = driveApi(); const pa = await pasta(); let out = [], tk;
+  do { const r = await d.files.list({ q: `'${pa}' in parents and trashed = false and name contains '${prefixo.replace(/'/g, "\\'")}'`, fields: 'nextPageToken,files(id,name,createdTime)', pageSize: 1000, pageToken: tk, supportsAllDrives: true, includeItemsFromAllDrives: true, corpora: 'drive', driveId: RAIZ });
+    out = out.concat((r.data.files || []).filter(f => f.name.startsWith(prefixo))); tk = r.data.nextPageToken; } while (tk);
+  return out;
+}

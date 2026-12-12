@@ -1,0 +1,24 @@
+name: "Portal RDO: juntar resultados (só leitura)"
+on:
+  workflow_dispatch:
+    inputs:
+      prefixo:
+        description: "começo do nome dos arquivos de resultado"
+        required: true
+permissions:
+  contents: read
+jobs:
+  juntar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          PREFIXO: ${{ github.event.inputs.prefixo }}
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install googleapis@144 --no-audit --no-fund >/dev/null
+          node rdo-juntar.mjs

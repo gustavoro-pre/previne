@@ -18,7 +18,10 @@ const DELETE_EXCLUIR = [/^api\/RDSPais\/\d+$/i, /^api\/documentos\/\d+\/RDSs\/\d
 const POST_OK = [/^api\/Documentos\/TodosApontamentos$/i, /^api\/ApontamentoAutomatico\/Calcular(Lote)?$/i, /^api\/documentos\/\d+\/Alocacoes\/CheckPN$/i, /^api\/Pessoas\/CalcularDiferencaEscalaData$/i];
 
 const lote = JSON.parse((await lerRestrito(/^lote-rdo[\w.-]*\.json$/.test(process.env.LOTE || '') ? process.env.LOTE : 'lote-rdo.json')) || '{"itens":[]}');
-const itens = (lote.itens || []).filter(x => String(x.matricula || MAT) === MAT);
+const INDICE = String(process.env.INDICE || '').trim();
+const itens0 = (lote.itens || []).filter(x => String(x.matricula || MAT) === MAT);
+// INDICE (opcional): roda só o item de número INDICE (0, 1, 2...) da lista; permite várias execuções em paralelo com uma lista só
+const itens = /^\d+$/.test(INDICE) ? itens0.slice(+INDICE, +INDICE + 1) : itens0;
 console.log(`modo ${MODO} · matrícula ${MAT} · itens na lista: ${itens.length}`);
 if (!itens.length) process.exit(0);
 if (!['simular', 'sondar', 'mapear', 'extrair'].includes(MODO) && itens.length !== 1) { console.log('No modo lancar a lista deve ter 1 item. Nada feito.'); process.exit(1); }
@@ -363,7 +366,8 @@ finally {
     for (const k of ['rdsLista', 'alocacaoCompleta', 'rdsExemplo', 'conferenciaMes', 'alocacoesDaOM']) delete r[k];
     if (r.lancar && r.lancar.centro) delete r.lancar.centro;
   }
-  try { await salvarRestrito(`resultado-${MODO}-${MAT}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.json`, JSON.stringify(resultado, null, 1)); console.log('resultado gravado no arquivo restrito'); }
+  const STEM = String(process.env.LOTE || 'lote-rdo.json').replace(/\.json$/, '').replace(/[^\w.-]/g, '');
+  try { await salvarRestrito(`resultado-${MODO}-${MAT}-${/^\d+$/.test(INDICE) ? STEM + '-i' + INDICE + '-' : ''}${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.json`, JSON.stringify(resultado, null, 1)); console.log('resultado gravado no arquivo restrito'); }
   catch (e) { console.log('falha ao gravar no Drive:', String(e.message || e).split('\n')[0].slice(0, 160)); }
   await b.close();
 }

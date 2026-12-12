@@ -1,4 +1,5 @@
 name: "Portal RDO: lançar apontamentos"
+run-name: "RDO ${{ inputs.modo }} ${{ inputs.matricula }} ${{ inputs.lote }} ${{ inputs.indice }}"
 on:
   workflow_dispatch:
     inputs:
@@ -11,10 +12,13 @@ on:
       lote:
         description: "nome do arquivo de lista na pasta restrita"
         default: "lote-rdo.json"
+      indice:
+        description: "opcional: número do item da lista (0, 1, 2...) para rodar só ele"
+        default: ""
 permissions:
   contents: read
 concurrency:
-  group: rdo-lancar-${{ inputs.matricula }}-${{ inputs.lote }}
+  group: rdo-lancar-${{ inputs.matricula }}-${{ inputs.lote }}-${{ inputs.indice }}
   cancel-in-progress: false
 jobs:
   lancar:
@@ -30,6 +34,7 @@ jobs:
           MATRICULA: ${{ github.event.inputs.matricula }}
           MODO: ${{ github.event.inputs.modo }}
           LOTE: ${{ github.event.inputs.lote }}
+          INDICE: ${{ github.event.inputs.indice }}
           RDO_4200_USUARIO: ${{ secrets.RDO_4200_USUARIO }}
           RDO_4200_SENHA: ${{ secrets.RDO_4200_SENHA }}
           RDO_4300_USUARIO: ${{ secrets.RDO_4300_USUARIO }}
