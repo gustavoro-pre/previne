@@ -6,7 +6,7 @@ on:
         description: "4200 ou 4300"
         default: "4300"
       modo:
-        description: "simular (só calcula, não grava)"
+        description: "simular (só calcula) ou lancar (grava, gera e envia 1 item)"
         default: "simular"
       lote:
         description: "nome do arquivo de lista na pasta restrita"
