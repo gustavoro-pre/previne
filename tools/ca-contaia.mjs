@@ -69,7 +69,7 @@ if (MODO === 'olhar') { // trechos do código da tela em volta das chamadas de a
   const urls = await ca.p.evaluate(() => [...new Set(performance.getEntriesByType('resource').map(e => e.name).concat([...document.scripts].map(s => s.src)).filter(u => /\.m?js(\?|$)/.test(u) && /contaazul/.test(u)))]);
   console.log('arquivos .js carregados na página:', urls.length);
   const fontes = []; for (const u of urls) { if (/zdassets|master-data/.test(u)) continue; const t = await ca.p.evaluate(async u => { try { return await (await fetch(u)).text(); } catch { return ''; } }, u); fontes.push({ url: () => u, text: async () => t }); }
-  for (const s of fontes) { const t = await s.text().catch(() => ''); for (const k of ['inbox/entry', 'financial/statements', '/resolved', 'conta-ai-inbox', 'authorizedBankSlipIds:']) { let i = -1, n = 0; while ((i = t.indexOf(k, i + 1)) >= 0 && n++ < 6) { const tr = t.slice(Math.max(0, i - 200), i + 700).replace(/\s+/g, ' '); const h = k + tr.slice(200, 320); if (vis.has(h)) continue; vis.add(h); console.log('### ' + k + ' @ ' + molde(s.url()) + '\n' + tr); } } }
+  for (const s of fontes) { const t = await s.text().catch(() => ''); for (const [k, a, d] of [['contentType:"FILE"', 2600, 600], ['statement:t,documentId:e,type:a})}', 300, 300]]) { let i = -1, n = 0; while ((i = t.indexOf(k, i + 1)) >= 0 && n++ < 3) { const tr = t.slice(Math.max(0, i - a), i + d).replace(/\s+/g, ' '); const h = k + tr.slice(200, 320); if (vis.has(h)) continue; vis.add(h); console.log('### ' + k + ' @ ' + molde(s.url()) + '\n' + tr); } } }
 }
 
 const agora = new Date().toISOString();
