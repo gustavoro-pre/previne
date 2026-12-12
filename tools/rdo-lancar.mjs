@@ -71,6 +71,8 @@ try {
       const doc = await api('GET', `api/documentos/${docId}`);
       if (!doc.ok) { r.erro = 'documento: ' + doc.msg; continue; }
       const D = doc.data;
+      const rl = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: 1, PageSize: 500 });
+      r.rdsLista = rl.ok ? rl.data : { erro: rl.msg, status: rl.status };
       r.documento = { Id: docId, PedidoNumero: D.PedidoNumero, PedidoItem: D.PedidoItem, CentroTrabalho: D.CentroTrabalho, Centro_Id: D.Centro_Id, Fornecedor_Id: D.Fornecedor_Id, Descricao: D.Descricao || D.OrdemDescricao || D.DescricaoDocumento, Status: D.Status || D.StatusDocumento };
       // 2) contrato do dia, tipos de hora, política de apontamento
       const contrato = await api('GET', `api/documentos/${docId}/Contratos/${ymd(it.data)}`);
