@@ -16,6 +16,7 @@ const vistos = new Set();
 ca.p.on('request', r => { const u = r.url(); if (/services\.contaazul\.com/.test(u) && !/\.(js|css|svg|png|woff2?)(\?|$)/.test(u)) vistos.add(r.method() + ' ' + molde(u)); });
 await ca.p.waitForTimeout(3000);
 await ca.p.evaluate(u => { location.href = u; }, TELA); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(8000);
+console.log('chamadas ao abrir a tela:'); for (const v of vistos) console.log('  ', v);
 console.log('tela:', ca.onde(), '| hash:', (await ca.p.evaluate(() => location.hash)).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id'));
 
 // 1) Notas importadas dos últimos 120 dias
@@ -23,14 +24,15 @@ const ini = Date.now() - 120 * 864e5, notas = [];
 for (let pg = 1; pg < 30; pg++) {
   const r = await ca.api('GET', `${SVC}/app/productinvoice/v1/imported?page=${pg}&pageSize=100&modifiedAfter=${ini}`);
   if (r.status !== 200) { console.log('lista de notas: status', r.status); break; }
-  const L = r.j?.items || r.j?.content || (Array.isArray(r.j) ? r.j : []); notas.push(...L); if (L.length < 100) break;
+  if (pg === 1) console.log('resposta da lista (chaves):', Array.isArray(r.j) ? 'lista ' + r.j.length : Object.keys(r.j || {}).map(k => k + (Array.isArray(r.j[k]) ? '[' + r.j[k].length + ']' : '')).join(','));
+  const L = Array.isArray(r.j) ? r.j : (r.j?.items || r.j?.content || r.j?.data || r.j?.itens || Object.values(r.j || {}).find(Array.isArray) || []); notas.push(...L); if (L.length < 100) break;
 }
 console.log('notas importadas (120 dias):', notas.length, '| status:', JSON.stringify(conta(notas, x => x.status || '?')), '| com compra gerada:', notas.filter(x => x.purchaseId).length);
 console.log('campos da nota:', Object.keys(notas[0] || {}).join(','));
 const pend = notas.filter(x => !x.purchaseId && x.status !== 'CANCELED');
 for (const x of pend) {
   const chave = String(x.invoiceId || '').replace(/^NFe/, '');
-  const t = await ca.p.evaluate(async c => { const r = await fetch('https://services.contaazul.com/app/invoice/import/purchase/download/' + c + '.xml', { credentials: 'include' }); return r.ok ? r.text() : 'erro ' + r.status; }, chave).catch(() => '');
+  const t = await ca.p.evaluate(async c => { try { const r = await fetch('https://services.contaazul.com/app/invoice/import/purchase/download/' + c + '.xml', { credentials: 'include' }); return r.ok ? r.text() : 'erro ' + r.status; } catch (e) { return 'erro fetch'; } }, chave).catch(() => '');
   x.natOp = (t.match(/<natOp>([^<]*)/) || [])[1] || (t.startsWith('erro') ? t : '?');
   x.cfops = [...new Set([...t.matchAll(/<CFOP>(\d+)/g)].map(m => m[1]))];
   x.itensXml = (t.match(/<det /g) || []).length;
@@ -42,9 +44,9 @@ console.log('CFOPs nas pendentes:', JSON.stringify(conta(pend.flatMap(x => x.cfo
 
 // 2) Endereços que o código da tela usa para "gerar" a compra
 const ends = await ca.p.evaluate(async () => {
-  const urls = [...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(u => /\.js(\?|$)/.test(u) && /contaazul/.test(u)))];
+  const urls = [...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(u => /\.js(\?|$)/.test(u) && /pro\.contaazul\.com|app\.contaazul\.com/.test(u)))];
   const out = new Set();
-  for (const u of urls) { const t = await (await fetch(u)).text().catch(() => ''); for (const m of t.matchAll(/[`'"]([^`'"\s]{0,80}(productinvoice|invoice\/import|purchase|compra)[^`'"\s]{0,80})[`'"]/gi)) if (/\//.test(m[1]) && m[1].length < 160) out.add(m[1]); }
+  for (const u of urls) { let t = ''; try { t = await (await fetch(u)).text(); } catch {} for (const m of t.matchAll(/[`'"]([^`'"\s]{0,80}(productinvoice|invoice\/import|purchase|compra)[^`'"\s]{0,80})[`'"]/gi)) if (/\//.test(m[1]) && m[1].length < 160) out.add(m[1]); }
   return { modulos: urls.length, enderecos: [...out].slice(0, 80) };
 });
 console.log('módulos lidos:', ends.modulos, '| endereços com compra/nota:', ends.enderecos.length); for (const e of ends.enderecos) console.log('  ', e);
