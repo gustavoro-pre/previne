@@ -227,5 +227,10 @@ Pedidos novos de 27/11 22h10:
   estado em config_priv/contaia_estado; 3 falhas seguidas = para). Repetidos (mesmo fornecedor + valor + mesmo lançamento OU mesmo nº de NF): exclui o extra da caixa e fica um (OK geral do Gustavo 12/12). Não cria despesa. Regras = Passo 1b da rotina (duplicado: mesmo fornecedor+valor+parcela).
   12/12 (lote aprovado pelo Gustavo): 93 → 37 na caixa. Anexados 31, repetidos excluídos 25. Ficaram: 1 com lançamento inexistente (404, decidir na mão),
   30 sem vínculo para decidir, 6 NF-e (entram pelo "Gerar"). Estado em config_priv/contaia_estado guarda a chave (fornecedor|valor|parcela e |NF) dos anexados.
+- SEM VÍNCULO (12/12): job `sv` do mesmo workflow (fila conta-azul, junto com fin-rotina, porque cada renovação troca a chave da API) roda tools/ca-sv-run.mjs + ca-sv.mjs:
+  lê config_priv/contaia_plano e procura pela API oficial: mesmo fornecedor + valor + vencimento ±60 dias → "anexar" (parcelaId); fornecedor conhecido, categoria do histórico,
+  até R$ 5.000, mês corrente → "criar" (Bradesco; engenheiros PJ → Inter); resto → "decidir" (motivo). Análise em config_priv/contaia_sv. Modo propor_sv → fin_aprov/contaia_sv_<data>
+  (origem 'robô ca-contaia sv'). Aprovado: o job sv cria a despesa (estado.svCriados, marca "criando" antes de enviar) e o robô da tela anexa (estado.svFeitos) na rodada seguinte.
+  1º lote (12/12): 8 anexar, 1 criar, 21 decidir. Ainda NÃO confirmado que o id de parcela da API = id da caixa: a 1ª execução confirma (se não, falha sem mexer).
 - CA_CODE (Secret) NÃO é o refresh token: tem 14 caracteres e é recusado como refresh e como código (era o código de autorização de 05/12, já usado).
   A chave renovável da API fica em config_priv/contaazul (renovada a cada rodada de fin-rotina). `ca-code-check.yml` confere de novo.
