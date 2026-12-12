@@ -121,7 +121,7 @@ try {
         // monta o apontamento NA TELA do portal e chama o Salvar da própria tela, mas BLOQUEIA o envio
         // (a requisição é abortada antes de sair do navegador) só para ver o formato exato que a tela manda
         const capt = [];
-        await p.route(/\/api\/documentos\/\d+\/RDSs(\?|$)/i, async rt => { if (rt.request().method() !== 'GET') { capt.push({ metodo: rt.request().method(), url: rt.request().url().replace(/^https?:\/\/[^/]+/, ''), cab: rt.request().headers()['content-type'], corpo: rt.request().postData() }); return rt.abort(); } return rt.continue(); });
+        await p.route(/\/api\//i, async rt => { const pa = rt.request().url().replace(/^https?:\/\/[^/]+\//, '').split('?')[0]; if (rt.request().method() !== 'GET' && !POST_OK.some(x => x.test(pa))) { capt.push({ metodo: rt.request().method(), url: rt.request().url().replace(/^https?:\/\/[^/]+/, ''), cab: rt.request().headers()['content-type'], corpo: rt.request().postData() }); return rt.abort(); } return rt.continue(); });
         await p.evaluate(id => { location.hash = `#/apontamentos/${id}/apontar/new`; }, docId);
         await p.waitForTimeout(15000);
         r.captura = await p.evaluate(async ({ pn, hIni, hFim, iIni, iFim, esc, tipos, intervalo }) => {
@@ -149,7 +149,7 @@ try {
         r.meuCorpo = await p.evaluate(o => $.param(o), { Id: 0, DataHoraCriacao: new Date().toJSON(), Descricao: '', Documento_Id: docId, Status: 20, TrabalhoFinalizado: true, DataApontamento: hIni,
           Apontamentos: [{ RDS_Id: 0, Id: 0, Alocacao_Id: al.Id, Alocacao: alo, HoraInicio: hIni, HoraFim: hFim, HoraInicioIntervalo: loc(it.intIni), HoraFimIntervalo: loc(it.intFim), Intervalo: parseInt(calc.data.Intervalo || 0), Escala_Id: e.Id, MotivoRestricao_Id: null, TextoJustificativa: null, RestricaoRonda: null, MarcacoesRonda: undefined,
             ApontamentoTipoHoras: (calc.data.TiposHoras || []).filter(t => t.QuantidadeMinutos).map(t => ({ Id: 0, Apontamento_Id: 0, TipoHoraCodigo: t.TipoHoraCodigo, QuantidadeMinutos: parseInt(t.QuantidadeMinutos), ValorMinutos: 0, ContratoPreco: 0, Servico_Id: 0 })) }] });
-        await p.unroute(/\/api\/documentos\/\d+\/RDSs(\?|$)/i);
+        await p.unroute(/\/api\//i);
         console.log('captura:', r.captura && r.captura.ok ? 'tela montada' : 'falhou', '· requisições bloqueadas:', capt.length);
       }
       if (MODO === 'lancar') {
