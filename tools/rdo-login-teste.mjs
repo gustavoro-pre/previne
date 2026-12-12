@@ -1,0 +1,51 @@
+// Teste de login no Portal RDO da ArcelorMittal (somente leitura): para cada matrícula (4200 e 4300),
+// entra com RDO_<mat>_USUARIO / RDO_<mat>_SENHA, diz se entrou e se o cabeçalho mostra a matrícula, e fecha.
+// Não lança nada, não gera nem envia RDS, não clica em nada além de Logon. Uma tentativa por matrícula (sem repetir, para não bloquear a conta).
+// Log: sem usuário, senha, nomes de pessoas ou dados de apontamentos.
+import { chromium } from 'playwright';
+const URL0 = 'https://portalrdonovo.arcelormittal.com.br/';
+const MATS = [
+  { mat: '4200', dom: process.env.DOMINIO_4200 || 'AMERICAS' },
+  { mat: '4300', dom: process.env.DOMINIO_4300 || 'AMERICAS' },
+];
+const b = await chromium.launch();
+let falhas = 0;
+for (const { mat, dom } of MATS) {
+  const U = process.env[`RDO_${mat}_USUARIO`], S = process.env[`RDO_${mat}_SENHA`];
+  console.log(`\n== Matrícula ${mat} (domínio ${dom}) ==`);
+  if (!U || !S) { console.log(`Secrets RDO_${mat}_USUARIO/RDO_${mat}_SENHA não encontrados.`); falhas++; continue; }
+  const ctx = await b.newContext({ locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' });
+  const p = await ctx.newPage();
+  try {
+    const r = await p.goto(URL0, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    console.log('abriu a tela de login: HTTP', r ? r.status() : '?');
+    const user = p.locator('input[name="username"], input#input_1, input[type="text"]').first();
+    if (!(await user.count())) { console.log('não achou o campo de usuário (página diferente do esperado):', (await p.title())); falhas++; continue; }
+    await user.fill(U);
+    await p.locator('input[type="password"]').first().fill(S);
+    const sel = p.locator('select').first();
+    if (await sel.count()) await sel.selectOption({ label: dom });
+    await Promise.all([p.waitForLoadState('domcontentloaded').catch(() => {}), p.getByRole('button', { name: /logon/i }).click()]);
+    await p.waitForTimeout(15000);
+    const naLogin = await p.locator('input[type="password"]').count() > 0;
+    const caminho = new URL(p.url()).pathname;
+    const txt = (await p.locator('body').innerText().catch(() => '')).slice(0, 5000);
+    if (naLogin) {
+      falhas++;
+      console.log('entrou: NÃO (continua na tela de login)');
+      const msg = (txt.match(/(password|senha|username|usuário|invalid|inválid|incorrect|incorret|locked|bloquead|denied|negad|expired|expirad|session|sessão)[^\n]{0,120}/i) || ['nenhuma mensagem reconhecida'])[0];
+      console.log('mensagem na tela:', msg);
+    } else {
+      console.log('entrou: SIM · página:', caminho);
+      // espera o app SAPUI5 carregar o cabeçalho
+      let cab = false;
+      for (let i = 0; i < 12 && !cab; i++) { await p.waitForTimeout(5000); cab = new RegExp(`\\b${mat}\\s*-\\s*${mat}\\b`).test(await p.locator('body').innerText().catch(() => '')); }
+      console.log(`cabeçalho mostra "${mat} - ${mat}":`, cab ? 'SIM' : 'NÃO (não apareceu em 60 s)');
+      if (!cab) falhas++;
+    }
+  } catch (e) { falhas++; console.log('erro:', String(e.message || e).split('\n')[0].slice(0, 200)); }
+  finally { await ctx.close(); }
+}
+await b.close();
+console.log(`\nResultado: ${falhas ? falhas + ' matrícula(s) com problema' : 'as duas matrículas entraram'}.`);
+process.exit(falhas ? 1 : 0);

@@ -1,0 +1,31 @@
+name: Portal RDO - teste de login
+on:
+  workflow_dispatch:
+    inputs:
+      dominio_4200:
+        description: Domínio do login da 4200
+        default: AMERICAS
+      dominio_4300:
+        description: Domínio do login da 4300
+        default: AMERICAS
+permissions:
+  contents: read
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          RDO_4200_USUARIO: ${{ secrets.RDO_4200_USUARIO }}
+          RDO_4200_SENHA: ${{ secrets.RDO_4200_SENHA }}
+          RDO_4300_USUARIO: ${{ secrets.RDO_4300_USUARIO }}
+          RDO_4300_SENHA: ${{ secrets.RDO_4300_SENHA }}
+          DOMINIO_4200: ${{ inputs.dominio_4200 }}
+          DOMINIO_4300: ${{ inputs.dominio_4300 }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          node rdo-login-teste.mjs
