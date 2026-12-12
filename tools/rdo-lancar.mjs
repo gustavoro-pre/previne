@@ -88,6 +88,11 @@ try {
       const aloc = await api('GET', `api/documentos/${docId}/Contratos/${ymd(it.data)}/Alocacoes`);
       const al = aloc.ok ? (aloc.data || []).find(a => a.Pessoa && String(a.Pessoa.PN) === String(it.pn)) : null;
       r.alocacao = al ? { Id: al.Id, Status: al.Status, aprovada: al.Status == 50 } : 'sem alocação na OM';
+      if (MODO === 'simular' && al) {
+        r.alocacaoCompleta = al;
+        const ult = (r.rdsLista && r.rdsLista.RDSs || []).filter(x => x.Id).slice(-1)[0];
+        if (ult) { const ex = await api('GET', `api/documentos/${docId}/RDSs/${ult.Id}`); r.rdsExemplo = ex.ok ? ex.data : { erro: ex.msg }; }
+      }
       let pessoaId = al && al.Pessoa_Id;
       if (!pessoaId) {
         const ps = await api('GET', `api/documentos/${docId}/Pessoas`, { Filters: [{ Field: 'PN', Operator: 'EQ', Value: String(it.pn) }] });
