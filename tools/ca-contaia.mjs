@@ -130,8 +130,12 @@ if (MODO === 'executar') {
   // Duplicados: exclui o documento repetido da caixa de Importações só se o original já foi anexado e o documento tem só essa extração.
   // Lote aprovado antes da regra dos duplicados: vale o OK do Gustavo no chat (12/12) para os duplicados de originais que estão no lote aprovado.
   // Repetidos (OK geral do Gustavo no chat, 12/12): exclui se o original foi anexado pelo robô, já tinha anexo de hoje, ou continua na caixa (fica um).
+  // Itens que estavam na seção DUPLICADOS do lote aprovado (mesma data, tipo, fornecedor e valor) continuam sendo repetidos, mesmo que o original já tenha saído da caixa.
+  const secDup = ((ap.det || '').split(/\n(?=[A-Z])/).find(x => x.startsWith('DUPLICADOS')) || '').split('\n').filter(x => x.startsWith('•')).map(x => x.slice(2).split(' · ').slice(0, 4).join(' · '));
+  const cont = {}; secDup.forEach(k => cont[k] = (cont[k] || 0) + 1);
+  for (const it of ativos.filter(x => x.acao === 'anexar' && !aprovados.has(x.extractionId))) { const k = [dt(it.criadoEm), it.tipo || '?', it.fornecedor || it.titulo || '?', brl(it.valor)].join(' · '); if (cont[k] > 0) { cont[k]--; it.acao = 'duplicado'; it.duplicadoDe = 'lote-aprovado'; } }
   const naCaixa = new Set(ativos.map(x => x.extractionId)); let ex = 0;
-  for (const it of ativos.filter(x => x.acao === 'duplicado' && !est.feitos[x.extractionId] && (est.feitos[x.duplicadoDe] || x.duplicadoDe === 'anexo-de-hoje' || naCaixa.has(x.duplicadoDe)))) {
+  for (const it of ativos.filter(x => x.acao === 'duplicado' && !est.feitos[x.extractionId] && (est.feitos[x.duplicadoDe] || ['anexo-de-hoje', 'lote-aprovado'].includes(x.duplicadoDe) || naCaixa.has(x.duplicadoDe)))) {
     if (erro >= 3 || ex + ok >= LIMITE) break;
     const doc = docs.find(d => d.id === it.docId); if (!doc || (doc.statements || []).length !== 1) { console.log('duplicado com mais de uma extração: pulei'); continue; }
     if (!ferr.excluirConfirmado) { console.log('endereço de excluir não confirmado no código da tela: duplicados não excluídos'); break; }
