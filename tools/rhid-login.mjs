@@ -70,6 +70,7 @@ export async function loginRhid(opc = {}) {
 // Autoteste
 if (import.meta.url === `file://${process.argv[1]}`) {
   const linhas = []; const log = s => { console.log(s); linhas.push(s); };
+  if (process.env.FORCAR_TELA === '1') log('Modo: tela de login (navegador)');
   let rh = null, ok = false;
   try {
     rh = await loginRhid({ navegador: process.env.FORCAR_TELA === '1' });

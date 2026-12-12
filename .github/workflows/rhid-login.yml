@@ -1,5 +1,6 @@
 name: RHiD - robô de login
 # Testa o login no RHiD com os Secrets RHID_USUARIO e RHID_SENHA (somente leitura; o log não mostra dados).
+# Execução automática (segunda e push) testa os dois caminhos: API direta e tela de login.
 # Os outros robôs do RHiD importam tools/rhid-login.mjs (loginRhid).
 on:
   workflow_dispatch:
@@ -20,6 +21,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   login:
+    name: login (${{ matrix.modo }})
+    strategy:
+      fail-fast: false
+      matrix:
+        modo: ${{ fromJSON(github.event_name == 'workflow_dispatch' && (inputs.forcar_tela == '1' && '["tela"]' || '["api"]') || '["api","tela"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -33,5 +39,5 @@ jobs:
         env:
           RHID_USUARIO: ${{ secrets.RHID_USUARIO }}
           RHID_SENHA: ${{ secrets.RHID_SENHA }}
-          FORCAR_TELA: ${{ inputs.forcar_tela || '0' }}
+          FORCAR_TELA: ${{ matrix.modo == 'tela' && '1' || '0' }}
         run: cd tools && node rhid-login.mjs
