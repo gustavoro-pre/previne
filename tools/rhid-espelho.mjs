@@ -26,7 +26,7 @@ try {
       const exatas = reg.opcoes.filter(t => norm(t).includes(norm(q.busca)));
       if (exatas.length !== 1) { reg.parou = 'funcionário não é único (' + exatas.length + ')'; throw new Error('parou'); }
       await p.locator('.ui-select-choices-row:visible').filter({ hasText: exatas[0] }).first().click(); await p.waitForTimeout(800);
-      reg.escolhido = (await g.locator('.ui-select-match-item, .ui-select-match').allInnerTexts()).map(t => t.trim()).filter(Boolean);
+      reg.escolhido = [...new Set((await g.locator('.ui-select-match-item').allInnerTexts()).map(t => t.replace(/×/g, '').trim()).filter(Boolean))];
       if (reg.escolhido.length !== 1 || !norm(reg.escolhido[0]).includes(norm(q.busca))) { reg.parou = 'seleção não confere'; throw new Error('parou'); }
       await p.locator('input[type="date"]').nth(0).fill(q.de); await p.locator('input[type="date"]').nth(1).fill(q.ate); await p.waitForTimeout(500);
       reg.formato = (await grupo('Formato de Saída').innerText()).replace(/\s+/g, ' ').trim().slice(0, 80);
