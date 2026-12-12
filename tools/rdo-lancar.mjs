@@ -97,8 +97,13 @@ try {
       r.escalasDisponiveis = esc.ok ? (esc.data || []).map(x => x.CodigoEscala) : esc.msg;
       if (!e) { r.erro = 'escala não encontrada: ' + it.escala; continue; }
       // 5) cálculo do portal (não grava)
-      const dFim = it.dataFim || (it.fim < it.inicio ? new Date(new Date(`${it.data}T12:00:00-03:00`).getTime() + 864e5).toISOString().slice(0, 10) : it.data);
-      const calc = await api('POST', 'api/ApontamentoAutomatico/Calcular', { PedidoNumero: D.PedidoNumero, CentroTrabalho: D.CentroTrabalho, PedidoItem: D.PedidoItem, Pessoa_Id: pessoaId, EscalaManual_Id: e.Id, Contrato_Id: contrato.data.Id, HoraInicio: iso(it.data, it.inicio), HoraFim: iso(dFim, it.fim), HoraInicioIntervalo: null, HoraFimIntervalo: null });
+      // horários: "ini"/"fim" (e opcionais "intIni"/"intFim") em hora local de Brasília, formato AAAA-MM-DDTHH:MM;
+      // formato antigo: data + inicio/fim (fim menor que início = dia seguinte)
+      const loc = x => x ? new Date(`${x}:00-03:00`).toISOString() : null;
+      const dia1 = new Date(new Date(`${it.data}T12:00:00-03:00`).getTime() + 864e5).toISOString().slice(0, 10);
+      const hIni = it.ini ? loc(it.ini) : iso(it.data, it.inicio);
+      const hFim = it.fim && it.fim.includes('T') ? loc(it.fim) : iso(it.dataFim || (it.fim < it.inicio ? dia1 : it.data), it.fim);
+      const calc = await api('POST', 'api/ApontamentoAutomatico/Calcular', { PedidoNumero: D.PedidoNumero, CentroTrabalho: D.CentroTrabalho, PedidoItem: D.PedidoItem, Pessoa_Id: pessoaId, EscalaManual_Id: e.Id, Contrato_Id: contrato.data.Id, HoraInicio: hIni, HoraFim: hFim, HoraInicioIntervalo: loc(it.intIni), HoraFimIntervalo: loc(it.intFim) });
       r.calculo = calc.ok ? calc.data : { erro: calc.msg, status: calc.status };
       if (calc.ok) r.minutos = Object.fromEntries((calc.data.TiposHoras || []).filter(t => t.QuantidadeMinutos).map(t => [t.TipoHoraCodigo, t.QuantidadeMinutos]));
     } catch (err) { r.erro = String(err.message || err).slice(0, 300); }
