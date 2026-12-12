@@ -104,6 +104,13 @@ try {
         r.alocacaoCompleta = al;
         const ult = (r.rdsLista && r.rdsLista.RDSs || []).filter(x => x.Id).slice(-1)[0];
         if (ult) { const ex = await api('GET', `api/documentos/${docId}/RDSs/${ult.Id}`); r.rdsExemplo = ex.ok ? ex.data : { erro: ex.msg }; }
+        // conferência: horários gravados nas linhas do mês do item (só leitura)
+        r.conferenciaMes = [];
+        for (const x of (r.rdsLista && r.rdsLista.RDSs || []).filter(x => x.Id && String(x.DataApontamento).slice(0, 7) === it.data.slice(0, 7))) {
+          const det = await api('GET', `api/documentos/${docId}/RDSs/${x.Id}`);
+          r.conferenciaMes.push({ Data: x.DataApontamento, RDS: x.NumeroConsolidacao, Status: x.Status, Enviado: x.EnviadoAprovacao, TipoHoras: x.TipoHoras,
+            apontamentos: det.ok ? (det.data.Apontamentos || []).map(a => ({ Pessoa_Id: a.Pessoa_Id, HoraInicio: a.HoraInicio, HoraFim: a.HoraFim, HoraInicioIntervalo: a.HoraInicioIntervalo, HoraFimIntervalo: a.HoraFimIntervalo, Escala_Id: a.Escala_Id })) : det.msg });
+        }
       }
       let pessoaId = al && al.Pessoa_Id;
       if (!pessoaId) {
@@ -233,7 +240,7 @@ finally {
   console.log(`itens: ${n} · calculados: ${calc} · com problema: ${n - calc}`);
   // log público: só a etapa em que cada item parou (textos fixos, sem dados) e contagens
   resultado.itens.forEach((x, i) => console.log(`item ${i + 1}: ${x.minutos ? 'calculado' : (String(x.erro || 'sem cálculo').split(':')[0])} · docs no mês ${x.etapas.documentosNoMes ?? '-'} · da OM ${x.etapas.daOM ?? '-'}${x.lancar ? ' · lançamento: ' + (x.lancar.parou ? 'parou (' + x.lancar.parou + ')' : x.lancar.etapa) : ''}${x.sondar ? ' · sondagem: ' + (x.sondar.parou ? 'parou (' + x.sondar.parou + ')' : x.sondar.etapa) : ''}`));
-  try { await salvarRestrito(`resultado-${MODO}-${MAT}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`, JSON.stringify(resultado, null, 1)); console.log('resultado gravado no arquivo restrito'); }
+  try { await salvarRestrito(`resultado-${MODO}-${MAT}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.json`, JSON.stringify(resultado, null, 1)); console.log('resultado gravado no arquivo restrito'); }
   catch (e) { console.log('falha ao gravar no Drive:', String(e.message || e).split('\n')[0].slice(0, 160)); }
   await b.close();
 }
