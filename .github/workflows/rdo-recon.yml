@@ -1,0 +1,32 @@
+name: "Portal RDO: reconhecimento (só leitura)"
+on:
+  workflow_dispatch:
+    inputs:
+      matricula:
+        description: "4200 ou 4300"
+        default: "4300"
+permissions:
+  contents: read
+jobs:
+  recon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Reconhecer a tela de Apontamentos
+        env:
+          MATRICULA: ${{ github.event.inputs.matricula }}
+          RDO_4200_USUARIO: ${{ secrets.RDO_4200_USUARIO }}
+          RDO_4200_SENHA: ${{ secrets.RDO_4200_SENHA }}
+          RDO_4300_USUARIO: ${{ secrets.RDO_4300_USUARIO }}
+          RDO_4300_SENHA: ${{ secrets.RDO_4300_SENHA }}
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install playwright@1.47.2 googleapis@144 --no-audit --no-fund >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+          node rdo-recon.mjs
