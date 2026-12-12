@@ -30,7 +30,6 @@ jobs:
           CA_USUARIO: ${{ secrets.CA_USUARIO }}
           CA_SENHA: ${{ secrets.CA_SENHA }}
           CA_TOTP: ${{ secrets.CA_TOTP }}
-          CA_ANEXAR: ${{ vars.CA_ANEXAR }}
           MODO: ${{ inputs.modo || 'olhar' }}
           LIMITE: ${{ inputs.limite || '100' }}
         run: |

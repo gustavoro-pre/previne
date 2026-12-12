@@ -64,14 +64,13 @@ for (const s of scripts) { const t = await s.text().catch(() => ''); for (const 
 console.log('chamadas que a tela fez:', [...vistos].join(' | ') || 'nenhuma');
 console.log('endereços no código da tela (' + ends.size + '):'); [...ends].filter(e => /conta-ai|extraction|statement|inbox|attach|link/i.test(e) && !/^https?:\/\/(?!services)/.test(e)).slice(0, 80).forEach(e => console.log('  ', e));
 console.log('arquivos de código lidos:', scripts.length);
-if (MODO === 'olhar') { // trechos do código da tela em volta das chamadas de anexar/resolver (código, não dados)
-  const vis = new Set();
-  const urls = await ca.p.evaluate(() => [...new Set(performance.getEntriesByType('resource').map(e => e.name).concat([...document.scripts].map(s => s.src)).filter(u => /\.m?js(\?|$)/.test(u) && /contaazul/.test(u)))]);
-  console.log('arquivos .js carregados na página:', urls.length);
-  const fontes = []; for (const u of urls) { if (/zdassets|master-data/.test(u) || !/index-|InboxView/.test(u)) continue; const t = await ca.p.evaluate(async u => { try { return await (await fetch(u)).text(); } catch { return ''; } }, u); fontes.push({ url: () => u, text: async () => t }); }
-  for (const s of fontes) { const t = await s.text().catch(() => ''); for (const [k, a, d] of [['function sxe(', 100, 500], ['getInstallment:', 300, 300], ['updateInstallment:', 300, 300], ['INSTALLMENT:{', 300, 300], ['FISCAL_DOCUMENT:{', 200, 400], ['onAttachSuccess(){', 50, 400]]) { let i = -1, n = 0; while ((i = t.indexOf(k, i + 1)) >= 0 && n++ < 3) { const tr = t.slice(Math.max(0, i - a), i + d).replace(/\s+/g, ' '); const h = k + tr.slice(200, 320); if (vis.has(h)) continue; vis.add(h); console.log('### ' + k + ' @ ' + molde(s.url()) + '\n' + tr); } } }
+// 3b) Usa as próprias funções da tela (módulo já carregado): a de "Anexar ao lançamento" e as de parcela.
+const ferr = await acharFuncoes();
+console.log('funções da tela:', JSON.stringify(ferr));
+if (amostra && ferr.parcelas) {
+  const t = await ca.p.evaluate(async id => { const r = await window.__ca.parc.getInstallment(id); const a = r?.attachments || []; return { campos: Object.keys(r || {}).join(','), anexos: a.length, campoAnexo: Object.keys(a[0] || {}).join(',') }; }, amostra.installmentId).catch(e => ({ erro: String(e).slice(0, 120) }));
+  console.log('parcela da amostra:', JSON.stringify(t));
 }
-
 const agora = new Date().toISOString();
 await db.doc('config_priv/contaia_plano').set({ geradoEm: agora, hash, contagens: conta(itens, x => x.acao), itens });
 await db.doc('config_priv/contaia_endpoints').set({ em: agora, vistos: [...vistos], codigo: [...ends].slice(0, 300) });
@@ -117,13 +116,34 @@ if (MODO === 'executar') {
 }
 await ca.fechar();
 
-// Anexar: pela API que a própria tela usa (descoberta no passo 3). Sem endereço confirmado, não faz nada.
+// Acha, no código da tela já carregado, a função que o botão "Anexar ao lançamento" chama e o módulo de parcelas.
+async function acharFuncoes() {
+  return ca.p.evaluate(async () => {
+    const urls = [...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(u => /\/assets\/(index|InboxView)-[\w-]+\.js$/.test(u)))];
+    const w = window.__ca = {}; const out = { modulos: urls.length };
+    for (const u of urls) { let m; try { m = await import(u); } catch { continue; }
+      for (const [k, v] of Object.entries(m)) {
+        if (typeof v === 'function') { const f = Function.prototype.toString.call(v); if (f.length < 900 && /\{statement:\w+,documentId:\w+,type:\w+,authorizedBankSlipIds:\w+\}/.test(f) && !w.anexar) { w.anexar = v; out.anexar = k; } }
+        else if (v && typeof v === 'object' && typeof v.getInstallment === 'function' && typeof v.updateInstallment === 'function' && !w.parc) { w.parc = v; out.parcelas = k; }
+      } }
+    return out;
+  });
+}
+// Anexar: pela própria função da tela (a mesma do botão "Anexar ao lançamento"), tipo INSTALLMENT (parcela). Confere depois pelo nº de anexos.
 async function anexar(it) {
-  const E = process.env.CA_ANEXAR || ''; // ex.: "PUT /documents/{doc}/extractions/{ext}/link" — preenchido depois da descoberta
-  if (!E) return { ok: false, etapa: 'endereço de anexar ainda não confirmado' };
-  const [m, path] = E.split(' '); const url = SVC + path.replace('{doc}', it.docId).replace('{ext}', it.extractionId).replace('{inst}', it.installmentId || '').replace('{evt}', it.eventId || '');
-  const r1 = await ca.api(m, url, { installmentId: it.installmentId, eventId: it.eventId });
-  if (r1.status >= 300) return { ok: false, etapa: 'anexar ' + r1.status };
-  const r2 = await ca.api('PATCH', `${SVC}/documents/${it.docId}/extractions/${it.extractionId}/resolved`);
-  return { ok: r2.status < 300, etapa: 'resolver ' + r2.status, como: 'api' };
+  if (!ferr.anexar || !ferr.parcelas) return { ok: false, etapa: 'função da tela não encontrada' };
+  const l = await ca.api('GET', SVC + '/documents/inbox/entry'); const d = (Array.isArray(l.j) ? l.j : []).find(x => x.id === it.docId); const st = d?.statements?.find(x => x.extractionId === it.extractionId);
+  if (!st) return { ok: false, etapa: 'documento não está mais na lista' };
+  if (st.isResolved) return { ok: true, como: 'já estava resolvido' };
+  if (!st.hasLink || !st.installmentId) return { ok: false, etapa: 'sem lançamento ligado' };
+  const r = await ca.p.evaluate(async ([d, st]) => {
+    const P = window.__ca.parc; const antes = ((await P.getInstallment(st.installmentId))?.attachments || []).length;
+    const statement = { ...st, documentId: d.id, financialLinkFound: true, dateValue: st.documentDate };
+    try { await window.__ca.anexar({ statement, documentId: d.id, type: 'INSTALLMENT', authorizedBankSlipIds: d.ddaId ? [d.ddaId] : null }); } catch (e) { return { ok: false, etapa: 'anexar: ' + String(e?.message || e).slice(0, 100) }; }
+    const depois = ((await P.getInstallment(st.installmentId))?.attachments || []).length;
+    return { ok: depois > antes, etapa: `anexos ${antes}→${depois}` };
+  }, [d, st]);
+  if (!r.ok) return r;
+  const z = await ca.api('PATCH', `${SVC}/documents/${it.docId}/extractions/${it.extractionId}/resolved`);
+  return { ok: true, etapa: r.etapa + ' | resolvido ' + z.status, como: 'tela:' + r.etapa + (z.status < 300 ? '' : ' (marcar resolvido ' + z.status + ')') };
 }
