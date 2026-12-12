@@ -13,9 +13,12 @@ const molde = u => { try { const x = new URL(u); return x.hostname.replace('.con
 
 const ca = await caEntrar();
 const vistos = new Set(), scripts = [];
-ca.p.on('response', async r => { const u = r.url(); if (/conta-ai|conta-ia/i.test(u) && /services\./.test(u)) vistos.add(r.request().method() + ' ' + molde(u)); if (r.request().resourceType() === 'script' && /contaazul/.test(u)) scripts.push(r); });
-await ca.p.goto(TELA, { waitUntil: 'networkidle', timeout: 90000 }).catch(() => {}); await ca.p.waitForTimeout(8000);
-console.log('tela:', ca.onde(), '| hash:', await ca.p.evaluate(() => location.hash));
+ca.p.on('response', async r => { const u = r.url(); if (/conta-ai|conta-ia/i.test(u) && /services\./.test(u)) vistos.add(r.request().method() + ' ' + molde(u)); if (/javascript/.test(r.headers()['content-type'] || '') || r.request().resourceType() === 'script') scripts.push(r); });
+await ca.p.waitForTimeout(4000);
+await ca.p.getByText(/^\s*Importações/).first().click({ timeout: 15000 }).catch(e => console.log('menu Importações: não achei'));
+await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(6000);
+if (!/conta-ia/.test(await ca.p.evaluate(() => location.hash))) { await ca.p.evaluate(u => { location.href = u; }, TELA); await ca.p.waitForTimeout(8000); }
+console.log('tela:', ca.onde(), '| hash:', (await ca.p.evaluate(() => location.hash)).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id'));
 
 // 1) Documentos
 const r = await ca.api('GET', SVC + '/documents/inbox/entry');
@@ -43,14 +46,24 @@ console.log('por ação:', JSON.stringify(conta(itens, x => x.acao)));
 console.log('por tipo (pendentes):', JSON.stringify(conta(ativos, x => x.tipo || '?')));
 console.log('com vínculo (hasLink) nos pendentes:', ativos.filter(x => x.hasLink).length, '| já pagos:', ativos.filter(x => x.pago).length);
 
+// 3a) Abre 1 documento já ligado ao lançamento (só abre, não clica em ação) para a tela carregar o código das ações
+const amostra = ativos.find(x => x.acao === 'anexar');
+if (amostra) {
+  const det = await ca.api('GET', `${SVC}/documents/${amostra.docId}/financial/statements/${amostra.extractionId}`);
+  const chaves = o => o && typeof o === 'object' ? Object.keys(o).map(k => k + (o[k] && typeof o[k] === 'object' && !Array.isArray(o[k]) ? '{' + Object.keys(o[k]).join(',') + '}' : '')).join(',') : '';
+  console.log('detalhe da extração: status', det.status, '| campos:', chaves(det.j));
+  const lin = ca.p.getByText(amostra.titulo || amostra.fornecedor || '§', { exact: false }).first();
+  if (amostra.titulo && await lin.count()) { await lin.click().catch(() => {}); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(5000); console.log('abriu o documento:', (await ca.p.evaluate(() => location.hash)).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\d{4,}/g, ':n')); }
+  else console.log('não achei o documento na tela para abrir');
+  const bts = await ca.p.locator('button, [role=button], [role=menuitem], a').allInnerTexts().catch(() => []);
+  console.log('ações visíveis:', [...new Set(bts.map(x => x.trim()).filter(x => /anexar|transformar|resolv|vincul|lançamento|despesa|ignorar|arquivar|editar|salvar|confirmar|concluir/i.test(x) && x.length < 50))].join(' | '));
+}
 // 3) Descoberta: endereços da API da CONTA IA no código da tela (para anexar/transformar pela API em vez de clicar)
 const ends = new Set();
-for (const s of scripts) { const t = await s.text().catch(() => ''); for (const m of t.matchAll(/["'`]([^"'`\s]{0,80}(?:conta-ai-inbox|documents\/|extractions?\/|\/inbox)[^"'`\s]{0,120})["'`]/g)) if (m[1].length < 200) ends.add(m[1]); }
+for (const s of scripts) { const t = await s.text().catch(() => ''); for (const m of t.matchAll(/["'`]([^"'`\s]{0,80}(?:conta-ai|documents\/|extractions?\b|statements\/|\/inbox|attach|\/link)[^"'`\s]{0,120})["'`]/g)) if (m[1].length < 200) ends.add(m[1]); }
 console.log('chamadas que a tela fez:', [...vistos].join(' | ') || 'nenhuma');
-console.log('endereços no código da tela (' + ends.size + '):'); [...ends].slice(0, 80).forEach(e => console.log('  ', e));
-const rotulos = await ca.p.locator('button, [role=button], [role=menuitem]').allInnerTexts().catch(() => []);
-const rep = conta(rotulos.map(x => x.trim()).filter(x => x && x.length < 40), x => x);
-console.log('botões da tela:', Object.entries(rep).filter(([k, n]) => n >= 3 || /anexar|transformar|resolv|vincul|lançamento|despesa|ignorar|arquivar|excluir/i.test(k)).map(([k, n]) => k + '×' + n).join(' | '));
+console.log('endereços no código da tela (' + ends.size + '):'); [...ends].filter(e => /conta-ai|extraction|statement|inbox|attach|link/i.test(e) && !/^https?:\/\/(?!services)/.test(e)).slice(0, 80).forEach(e => console.log('  ', e));
+console.log('arquivos de código lidos:', scripts.length);
 
 const agora = new Date().toISOString();
 await db.doc('config_priv/contaia_plano').set({ geradoEm: agora, hash, contagens: conta(itens, x => x.acao), itens });
