@@ -117,14 +117,24 @@ try {
       const calc = await api('POST', 'api/ApontamentoAutomatico/Calcular', { PedidoNumero: D.PedidoNumero, CentroTrabalho: D.CentroTrabalho, PedidoItem: D.PedidoItem, Pessoa_Id: pessoaId, EscalaManual_Id: e.Id, Contrato_Id: contrato.data.Id, HoraInicio: hIni, HoraFim: hFim, HoraInicioIntervalo: loc(it.intIni), HoraFimIntervalo: loc(it.intFim) });
       r.calculo = calc.ok ? calc.data : { erro: calc.msg, status: calc.status };
       if (calc.ok) r.minutos = Object.fromEntries((calc.data.TiposHoras || []).filter(t => t.QuantidadeMinutos).map(t => [t.TipoHoraCodigo, t.QuantidadeMinutos]));
-      if (MODO === 'capturar' && calc.ok && al) {
-        // monta o apontamento NA TELA do portal e chama o Salvar da própria tela, mas BLOQUEIA o envio
-        // (a requisição é abortada antes de sair do navegador) só para ver o formato exato que a tela manda
-        const capt = [];
-        await p.route(/\/api\//i, async rt => { const pa = rt.request().url().replace(/^https?:\/\/[^/]+\//, '').split('?')[0]; if (rt.request().method() !== 'GET' && !POST_OK.some(x => x.test(pa))) { capt.push({ metodo: rt.request().method(), url: rt.request().url().replace(/^https?:\/\/[^/]+/, ''), cab: rt.request().headers()['content-type'], corpo: rt.request().postData() }); return rt.abort(); } return rt.continue(); });
+      // monta o apontamento NA TELA do portal e chama o Salvar da própria tela.
+      // liberar=false: a gravação é bloqueada no navegador (só para ver o formato). liberar=true: deixa passar UMA gravação em .../RDSs.
+      const viaTela = async (liberar) => {
+        const capt = []; let liberadas = 0;
+        await p.route(/\/api\//i, async rt => {
+          const rq = rt.request(), pa = rq.url().split('?')[0].replace(/^.*?\/(api\/)/i, '$1');
+          if (rq.method() === 'GET' || POST_OK.some(x => x.test(pa))) return rt.continue();
+          const reg = { metodo: rq.method(), url: pa, urlCompleta: rq.url().split('?')[0], corpo: rq.postData() }; capt.push(reg);
+          if (liberar && rq.method() === 'POST' && /^api\/documentos\/\d+\/RDSs$/i.test(pa) && liberadas === 0) {
+            liberadas++;
+            const resp = await rt.fetch(); reg.status = resp.status(); reg.resposta = (await resp.text()).slice(0, 4000);
+            return rt.fulfill({ response: resp });
+          }
+          reg.bloqueada = true; return rt.abort();
+        });
         await p.evaluate(id => { location.hash = `#/apontamentos/${id}/apontar/new`; }, docId);
         await p.waitForTimeout(15000);
-        r.captura = await p.evaluate(async ({ pn, hIni, hFim, iIni, iFim, esc, tipos, intervalo }) => {
+        const tela = await p.evaluate(async ({ pn, hIni, hFim, iIni, iFim, esc, tipos, intervalo }) => {
           const core = sap.ui.getCore();
           const views = [...document.querySelectorAll('.sapUiView')].map(e => core.byId(e.id)).filter(v => v && v.getController && v.getController() && v.getController().onSalvar && v.getController()._converteApontamentosTelaREST);
           if (!views.length) return { erro: 'tela de apontar não encontrada' };
@@ -140,17 +150,16 @@ try {
           m.setProperty(P + '/Intervalo', intervalo); m.setProperty(P + '/EscalaManual_Id', esc);
           th.forEach((t, i) => m.setProperty(`${P}/QuantidadeMinuto${i}`, (tipos.find(x => x.TipoHoraCodigo === t) || {}).QuantidadeMinutos || 0));
           c.onSalvar();
-          await new Promise(r => setTimeout(r, 5000));
-          return { ok: true, linhas: tab.length, tipos: th, rds: JSON.parse(JSON.stringify(m.getProperty('/RDS'), (k, v) => k === 'Pessoa' ? '(omitido)' : v)) };
+          await new Promise(r => setTimeout(r, 12000));
+          const msgs = [...document.querySelectorAll('.sapMDialog, .sapMMessageToast')].map(e => (e.innerText || '').trim()).filter(Boolean).slice(0, 5);
+          return { ok: true, linhas: tab.length, msgs, hash: location.hash };
         }, { pn: String(it.pn), hIni, hFim, iIni: loc(it.intIni), iFim: loc(it.intFim), esc: e.Id, tipos: calc.data.TiposHoras || [], intervalo: parseInt(calc.data.Intervalo || 0) }).catch(x => ({ erro: String(x.message || x).slice(0, 300) }));
-        r.capturado = capt;
-        // o que o robô mandaria, codificado do mesmo jeito (jQuery), para comparar
-        const alo = { ...al }; alo.Pessoa = undefined;
-        r.meuCorpo = await p.evaluate(o => $.param(o), { Id: 0, DataHoraCriacao: new Date().toJSON(), Descricao: '', Documento_Id: docId, Status: 20, TrabalhoFinalizado: true, DataApontamento: hIni,
-          Apontamentos: [{ RDS_Id: 0, Id: 0, Alocacao_Id: al.Id, Alocacao: alo, HoraInicio: hIni, HoraFim: hFim, HoraInicioIntervalo: loc(it.intIni), HoraFimIntervalo: loc(it.intFim), Intervalo: parseInt(calc.data.Intervalo || 0), Escala_Id: e.Id, MotivoRestricao_Id: null, TextoJustificativa: null, RestricaoRonda: null,
-            ApontamentoTipoHoras: (calc.data.TiposHoras || []).filter(t => t.QuantidadeMinutos).map(t => ({ Id: 0, Apontamento_Id: 0, TipoHoraCodigo: t.TipoHoraCodigo, QuantidadeMinutos: parseInt(t.QuantidadeMinutos), ValorMinutos: 0, ContratoPreco: 0, Servico_Id: 0 })) }] });
         await p.unroute(/\/api\//i);
-        console.log('captura:', r.captura && r.captura.ok ? 'tela montada' : 'falhou', '· requisições bloqueadas:', capt.length);
+        return { tela, capt };
+      };
+      if (MODO === 'capturar' && calc.ok && al) {
+        const v = await viaTela(false); r.captura = v.tela; r.capturado = v.capt;
+        console.log('captura:', v.tela && v.tela.ok ? 'tela montada' : 'falhou', '· requisições bloqueadas:', v.capt.length);
       }
       if (MODO === 'lancar') {
         r.lancar = { etapa: 'conferência' };
@@ -164,18 +173,13 @@ try {
         const antes = await listar();
         const mesmoDia = antes.filter(x => String(x.DataApontamento || '').slice(0, 10) === it.data);
         if (mesmoDia.length) { r.lancar.parou = 'já existe apontamento nesse dia na OM'; r.lancar.mesmoDia = mesmoDia; continue; }
-        // 1) gravar (mesmo formato da tela "Novo apontamento")
-        const alo = { ...al }; delete alo.Pessoa; // a tela não manda a pessoa
-        const rds = { Id: 0, DataHoraCriacao: new Date().toJSON(), Descricao: '', Documento_Id: docId, Status: 20,
-          TrabalhoFinalizado: pol.ok ? !!pol.data.TrabalhoFinalizadoPadrao : true, DataApontamento: hIni,
-          Apontamentos: [{ RDS_Id: 0, Id: 0, Alocacao_Id: al.Id, Alocacao: alo, HoraInicio: hIni, HoraFim: hFim,
-            HoraInicioIntervalo: loc(it.intIni), HoraFimIntervalo: loc(it.intFim), Intervalo: parseInt(calc.data.Intervalo || 0), Escala_Id: e.Id,
-            MotivoRestricao_Id: null, TextoJustificativa: null, RestricaoRonda: null,
-            ApontamentoTipoHoras: (calc.data.TiposHoras || []).filter(t => t.QuantidadeMinutos).map(t => ({ Id: 0, Apontamento_Id: 0, TipoHoraCodigo: t.TipoHoraCodigo, QuantidadeMinutos: parseInt(t.QuantidadeMinutos), ValorMinutos: 0, ContratoPreco: 0, Servico_Id: 0 })) }] };
+        // 1) gravar pela própria tela do portal (o portal recusou a gravação direta pela API com erro interno)
         r.lancar.etapa = 'gravar';
-        const sv = await api('POST', `api/documentos/${docId}/RDSs`, rds);
-        r.lancar.gravar = sv.ok ? 'ok' : { status: sv.status, msg: sv.msg };
-        if (!sv.ok) { r.lancar.parou = 'portal recusou a gravação'; continue; }
+        const v = await viaTela(true);
+        r.lancar.tela = v.tela; r.lancar.requisicoes = v.capt;
+        const g0 = v.capt.find(x => !x.bloqueada);
+        r.lancar.gravar = g0 ? { status: g0.status, resposta: g0.resposta } : 'tela não chegou a gravar';
+        if (!g0 || g0.status >= 300) { r.lancar.parou = 'portal recusou a gravação'; continue; }
         const depois = await listar();
         const ids0 = new Set(antes.map(x => x.Id));
         const novos = depois.filter(x => !ids0.has(x.Id));
