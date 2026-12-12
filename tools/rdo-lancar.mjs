@@ -188,6 +188,8 @@ try {
         if (!en.ok) { r.lancar.parou = 'RDS gerado, mas o portal recusou o envio'; continue; }
         r.lancar.final = (await listar()).find(x => x.Id === novos[0].Id);
         r.lancar.etapa = 'enviado';
+        const det = await api('GET', `api/documentos/${docId}/RDSs/${novos[0].Id}`);
+        r.lancar.conferencia = det.ok ? (det.data.Apontamentos || []).map(a => ({ HoraInicio: a.HoraInicio, HoraFim: a.HoraFim, HoraInicioIntervalo: a.HoraInicioIntervalo, HoraFimIntervalo: a.HoraFimIntervalo, Escala_Id: a.Escala_Id, tipos: a.ApontamentoTipoHoras })) : det.msg;
       }
     } catch (err) { r.erro = String(err.message || err).slice(0, 300); }
   }
