@@ -7,7 +7,7 @@ import { novoContexto, entrar, salvarRestrito, lerRestrito } from './rdo-comum.m
 
 const MODO = (process.env.MODO || 'simular').toLowerCase();
 const MAT = process.env.MATRICULA || '4300';
-if (!['simular', 'lancar', 'capturar'].includes(MODO)) { console.log('Modo desconhecido. Nada feito.'); process.exit(1); }
+if (!['simular', 'lancar', 'capturar', 'sondar'].includes(MODO)) { console.log('Modo desconhecido. Nada feito.'); process.exit(1); }
 // MODO=lancar: grava, gera o RDS e envia para aprovação UM item por execução, e só se o cálculo do portal
 // bater exatamente com os minutos "esperado" da lista e não houver restrição nem apontamento no mesmo dia na OM.
 // chamadas que o modo simular pode fazer além de GET (todas só consultam ou calculam)
@@ -143,6 +143,28 @@ try {
         r.centro = await montarCentro();
         console.log('captura:', r.centro.corpo ? 'pedido montado (não enviado)' : 'falhou');
       }
+      // MODO=sondar: grava um horário largo de propósito para o portal recusar com a restrição de catraca e devolver
+      // as marcações de entrada e saída (MarcacoesRonda). Nunca gera nem envia RDS. Se o portal aceitar a gravação, só avisa.
+      if (MODO === 'sondar') {
+        r.sondar = { etapa: 'conferência' };
+        if (!calc.ok) { r.sondar.parou = 'cálculo falhou'; continue; }
+        const listar = async () => { const x = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: 1, PageSize: 500 }); if (!x.ok) throw new Error('lista de RDS: ' + x.msg); return (x.data && x.data.RDSs) || []; };
+        const antes = await listar();
+        if (antes.some(x => String(x.DataApontamento || '').slice(0, 10) === it.data)) { r.sondar.parou = 'já existe apontamento nesse dia na OM'; continue; }
+        const mc = await montarCentro();
+        if (!mc.corpo) { r.sondar.parou = 'não consegui montar o pedido'; continue; }
+        const gv = await p.evaluate(params => new Promise(res => {
+          const tk = (JSON.parse(localStorage.getItem('AuthToken') || '{}') || {}).access_token;
+          $.ajax({ url: '/api/documentos/Apontamentos', method: 'POST', cache: false, crossDomain: true, data: params, headers: { Authorization: 'Bearer ' + tk, 'Idempotency-Key': crypto.randomUUID() },
+            success: d => res({ ok: true, data: d }), error: x => res({ ok: false, status: x.status, json: x.responseJSON || null, msg: String(x.responseText || '').slice(0, 3000) }) });
+        }), mc.corpo);
+        r.sondar.resposta = gv;
+        const depois = await listar();
+        const ids0 = new Set(antes.map(x => x.Id));
+        r.sondar.novos = depois.filter(x => !ids0.has(x.Id));
+        r.sondar.etapa = r.sondar.novos.length ? 'ATENÇÃO: o portal gravou' : (gv.json && gv.json.ErrosRonda ? 'recusado com marcações' : 'recusado sem marcações');
+        continue;
+      }
       if (MODO === 'lancar') {
         r.lancar = { etapa: 'conferência' };
         const igual = (a, b) => JSON.stringify(Object.entries(a || {}).sort()) === JSON.stringify(Object.entries(b || {}).sort());
@@ -198,7 +220,7 @@ finally {
   const n = resultado.itens.length, calc = resultado.itens.filter(x => x.minutos).length;
   console.log(`itens: ${n} · calculados: ${calc} · com problema: ${n - calc}`);
   // log público: só a etapa em que cada item parou (textos fixos, sem dados) e contagens
-  resultado.itens.forEach((x, i) => console.log(`item ${i + 1}: ${x.minutos ? 'calculado' : (String(x.erro || 'sem cálculo').split(':')[0])} · docs no mês ${x.etapas.documentosNoMes ?? '-'} · da OM ${x.etapas.daOM ?? '-'}${x.lancar ? ' · lançamento: ' + (x.lancar.parou ? 'parou (' + x.lancar.parou + ')' : x.lancar.etapa) : ''}`));
+  resultado.itens.forEach((x, i) => console.log(`item ${i + 1}: ${x.minutos ? 'calculado' : (String(x.erro || 'sem cálculo').split(':')[0])} · docs no mês ${x.etapas.documentosNoMes ?? '-'} · da OM ${x.etapas.daOM ?? '-'}${x.lancar ? ' · lançamento: ' + (x.lancar.parou ? 'parou (' + x.lancar.parou + ')' : x.lancar.etapa) : ''}${x.sondar ? ' · sondagem: ' + (x.sondar.parou ? 'parou (' + x.sondar.parou + ')' : x.sondar.etapa) : ''}`));
   try { await salvarRestrito(`resultado-${MODO}-${MAT}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`, JSON.stringify(resultado, null, 1)); console.log('resultado gravado no arquivo restrito'); }
   catch (e) { console.log('falha ao gravar no Drive:', String(e.message || e).split('\n')[0].slice(0, 160)); }
   await b.close();
