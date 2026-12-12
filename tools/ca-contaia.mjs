@@ -29,20 +29,37 @@ if (r.status !== 200) { console.log('chamadas que a tela fez:', [...vistos].join
 
 // 2) Plano pelas regras (Passo 1b da rotina, decisão do Gustavo 04/12/2026)
 const itens = [], chaves = new Map();
-// Documentos que o robô já anexou (guardados com a chave) contam como "original": um repetido deles é duplicado.
+// Repetido (OK do Gustavo, 12/12): mesmo fornecedor + mesmo valor + (mesmo lançamento OU mesmo número de NF). Fica um; os outros são excluídos da caixa.
+// Documentos que o robô já anexou (guardados com a chave) contam como "original".
 const estAnt = (await db.doc('config_priv/contaia_estado').get()).data() || { feitos: {} };
-for (const [ext, f] of Object.entries(estAnt.feitos || {})) if (f.chave && !chaves.has(f.chave)) chaves.set(f.chave, ext);
-for (const d of docs) for (const s of (d.statements || [])) {
+for (const [ext, f] of Object.entries(estAnt.feitos || {})) for (const k of [f.chave, f.chaveNF]) if (k && !chaves.has(k)) chaves.set(k, ext);
+const nfDe = async (d, s) => { const r = await ca.api('GET', `${SVC}/documents/${d.id}/financial/statements/${s.extractionId}`); const b = r.j?.businessData || {}; return String(b.externalReference || '').replace(/\D/g, '').replace(/^0+/, ''); };
+const lista = [];
+for (const d of docs) for (const s of (d.statements || [])) if (!s.isRemoved && !s.isResolved) lista.push([d, s]);
+lista.sort((a, b) => (b[1].hasLink - a[1].hasLink) || String(a[0].createdAt).localeCompare(String(b[0].createdAt))); // ligados primeiro, mais antigo primeiro
+const hoje = new Date().toISOString().slice(0, 10);
+for (const [d, s] of lista) {
   const it = { docId: d.id, extractionId: s.extractionId, titulo: d.title || '', enviadoPor: d.documentSenderName || '', criadoEm: d.createdAt || null,
     tipo: s.documentType || '', fornecedor: s.beneficiaryName || '', valor: s.value ?? null, categoria: s.categoryName || '',
     hasLink: !!s.hasLink, installmentId: s.installmentId || null, eventId: s.eventId || null, pago: !!s.isAcquitted };
-  if (s.isRemoved) it.acao = 'removido';
-  else if (s.isResolved) it.acao = 'ja_resolvido';
-  else if (s.hasLink && (s.installmentId || s.eventId)) { const k = [it.fornecedor.toUpperCase(), it.valor, s.installmentId || s.eventId].join('|'); if (chaves.has(k)) { it.acao = 'duplicado'; it.duplicadoDe = chaves.get(k); } else { chaves.set(k, s.extractionId); it.acao = 'anexar'; } }
-  else if (/nf-?e\b|nfe|product|produto|danfe/i.test(it.tipo) && !/nfs|servi/i.test(it.tipo)) it.acao = 'nfe_pelo_gerar';
-  else it.acao = 'avaliar';
+  it.nf = await nfDe(d, s).catch(() => '');
+  const F = it.fornecedor.toUpperCase().trim(), kL = s.hasLink && (s.installmentId || s.eventId) ? [F, it.valor, s.installmentId || s.eventId].join('|') : null, kN = it.nf && F && it.valor != null ? [F, it.valor, 'NF' + it.nf].join('|') : null;
+  it.chave = kL; it.chaveNF = kN;
+  const dup = (kL && chaves.get(kL)) || (kN && chaves.get(kN));
+  if (dup) { it.acao = 'duplicado'; it.duplicadoDe = dup; }
+  else {
+    for (const k of [kL, kN]) if (k) chaves.set(k, s.extractionId);
+    if (kL) {
+      it.acao = 'anexar';
+      // Original já anexado hoje pelo robô antes de ele guardar a chave: o lançamento já tem anexo criado hoje → este é repetido.
+      if (s.installmentId && !(estAnt.feitos || {})[s.extractionId]) { const a = await ca.api('GET', `https://services.contaazul.com/attachment-service/v2/attachments?entityId=${s.installmentId}&asc=createdAt`); const L = Array.isArray(a.j) ? a.j : (a.j?.items || a.j?.content || []); if (a.status === 200 && L.some(x => String(x.createdAt || '').startsWith(hoje))) { it.acao = 'duplicado'; it.duplicadoDe = 'anexo-de-hoje'; } it.confAnexo = a.status; }
+    }
+    else if (/nf-?e\b|nfe|product|produto|danfe/i.test(it.tipo) && !/nfs|servi/i.test(it.tipo)) it.acao = 'nfe_pelo_gerar';
+    else it.acao = 'avaliar';
+  }
   itens.push(it);
 }
+console.log('conferência de anexos do lançamento (status):', JSON.stringify(conta(itens.filter(x => x.confAnexo), x => x.confAnexo)), '| com nº de NF:', itens.filter(x => x.nf).length);
 const ativos = itens.filter(x => !['removido', 'ja_resolvido'].includes(x.acao));
 const hash = crypto.createHash('sha1').update(JSON.stringify(ativos.map(x => [x.extractionId, x.acao, x.installmentId, x.valor]))).digest('hex').slice(0, 16);
 console.log('documentos:', docs.length, '| extrações:', itens.length, '| pendentes:', ativos.length, '| plano', hash);
@@ -106,13 +123,14 @@ if (MODO === 'executar') {
   for (const it of fila) {
     let res = await anexar(it);
     if (res.sessao) { if (!(await ca.reentrar())) { console.log('sessão caiu e o relogin falhou: parei'); break; } await ca.p.evaluate(u => { location.href = u; }, TELA); await ca.p.waitForTimeout(8000); ferr = await acharFuncoes(); res = await anexar(it); }
-    if (res.ok) { ok++; est.feitos[it.extractionId] = { em: new Date().toISOString(), como: res.como, chave: [it.fornecedor.toUpperCase(), it.valor, it.installmentId || it.eventId].join('|') }; await estRef.set(est); }
+    if (res.ok) { ok++; est.feitos[it.extractionId] = { em: new Date().toISOString(), como: res.como, chave: it.chave, chaveNF: it.chaveNF }; await estRef.set(est); }
     else { erro++; console.log('falhou 1 item:', res.etapa); if (erro >= 3) { console.log('3 falhas: parei para não insistir'); break; } }
   }
   // Duplicados: exclui o documento repetido da caixa de Importações só se o original já foi anexado e o documento tem só essa extração.
   // Lote aprovado antes da regra dos duplicados: vale o OK do Gustavo no chat (12/12) para os duplicados de originais que estão no lote aprovado.
-  const exc = new Set(ap.idsExcluir || ativos.filter(x => x.acao === 'duplicado' && aprovados.has(x.duplicadoDe)).map(x => x.extractionId)); let ex = 0;
-  for (const it of ativos.filter(x => x.acao === 'duplicado' && exc.has(x.extractionId) && !est.feitos[x.extractionId] && est.feitos[x.duplicadoDe])) {
+  // Repetidos (OK geral do Gustavo no chat, 12/12): exclui se o original foi anexado pelo robô, já tinha anexo de hoje, ou continua na caixa (fica um).
+  const naCaixa = new Set(ativos.map(x => x.extractionId)); let ex = 0;
+  for (const it of ativos.filter(x => x.acao === 'duplicado' && !est.feitos[x.extractionId] && (est.feitos[x.duplicadoDe] || x.duplicadoDe === 'anexo-de-hoje' || naCaixa.has(x.duplicadoDe)))) {
     if (erro >= 3 || ex + ok >= LIMITE) break;
     const doc = docs.find(d => d.id === it.docId); if (!doc || (doc.statements || []).length !== 1) { console.log('duplicado com mais de uma extração: pulei'); continue; }
     if (!ferr.excluirConfirmado) { console.log('endereço de excluir não confirmado no código da tela: duplicados não excluídos'); break; }

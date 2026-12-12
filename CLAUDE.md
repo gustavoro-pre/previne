@@ -223,7 +223,7 @@ Pedidos novos de 27/11 22h10:
 - `tools/ca-contaia.mjs` + `.github/workflows/ca-contaia.yml` (Conta Azul - CONTA IA (Importações)), entrada `modo`:
   olhar (só lê; plano em config_priv/contaia_plano) → propor (cria fin_aprov/contaia_lote na aba Aprovações do Financeiro) → executar (só com o OK; anexa ao lançamento
   os documentos que o Conta IA já ligou, pela própria função do botão "Anexar ao lançamento" (export da tela achado por acharFuncoes), e marca a extração como resolvida;
-  estado em config_priv/contaia_estado; 3 falhas seguidas = para). Duplicados: exclui o documento repetido da caixa (OK do Gustavo 12/12), só depois do original anexado. Não cria despesa. Regras = Passo 1b da rotina (duplicado: mesmo fornecedor+valor+parcela).
+  estado em config_priv/contaia_estado; 3 falhas seguidas = para). Repetidos (mesmo fornecedor + valor + mesmo lançamento OU mesmo nº de NF): exclui o extra da caixa e fica um (OK geral do Gustavo 12/12). Não cria despesa. Regras = Passo 1b da rotina (duplicado: mesmo fornecedor+valor+parcela).
   Em 12/12: 93 documentos pendentes → anexar 32, duplicados 20, NF-e pelo "Gerar" 6, sem vínculo para decidir 35. Rodar executar primeiro com limite 1 e conferir.
 - CA_CODE (Secret) NÃO é o refresh token: tem 14 caracteres e é recusado como refresh e como código (era o código de autorização de 05/12, já usado).
   A chave renovável da API fica em config_priv/contaazul (renovada a cada rodada de fin-rotina). `ca-code-check.yml` confere de novo.
