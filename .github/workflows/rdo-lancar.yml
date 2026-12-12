@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: rdo-lancar
+  group: rdo-lancar-${{ inputs.matricula }}-${{ inputs.lote }}
   cancel-in-progress: false
 jobs:
   lancar:
