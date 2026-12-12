@@ -18,7 +18,7 @@ const lote = JSON.parse((await lerRestrito(/^lote-rdo[\w.-]*\.json$/.test(proces
 const itens = (lote.itens || []).filter(x => String(x.matricula || MAT) === MAT);
 console.log(`modo ${MODO} · matrícula ${MAT} · itens na lista: ${itens.length}`);
 if (!itens.length) process.exit(0);
-if (MODO !== 'simular' && itens.length !== 1) { console.log('No modo lancar a lista deve ter 1 item. Nada feito.'); process.exit(1); }
+if (MODO !== 'simular' && MODO !== 'sondar' && itens.length !== 1) { console.log('No modo lancar a lista deve ter 1 item. Nada feito.'); process.exit(1); }
 
 const b = await chromium.launch();
 const p = await (await novoContexto(b)).newPage();
@@ -88,6 +88,7 @@ try {
       const aloc = await api('GET', `api/documentos/${docId}/Contratos/${ymd(it.data)}/Alocacoes`);
       const al = aloc.ok ? (aloc.data || []).find(a => a.Pessoa && String(a.Pessoa.PN) === String(it.pn)) : null;
       r.alocacao = al ? { Id: al.Id, Status: al.Status, aprovada: al.Status == 50 } : 'sem alocação na OM';
+      if (!al && aloc.ok) r.alocacoesDaOM = (aloc.data || []).map(a => ({ PN: a.Pessoa && a.Pessoa.PN, Nome: a.Pessoa && a.Pessoa.Nome, Status: a.Status, Pessoa_Id: a.Pessoa_Id }));
       if (MODO === 'simular' && al) {
         r.alocacaoCompleta = al;
         const ult = (r.rdsLista && r.rdsLista.RDSs || []).filter(x => x.Id).slice(-1)[0];
