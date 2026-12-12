@@ -3,13 +3,14 @@
 // textos da tela, controles SAPUI5 (ids), prints e as chamadas de rede do app (para saber se dá para lançar pela API).
 // Não clica em Novo, Salvar, Gerar RDS, Enviar, Excluir. Log público: só contagens e passos.
 import { chromium } from 'playwright';
-import { novoContexto, entrar, clicarSeguro, salvarRestrito } from './rdo-comum.mjs';
+import { novoContexto, entrar, clicarSeguro, salvarRestrito, apagarRestritos } from './rdo-comum.mjs';
 
 const MAT = process.env.MATRICULA || '4300';
-const OM = (process.env.OM || '').trim(); // opcional: OM a abrir (vai só para o arquivo restrito)
+const OM = (process.env.OM || '').trim(); // opcional: OM a abrir (vem de segredo/arquivo, nunca do log)
+const DI = process.env.DATA_INI || '2026-12-01', DF = process.env.DATA_FIM || '2026-12-31';
 const rede = [], telas = [], prints = [];
 let capturar = false, logado = false, totalBytes = 0;
-const segredos = [process.env[`RDO_${MAT}_USUARIO`], process.env[`RDO_${MAT}_SENHA`]].filter(Boolean)
+let segredos = [process.env[`RDO_${MAT}_USUARIO`], process.env[`RDO_${MAT}_SENHA`]].filter(Boolean)
   .flatMap(x => [x, encodeURIComponent(x), encodeURIComponent(x).replace(/%20/g, '+'), JSON.stringify(x).slice(1, -1), Buffer.from(x).toString('base64')]);
 const LOGIN = /login|logon|auth|senha|password|token/i;
 const limpa = s => { let t = String(s || ''); for (const x of segredos) t = t.split(x).join('***'); return t; };
@@ -25,6 +26,7 @@ p.on('response', async r => {
   if (!capturar || !['xhr', 'fetch'].includes(r.request().resourceType())) return;
   const reg = [...rede].reverse().find(x => x.url === limpa(r.url()) && x.status == null); if (!reg) return;
   reg.status = r.status(); reg.tipo = r.headers()['content-type'] || '';
+  if (/auth\/login/i.test(r.url())) { try { const tk = JSON.parse(await r.text()).access_token; if (tk) segredos.push(tk); } catch {} reg.resposta = '(omitido: resposta de login)'; return; }
   if (totalBytes < 4e6) { const t = limpa(await r.text().catch(() => '')).slice(0, 40000); totalBytes += t.length; reg.resposta = t; }
 });
 
@@ -59,17 +61,31 @@ try {
       await clicarTexto(/menu/i, 'menu'); await clicarTexto(/Apontamento/i, 'Apontamentos (menu)');
     }
     await foto('apontamentos');
-    // pesquisa com o filtro que vier por padrão (só leitura)
-    if (await clicarTexto(/^\s*(Ir|Pesquisar|Buscar|Filtrar|Go|Search)\s*$/i, 'Pesquisar')) await foto('apontamentos-pesquisa');
-    if (OM) {
-      const linha = p.getByText(OM, { exact: false }).first();
-      if (await linha.isVisible().catch(() => false)) { await clicarSeguro(linha, 'abrir OM'); await p.waitForTimeout(8000); await foto('om'); }
-      else console.log('OM pedida não apareceu na lista da primeira página');
-    } else {
-      const lk = p.locator('.sapMLnk, [role="link"]').filter({ hasText: /^\s*\d{6,}\s*$/ }).first();
-      if (await lk.isVisible().catch(() => false)) { await clicarSeguro(lk, 'abrir primeira OM'); await p.waitForTimeout(8000); await foto('om'); }
-      else console.log('nenhum link de OM visível na primeira página');
-    }
+    // filtros pela própria API do SAPUI5 (fornecedor PREVINE, período, OM opcional) e o botão Filtrar do painel
+    const r = await p.evaluate(async ({ di, df, om }) => {
+      const core = sap.ui.getCore(), out = {};
+      const byId = id => core.byId('portal_rdo---apontamentos--' + id);
+      const forn = byId('txtFornecedor');
+      if (forn) { const it = forn.getItems().find(x => /PREVINE/i.test(x.getText())); out.fornecedores = forn.getItems().length; if (it) { forn.setSelectedItem(it); forn.fireChange({ selectedItem: it }); out.fornecedor = true; } }
+      const dt = s => { const [a, m, d] = s.split('-').map(Number); return new Date(a, m - 1, d); };
+      for (const [id, v] of [['txtDataInicio', di], ['txtDataFim', df]]) { const c = byId(id); if (c) { c.setDateValue(dt(v)); c.fireChange({ value: c.getValue(), valid: true }); out[id] = true; } }
+      if (om) { const inp = [...document.querySelectorAll('[id^="portal_rdo---apontamentos--"]')].map(e => core.byId(e.id)).find(c => c && c.getMetadata().getName().match(/MultiInput|Input$/) && /Documento/i.test((c.getPlaceholder && c.getPlaceholder()) || c.getId())); if (inp) { inp.setValue(om); inp.fireChange && inp.fireChange({ value: om }); out.om = inp.getId(); } }
+      // lista ids e tipos de todos os controles da view (para o robô)
+      out.controles = [...document.querySelectorAll('[id^="portal_rdo---apontamentos--"]')].map(e => core.byId(e.id)).filter(Boolean).map(c => c.getId().replace('portal_rdo---apontamentos--', '') + ':' + c.getMetadata().getName()).filter((v, k, a) => a.indexOf(v) === k).slice(0, 400);
+      return out;
+    }, { di: DI, df: DF, om: OM });
+    console.log('filtros:', JSON.stringify({ fornecedor: !!r.fornecedor, inicio: !!r.txtDataInicio, fim: !!r.txtDataFim, om: !!r.om }));
+    telas.push({ nome: 'controles-ui5', controlesUi5: r.controles });
+    const btnF = p.locator('#portal_rdo---apontamentos--vbInterferencias button').filter({ hasText: /^\s*Filtrar\s*$/ }).first();
+    if (await btnF.isVisible().catch(() => false)) { await clicarSeguro(btnF, 'Filtrar (painel)'); await p.waitForTimeout(10000); console.log('cliquei: Filtrar (painel)'); await foto('apontamentos-filtrado'); }
+    else console.log('não achei o botão Filtrar do painel');
+    const lk = p.locator('.sapMLnk, [role="link"]').filter({ hasText: OM ? new RegExp(OM) : /^\s*\d{9,}\s*$/ }).first();
+    if (await lk.isVisible().catch(() => false)) { await clicarSeguro(lk, 'abrir OM'); await p.waitForTimeout(10000); await foto('om'); }
+    else console.log('nenhum link de OM visível');
+    // código do app (sem dados pessoais) para achar as chamadas de gravar/gerar/enviar
+    const app = await p.evaluate(async () => { const base = location.pathname.replace(/\/$/, '') || ''; const v = document.querySelector('script[src*="sap-ui-core"]'); const raiz = (sap.ui.require.toUrl('portal_rdo') || '').replace(/\/$/, ''); const r = await fetch(raiz + '/Component-preload.js'); return { raiz, status: r.status, txt: r.ok ? await r.text() : '' }; }).catch(e => ({ erro: String(e) }));
+    console.log('código do app:', app.status, (app.txt || '').length, 'bytes');
+    if (app.txt) await salvarRestrito('portal-rdo-Component-preload.js', app.txt, 'text/javascript');
   }
 } catch (e) { console.log('erro:', limpa(String(e.message || e)).split('\n')[0].slice(0, 200)); }
 finally {
@@ -78,6 +94,7 @@ finally {
   console.log('chamadas de rede capturadas:', rede.length, '· caminhos distintos:', Object.keys(servicos).length);
   console.log('tipos:', JSON.stringify([...new Set(rede.map(r => (r.tipo || '').split(';')[0]))]));
   try {
+    console.log('reconhecimentos antigos apagados:', await apagarRestritos(n => /^recon-/.test(n)));
     const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
     await salvarRestrito(`recon-${MAT}-${stamp}.json`, JSON.stringify({ geradoEm: new Date().toISOString(), matricula: MAT, entrou: ok, servicos, telas, rede }, null, 1));
     for (const f of prints) await salvarRestrito(`recon-${MAT}-${stamp}-${f.nome}.png`, f.png, 'image/png');

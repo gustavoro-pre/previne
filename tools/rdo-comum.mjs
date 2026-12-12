@@ -86,3 +86,10 @@ export async function lerRestrito(nome) {
   const r = await d.files.get({ fileId: ex[0].id, alt: 'media', supportsAllDrives: true }, { responseType: 'text' });
   return r.data;
 }
+// Apaga arquivos que o próprio robô criou na pasta restrita (por exemplo, reconhecimentos antigos).
+export async function apagarRestritos(filtro) {
+  const d = driveApi(); const pa = await pasta();
+  const fs = (await d.files.list({ q: `'${pa}' in parents and trashed = false`, fields: 'files(id,name)', pageSize: 1000, supportsAllDrives: true, includeItemsFromAllDrives: true, corpora: 'drive', driveId: RAIZ })).data.files || [];
+  let n = 0; for (const f of fs) if (filtro(f.name)) { await d.files.delete({ fileId: f.id, supportsAllDrives: true }); n++; }
+  return n;
+}
