@@ -46,6 +46,14 @@ for (const { mat, dom } of MATS) {
     if (naLogin) {
       falhas++;
       console.log('entrou: NÃO (continua na tela de login)');
+      if (/Login - Portal RDO/.test(txt)) {
+        // passou pela Plataforma de Acesso Seguro e chegou na tela de login do próprio Portal RDO. Só lista os campos, sem digitar nem enviar.
+        console.log('passou pela Plataforma de Acesso Seguro: SIM · agora está na tela "Login - Portal RDO" · página:', caminho);
+        const campos = await p.locator('input, select, button').evaluateAll(es => es.map(e => `${e.tagName.toLowerCase()} type=${e.type || ''} name=${e.name || ''} id=${e.id || ''} placeholder=${e.placeholder || ''} visível=${!!(e.offsetWidth || e.offsetHeight)}` + (e.tagName === 'SELECT' ? ' opções=[' + [...e.options].map(o => o.text.trim()).join(' | ') + ']' : '')));
+        console.log('campos da tela do Portal RDO:'); campos.forEach(x => console.log('  ' + x));
+        const ui5 = await p.evaluate(() => [...document.querySelectorAll('[role="combobox"],[role="listbox"],[role="option"]')].map(e => (e.getAttribute('aria-label') || '') + ' ' + (e.innerText || '').trim()).slice(0, 30)).catch(() => []);
+        if (ui5.length) { console.log('listas da tela:'); ui5.forEach(x => console.log('  ' + x)); }
+      }
       const curtas = txt.split('\n').map(x => x.trim()).filter(x => x && x.length <= 140);
       console.log('textos curtos na tela depois do Logon:'); curtas.slice(0, 40).forEach(x => console.log('  ' + x));
     } else {
