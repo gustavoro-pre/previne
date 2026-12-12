@@ -7,11 +7,14 @@ import { novoContexto, entrar, salvarRestrito, lerRestrito } from './rdo-comum.m
 
 const MODO = (process.env.MODO || 'simular').toLowerCase();
 const MAT = process.env.MATRICULA || '4300';
-if (!['simular', 'lancar', 'capturar', 'sondar', 'mapear', 'extrair'].includes(MODO)) { console.log('Modo desconhecido. Nada feito.'); process.exit(1); }
+if (!['simular', 'lancar', 'capturar', 'sondar', 'mapear', 'extrair', 'excluir'].includes(MODO)) { console.log('Modo desconhecido. Nada feito.'); process.exit(1); }
 // MODO=lancar: grava, gera o RDS e envia para aprovação UM item por execução, e só se o cálculo do portal
 // bater exatamente com os minutos "esperado" da lista e não houver restrição nem apontamento no mesmo dia na OM.
 // chamadas que o modo simular pode fazer além de GET (todas só consultam ou calculam)
 const POST_LANCAR = [/^api\/documentos\/Apontamentos$/i, /^api\/Documentos\/GerarRDS$/i, /^api\/RDSPais\/EnviarParaAprovacao$/i];
+// MODO=excluir: remove do RDS e exclui UMA linha reprovada (status 60) só se ela tiver uma pessoa só (a do PN da lista),
+// o número do RDS bater e nenhuma outra linha estiver no mesmo RDS. Com "conferir": true só confere, não apaga.
+const DELETE_EXCLUIR = [/^api\/RDSPais\/\d+$/i, /^api\/documentos\/\d+\/RDSs\/\d+$/i];
 const POST_OK = [/^api\/Documentos\/TodosApontamentos$/i, /^api\/ApontamentoAutomatico\/Calcular(Lote)?$/i, /^api\/documentos\/\d+\/Alocacoes\/CheckPN$/i, /^api\/Pessoas\/CalcularDiferencaEscalaData$/i];
 
 const lote = JSON.parse((await lerRestrito(/^lote-rdo[\w.-]*\.json$/.test(process.env.LOTE || '') ? process.env.LOTE : 'lote-rdo.json')) || '{"itens":[]}');
@@ -30,7 +33,7 @@ try {
   if (!ok) throw new Error('login');
   await p.waitForFunction(() => window.$ && localStorage.getItem('AuthToken'), null, { timeout: 30000 });
   const api = (type, path, params) => {
-    if (type !== 'GET' && !POST_OK.some(r => r.test(path)) && !(MODO === 'lancar' && type === 'POST' && POST_LANCAR.some(r => r.test(path)))) throw new Error('chamada bloqueada no modo simular: ' + type + ' ' + path.replace(/\d+/g, 'N'));
+    if (type !== 'GET' && !POST_OK.some(r => r.test(path)) && !(MODO === 'lancar' && type === 'POST' && POST_LANCAR.some(r => r.test(path))) && !(MODO === 'excluir' && type === 'DELETE' && DELETE_EXCLUIR.some(r => r.test(path)))) throw new Error('chamada bloqueada no modo simular: ' + type + ' ' + path.replace(/\d+/g, 'N'));
     return p.evaluate(({ type, path, params }) => new Promise(res => {
       const tk = (JSON.parse(localStorage.getItem('AuthToken') || '{}') || {}).access_token;
       $.ajax({ url: '/' + path, method: type, cache: false, crossDomain: true, data: params || {}, headers: { Authorization: 'Bearer ' + tk },
@@ -88,6 +91,43 @@ try {
       const D = doc.data;
       const rl = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: 1, PageSize: 500 });
       r.rdsLista = rl.ok ? rl.data : { erro: rl.msg, status: rl.status };
+      if (MODO === 'excluir') {
+        const listarTudo = async () => { let all = []; for (let pg = 1; pg <= 20; pg++) { const x = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: pg, PageSize: 500 }); if (!x.ok) throw new Error('lista de RDS: ' + x.msg); const rr = (x.data && x.data.RDSs) || []; all = all.concat(rr); if (rr.length < 500) break; } return all; };
+        const pnDe = a => String(((a.Alocacao || {}).Pessoa || {}).PN || '');
+        const ex = r.excluir = { conferencias: {} };
+        const todas = await listarTudo();
+        const row = todas.find(x => x.Id == it.linhaId);
+        if (!row) { r.erro = 'linha não encontrada na OM'; continue; }
+        ex.antes = { Id: row.Id, RDS: row.NumeroConsolidacao, RDSPai_Id: row.RDSPai_Id, Status: row.Status, Data: row.DataApontamento, TrabalhoTotal: row.TrabalhoTotal, EnviadoAprovacao: row.EnviadoAprovacao };
+        const det = await api('GET', `api/documentos/${docId}/RDSs/${row.Id}`);
+        const aps = det.ok ? (det.data.Apontamentos || []) : [];
+        ex.apontamentos = aps.map(a => ({ PN: pnDe(a), HoraInicio: a.HoraInicio, HoraFim: a.HoraFim }));
+        const c = ex.conferencias;
+        c.rds = row.NumeroConsolidacao === it.rds;
+        c.data = String(row.DataApontamento).slice(0, 10) === it.data;
+        c.reprovado = row.Status == 60;
+        c.soUmaPessoa = aps.length >= 1 && aps.every(a => pnDe(a) === String(it.pn));
+        c.rdsSoComEssaLinha = row.RDSPai_Id == null || todas.filter(x => x.RDSPai_Id === row.RDSPai_Id).length === 1;
+        const falhou = Object.entries(c).filter(([, v]) => !v).map(([k]) => k);
+        if (falhou.length) { r.erro = 'conferência falhou: ' + falhou.join(', '); continue; }
+        if (it.conferir) { ex.etapa = 'conferido, nada apagado'; r.minutos = { conferido: 1 }; continue; }
+        if (row.RDSPai_Id != null) {
+          const rm = await api('DELETE', `api/RDSPais/${row.RDSPai_Id}`);
+          ex.removerDoRDS = rm.ok ? 'ok' : { erro: rm.msg, status: rm.status };
+          if (!rm.ok) { r.erro = 'remover do RDS falhou'; continue; }
+          const dep = (await listarTudo()).find(x => x.Id == row.Id);
+          ex.depoisDeRemover = dep ? { RDSPai_Id: dep.RDSPai_Id, Status: dep.Status } : 'linha sumiu';
+          if (dep && dep.RDSPai_Id != null) { r.erro = 'linha continua no RDS depois de remover'; continue; }
+          if (!dep) { ex.etapa = 'removido (a linha já não aparece)'; r.minutos = { excluido: 1 }; continue; }
+        }
+        const del = await api('DELETE', `api/documentos/${docId}/RDSs/${row.Id}`);
+        ex.excluirLinha = del.ok ? 'ok' : { erro: del.msg, status: del.status };
+        if (!del.ok) { r.erro = 'excluir a linha falhou (ficou fora do RDS)'; continue; }
+        const fim = (await listarTudo()).find(x => x.Id == row.Id);
+        ex.etapa = fim ? 'linha ainda aparece' : 'excluído';
+        if (fim) r.erro = 'linha ainda aparece depois de excluir'; else r.minutos = { excluido: 1 };
+        continue;
+      }
       if (MODO === 'extrair') {
         // só leitura: todas as linhas da OM entre "de" e "ate", com os horários de cada apontamento (vai só para o arquivo restrito)
         const de = it.de || '0000', ate = it.ate || '9999';
@@ -287,7 +327,7 @@ finally {
   const n = resultado.itens.length, calc = resultado.itens.filter(x => x.minutos).length;
   console.log(`itens: ${n} · calculados: ${calc} · com problema: ${n - calc}`);
   // log público: só a etapa em que cada item parou (textos fixos, sem dados) e contagens
-  resultado.itens.forEach((x, i) => console.log(`item ${i + 1}: ${x.minutos ? 'calculado' : (String(x.erro || 'sem cálculo').split(':')[0])} · docs no mês ${x.etapas.documentosNoMes ?? '-'} · da OM ${x.etapas.daOM ?? '-'}${x.lancar ? ' · lançamento: ' + (x.lancar.parou ? 'parou (' + x.lancar.parou + ')' : x.lancar.etapa) : ''}${x.sondar ? ' · sondagem: ' + (x.sondar.parou ? 'parou (' + x.sondar.parou + ')' : x.sondar.etapa) : ''}`));
+  resultado.itens.forEach((x, i) => console.log(`item ${i + 1}: ${x.minutos ? 'calculado' : (String(x.erro || 'sem cálculo').split(':')[0])} · docs no mês ${x.etapas.documentosNoMes ?? '-'} · da OM ${x.etapas.daOM ?? '-'}${x.lancar ? ' · lançamento: ' + (x.lancar.parou ? 'parou (' + x.lancar.parou + ')' : x.lancar.etapa) : ''}${x.excluir ? ' · exclusão: ' + (x.excluir.etapa || 'parou') : ''}${x.sondar ? ' · sondagem: ' + (x.sondar.parou ? 'parou (' + x.sondar.parou + ')' : x.sondar.etapa) : ''}`));
   // lote.enxuto: grava só o essencial (minutos, restrição do cálculo, alocação e o que o lancar/sondar fez), para o resultado ficar pequeno
   if (lote.enxuto) for (const r of resultado.itens) {
     const c = r.calculo || {};
