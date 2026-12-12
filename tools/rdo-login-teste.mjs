@@ -33,11 +33,12 @@ for (const { mat, dom } of MATS) {
     console.log('abriu a tela de login: HTTP', r ? r.status() : '?');
     const user = p.locator('input[name="username"], input#input_1, input[type="text"]').first();
     if (!(await user.count())) { console.log('não achou o campo de usuário (página diferente do esperado):', (await p.title())); falhas++; continue; }
+    const ck = p.locator('#acceptCookie'); if (await ck.isVisible().catch(() => false)) await ck.click().catch(() => {}); // aviso de cookies ("Ok, Entendi.")
     await user.fill(U);
     await p.locator('input[type="password"]').first().fill(S);
     const sel = p.locator('select').first();
     if (await sel.count()) await sel.selectOption({ label: dom });
-    await Promise.all([p.waitForLoadState('domcontentloaded').catch(() => {}), p.getByRole('button', { name: /logon/i }).click()]);
+    await Promise.all([p.waitForLoadState('domcontentloaded').catch(() => {}), p.locator('input[type="submit"]').first().click()]);
     await p.waitForTimeout(15000);
     const naLogin = await p.locator('input[type="password"]').count() > 0;
     const caminho = new URL(p.url()).pathname;
