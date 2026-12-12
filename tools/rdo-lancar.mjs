@@ -214,13 +214,25 @@ try {
         if (pol.ok && pol.data.BloquearNovosApontamentos) { r.lancar.parou = 'OM bloqueada para apontar'; continue; }
         const listar = async () => { const x = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: 1, PageSize: 500 }); if (!x.ok) throw new Error('lista de RDS: ' + x.msg); return (x.data && x.data.RDSs) || []; };
         const antes = await listar();
+        const pessoaDe = a => (a.Pessoa_Id != null ? a.Pessoa_Id : (a.Alocacao || {}).Pessoa_Id);
+        const soDaPessoa = async rowId => { const dn = await api('GET', `api/documentos/${docId}/RDSs/${rowId}`); const aps = dn.ok ? (dn.data.Apontamentos || []) : [];
+          return { ok: aps.length >= 1 && aps.every(a => pessoaDe(a) == pessoaId), qtd: aps.length, pessoas: [...new Set(aps.map(pessoaDe))] }; };
+        let novos;
+        if (it.retomarId) {
+          // retomar: o apontamento já foi gravado numa execução anterior e parou antes de gerar o RDS
+          const row = antes.find(x => x.Id == it.retomarId);
+          const sp = row ? await soDaPessoa(row.Id) : null;
+          r.lancar.retomar = { achou: !!row, sp };
+          if (!row || row.RDSPai_Id || String(row.DataApontamento).slice(0, 10) !== it.data || !sp.ok || row.TrabalhoTotal !== Object.values(it.esperado).reduce((a, b) => a + b, 0) && !it.esperado.ADN && !it.esperado['ADN*']) { r.lancar.parou = 'apontamento para retomar não confere'; continue; }
+          novos = [row];
+        } else {
         const mesmoDia = antes.filter(x => String(x.DataApontamento || '').slice(0, 10) === it.data);
         // OM com várias pessoas: só barra se a MESMA pessoa já tiver apontamento nesse dia (lê o detalhe de cada linha do dia)
         const daPessoa = [];
         for (const x of mesmoDia) {
           const det = await api('GET', `api/documentos/${docId}/RDSs/${x.Id}`);
           if (!det.ok) { daPessoa.push({ Id: x.Id, erro: det.msg }); continue; }
-          if ((det.data.Apontamentos || []).some(a => a.Pessoa_Id == pessoaId || String(((a.Alocacao || {}).Pessoa || {}).PN) === String(it.pn))) daPessoa.push({ Id: x.Id, RDS: x.NumeroConsolidacao, Status: x.Status });
+          if ((det.data.Apontamentos || []).some(a => pessoaDe(a) == pessoaId || String(((a.Alocacao || {}).Pessoa || {}).PN) === String(it.pn))) daPessoa.push({ Id: x.Id, RDS: x.NumeroConsolidacao, Status: x.Status });
         }
         if (daPessoa.length) { r.lancar.parou = 'já existe apontamento dessa pessoa nesse dia na OM'; r.lancar.mesmoDia = daPessoa; continue; }
         // 1) gravar como a tela "Apontar por centro de trabalho" (a gravação pela outra tela dá erro interno no portal)
@@ -238,11 +250,12 @@ try {
         if (!gv.ok) { r.lancar.parou = 'portal recusou a gravação'; continue; }
         const depois = await listar();
         const ids0 = new Set(antes.map(x => x.Id));
-        const novos = depois.filter(x => !ids0.has(x.Id) && String(x.DataApontamento).slice(0, 10) === it.data); // só o dia deste item: outras execuções em paralelo podem gravar outros dias na mesma OM
+        novos = depois.filter(x => !ids0.has(x.Id) && String(x.DataApontamento).slice(0, 10) === it.data); // só o dia deste item: outras execuções em paralelo podem gravar outros dias na mesma OM
         r.lancar.novo = novos;
         if (novos.length !== 1 || novos[0].RDSPai_Id || String(novos[0].DataApontamento).slice(0, 10) !== it.data) { r.lancar.parou = 'gravou, mas não achei o apontamento novo com segurança'; continue; }
-        { const dn = await api('GET', `api/documentos/${docId}/RDSs/${novos[0].Id}`); const aps = dn.ok ? (dn.data.Apontamentos || []) : [];
-          if (aps.length !== 1 || aps[0].Pessoa_Id != pessoaId) { r.lancar.parou = 'gravou, mas o apontamento novo não é só dessa pessoa'; continue; } }
+        { const sp = await soDaPessoa(novos[0].Id); r.lancar.conferePessoa = sp;
+          if (!sp.ok) { r.lancar.parou = 'gravou, mas o apontamento novo não é só dessa pessoa'; continue; } }
+        }
         // 2) gerar RDS só desse apontamento
         r.lancar.etapa = 'gerar';
         const gr = await api('POST', 'api/Documentos/GerarRDS', { Items: [{ DocumentoId: docId, ApontamentoIds: novos[0].ApontamentoIds }] });
