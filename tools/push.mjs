@@ -153,4 +153,42 @@ try {
   if (n) console.log('treinamentos do aluno marcados:', n);
 } catch (e) { console.log('marcar _upd dos treinamentos do aluno falhou:', String(e.message || e).slice(0, 120)); }
 
+// desligamentos em andamento: avisa cada responsável quando o checklist abre e de novo quando um prazo vence amanhã ou já venceu.
+// Responsáveis por perfil (mesma tabela do desligamento/desl.js). Recebe quem tem aquele perfil no portal (decisão do Gustavo, 11/12/2026):
+// rh (e quem tem modulos.admissao = 'rh'), almox, tst, admin, gerente (e gestao).
+try {
+  const ET = [['comunicado', 'comunicado', 'rh', 0], ['aviso', 'aviso prévio', 'rh', 0], ['ferramentas', 'devolução de ferramentas', 'almox', 0], ['epi', 'devolução de EPI', 'almox', 0],
+    ['demissional', 'ASO demissional', 'tst', 10], ['contab', 'envio à contabilidade', 'rh', 1], ['acessos', 'bloqueio de acessos', 'admin', 1], ['cliente', 'aviso ao cliente (desmobilização)', 'gerente', 1],
+    ['entrevista', 'entrevista de desligamento', 'rh', ''], ['homolog', 'rescisão paga e assinada', 'rh', 10], ['arquivo', 'arquivo dos documentos', 'rh', '']];
+  const ds = (await db.collection('desligamentos').where('status', '==', 'andamento').get()).docs;
+  const estDsRef = db.doc('push_estado/desl'); const estDs = new Set(((await estDsRef.get()).data() || {}).ids || []);
+  const hojeBR = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const addD = (s, n) => { const d = new Date(String(s).slice(0, 10) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  const fmt = s => String(s || '').slice(0, 10).split('-').reverse().join('/');
+  const msgs = []; const vivos = [];
+  for (const d of ds) {
+    const r = d.data(); const E = r.etapas || {}; if (!r.data) continue;
+    const pend = ET.filter(([k]) => !E[k]);
+    for (const q of [...new Set(pend.map(x => x[2]))]) {
+      const id = d.id + ':' + q + ':novo'; vivos.push(id); if (estDs.has(id)) continue;
+      msgs.push({ id, q, title: 'Desligamento: ' + (r.nome || 'funcionário'), body: `Saída em ${fmt(r.data)}. Com você: ${pend.filter(x => x[2] === q).map(x => x[1]).join(', ')}.`, url: '/desligamento/' });
+    }
+    for (const [k, t, q, p] of pend) {
+      if (p === '') continue; const lim = addD(r.data, p); if (lim > addD(hojeBR, 1)) continue;
+      const id = d.id + ':' + k + ':prazo'; vivos.push(id); if (estDs.has(id)) continue;
+      msgs.push({ id, q, title: 'Prazo do desligamento', body: `${r.nome || 'Funcionário'}: ${t} ${lim < hojeBR ? 'venceu em' : lim === hojeBR ? 'vence hoje,' : 'vence amanhã,'} ${fmt(lim)}.`, url: '/desligamento/' });
+    }
+  }
+  if (msgs.length) {
+    const usr = (await db.collection('usuarios').get()).docs.map(x => Object.assign({ uid: x.id }, x.data())).filter(u => u.ativo !== false && u.papel !== 'funcionario');
+    const quem = q => usr.filter(u => u.papel === q || (q === 'gerente' && u.papel === 'gestao') || (q === 'rh' && (u.modulos || {}).admissao === 'rh')).map(u => u.uid);
+    for (const m of msgs) {
+      const alvo = toks.filter(t => quem(m.q).includes(t.uid));
+      for (const t of alvo) { try { await admin.messaging().send({ token: t.token, webpush: { headers: { Urgency: 'high', TTL: '86400' }, data: { title: m.title, body: m.body, url: m.url, tag: 'desl-' + m.id } } }); } catch (e) { const c = e.errorInfo && e.errorInfo.code || e.code || ''; console.log('falha no envio (desligamento):', c); if (/registration-token-not-registered|invalid-argument|invalid-registration-token/.test(c)) await db.doc('push_tokens/' + t.id).delete().catch(() => {}); } }
+    }
+    console.log(`desligamentos: ${msgs.length} aviso(s)`); // só contagem (repositório público)
+  }
+  await estDsRef.set({ ids: vivos });
+} catch (e) { console.log('avisos de desligamento falharam:', String(e.message || e).slice(0, 120)); }
+
 console.log('ok');
