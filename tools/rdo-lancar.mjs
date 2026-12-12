@@ -324,7 +324,14 @@ try {
         if (r.lancar.jaGerado) g = novos[0];
         else {
         r.lancar.etapa = 'gerar';
-        const gr = await api('POST', 'api/Documentos/GerarRDS', { Items: [{ DocumentoId: docId, ApontamentoIds: novos[0].ApontamentoIds }] });
+        // com várias execuções em paralelo o portal às vezes responde 400 ao gerar; antes de tentar de novo, confere se o RDS já saiu
+        let gr = null; r.lancar.tentativasGerar = 0;
+        for (let k = 0; k < 4; k++) {
+          if (k) { await new Promise(z => setTimeout(z, 5000 + Math.random() * 10000)); const ja = (await listarTudo()).find(x => x.Id === novos[0].Id); if (ja && ja.RDSPai_Id) { g = ja; gr = { ok: true, data: [ja.NumeroConsolidacao] }; break; } }
+          r.lancar.tentativasGerar = k + 1;
+          gr = await api('POST', 'api/Documentos/GerarRDS', { Items: [{ DocumentoId: docId, ApontamentoIds: novos[0].ApontamentoIds }] });
+          if (gr.ok || gr.status !== 400) break;
+        }
         r.lancar.gerar = gr.ok ? gr.data : { status: gr.status, msg: gr.msg };
         if (!gr.ok) { r.lancar.parou = 'gravado, mas o portal recusou gerar o RDS'; continue; }
         for (let k = 0; k < 4 && !(g && g.RDSPai_Id); k++) { if (k) await new Promise(z => setTimeout(z, 3000)); g = (await listarTudo()).find(x => x.Id === novos[0].Id); }
