@@ -25,14 +25,25 @@ export function resumoDetalhe(b = {}) {
     campos: { parcela: Object.keys((b.installments || [])[0] || {}).join(','), categoria: Object.keys((b.categoryRatio || [])[0] || {}).join(',') } };
 }
 
+const espera = ms => new Promise(r => setTimeout(r, ms));
+// Busca paginada de contas a pagar; espera e tenta de novo se a API pedir calma (429).
+async function contasAPagar(tk, de, ate, log) {
+  const out = [];
+  for (let p = 1; p < 100; p++) {
+    let r; for (let t = 0; t < 4; t++) { r = await caGet(tk, `/v1/financeiro/eventos-financeiros/contas-a-pagar/buscar?pagina=${p}&tamanho_pagina=100&data_vencimento_de=${de}&data_vencimento_ate=${ate}`); if (r.status !== 429 && r.status < 500) break; await espera(3000 * (t + 1)); }
+    if (r.status !== 200) { log('busca contas a pagar (página ' + p + '):', r.status); break; }
+    const L = r.j.itens || []; out.push(...L); if (!L.length || out.length >= (r.j.itens_totais || 0)) break; await espera(300);
+  }
+  return out;
+}
 export async function analisarSemVinculo(db, itens, feitos = {}) {
   const log = (...a) => console.log('[sem vínculo]', ...a);
   if (!process.env.CA_CLIENT_ID) { log('sem CA_CLIENT_ID: análise pulada'); return null; }
   const tk = await caToken(db);
   // 0) As parcelas que a caixa do Conta IA usa são as mesmas da API oficial? (necessário para anexar a um lançamento achado aqui)
-  const ids = [...new Set(Object.values(feitos).map(f => String(f.chave || '').split('|')[2]).filter(x => /^[0-9a-f-]{36}$/i.test(x)))].slice(0, 3);
+  const ids = [...new Set(itens.filter(x => x.acao === 'anexar').map(x => x.installmentId).concat(Object.values(feitos).map(f => String(f.chave || '').split('|')[2])).filter(x => /^[0-9a-f-]{36}$/i.test(x || '')))].slice(0, 3);
   const conf = []; for (const id of ids) conf.push((await caGet(tk, '/v1/financeiro/eventos-financeiros/parcelas/' + id)).status);
-  const idsIguais = conf.length > 0 && conf.every(s => s === 200);
+  const idsIguais = conf.includes(200);
   log('parcelas da caixa encontradas na API oficial:', conf.join(',') || 'nenhuma para testar', '→', idsIguais ? 'mesmos ids' : 'NÃO confirmado');
 
   const sv = itens.filter(x => x.acao === 'avaliar');
@@ -41,10 +52,10 @@ export async function analisarSemVinculo(db, itens, feitos = {}) {
   const hoje = new Date().toISOString().slice(0, 10);
   // 1) Contas a pagar na janela (vencimento de 120 dias antes do documento mais antigo até 60 dias depois do mais novo; máx. 365 dias por busca)
   const de = somaDias(datas[0] || hoje, -120), ate = [somaDias(datas[datas.length - 1] || hoje, 60), somaDias(de, 364)].sort()[0];
-  const contas = []; for (let p = 1; p < 60; p++) { const r = await caGet(tk, `/v1/financeiro/eventos-financeiros/contas-a-pagar/buscar?pagina=${p}&tamanho_pagina=100&data_vencimento_de=${de}&data_vencimento_ate=${ate}`); if (r.status !== 200) { log('busca contas a pagar:', r.status); break; } const L = r.j.itens || []; contas.push(...L); if (!L.length || contas.length >= (r.j.itens_totais || 0)) break; }
+  const contas = await contasAPagar(tk, de, ate, log);
   // Histórico de categoria: um ano para trás
-  const hist = []; const hDe = somaDias(hoje, -365);
-  for (let p = 1; p < 80; p++) { const r = await caGet(tk, `/v1/financeiro/eventos-financeiros/contas-a-pagar/buscar?pagina=${p}&tamanho_pagina=100&data_vencimento_de=${hDe}&data_vencimento_ate=${hoje}`); if (r.status !== 200) break; const L = r.j.itens || []; hist.push(...L); if (!L.length || hist.length >= (r.j.itens_totais || 0)) break; }
+  const hist = []; const hDe = somaDias(hoje, -364);
+  hist.push(...await contasAPagar(tk, hDe, somaDias(hDe, 364), log));
   log('contas a pagar na janela:', contas.length, '| histórico 12 meses:', hist.length);
   const cf = await caGet(tk, '/v1/conta-financeira?pagina=1&tamanho_pagina=50'); const inter = (cf.j.itens || []).find(c => /INTER/.test(sem(c.nome)) && /CORRENTE/.test(sem(c.nome + ' ' + (c.tipo || ''))));
 
