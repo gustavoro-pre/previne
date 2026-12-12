@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       modo:
-        description: 'olhar (só lê) | propor (manda o lote para o OK no portal) | executar (só o aprovado) | diario (executar + propor)'
+        description: 'olhar (só lê) | propor (manda o lote para o OK no portal) | executar (só o aprovado) | diario (executar + propor) | propor_sv (lote dos sem vínculo)'
         default: olhar
       limite:
         description: máximo de documentos por rodada (executar)
@@ -30,6 +30,8 @@ jobs:
           CA_USUARIO: ${{ secrets.CA_USUARIO }}
           CA_SENHA: ${{ secrets.CA_SENHA }}
           CA_TOTP: ${{ secrets.CA_TOTP }}
+          CA_CLIENT_ID: ${{ secrets.CA_CLIENT_ID }}
+          CA_CLIENT_SECRET: ${{ secrets.CA_CLIENT_SECRET }}
           MODO: ${{ inputs.modo || (github.event_name == 'schedule' && 'diario') || 'olhar' }}
           LIMITE: ${{ inputs.limite || '100' }}
         run: |

@@ -3,9 +3,11 @@
 // MODO=propor    cria/atualiza UM lote pendente em fin_aprov/contaia_<data> (aba Aprovações do Financeiro) com os documentos novos para anexar.
 // MODO=executar  anexa ao lançamento (pela própria função do botão "Anexar ao lançamento") só o que está em lote APROVADO, marca como resolvido
 //                e fecha o lote; exclui da caixa os repetidos (mesmo fornecedor + valor + mesmo lançamento ou nº de NF; OK geral do Gustavo 12/12). Não cria despesa.
+// MODO=propor_sv analisa os SEM VÍNCULO pela API oficial (ca-sv.mjs) e manda um lote separado (fin_aprov/contaia_sv_<data>) para o OK. Em olhar só analisa.
 // MODO=diario    executar e depois propor (agendado 07h40 e 13h40). Estado em config_priv/contaia_estado (feitos com a chave, falhas permanentes).
 // Se a função da tela não for encontrada (o Conta Azul mudou o código), o robô não executa nada e avisa no log.
 // Repositório público: o log só mostra contagens e endereços de API (sem nomes nem valores).
+import { analisarSemVinculo, resumoDetalhe } from './ca-sv.mjs';
 import admin from 'firebase-admin'; import crypto from 'crypto'; import { caEntrar } from './ca-login.mjs';
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA || '{}')) });
 const db = admin.firestore(), MODO = (process.env.MODO || 'olhar').trim().toLowerCase(), LIMITE = +process.env.LIMITE || 100;
@@ -34,7 +36,7 @@ const itens = [], chaves = new Map();
 // Documentos que o robô já anexou (guardados com a chave) contam como "original".
 const estAnt = (await db.doc('config_priv/contaia_estado').get()).data() || { feitos: {} };
 for (const [ext, f] of Object.entries(estAnt.feitos || {})) for (const k of [f.chave, f.chaveNF]) if (k && !chaves.has(k)) chaves.set(k, ext);
-const nfDe = async (d, s) => { const r = await ca.api('GET', `${SVC}/documents/${d.id}/financial/statements/${s.extractionId}`); const b = r.j?.businessData || {}; return String(b.externalReference || '').replace(/\D/g, '').replace(/^0+/, ''); };
+const detDe = async (d, s) => { const r = await ca.api('GET', `${SVC}/documents/${d.id}/financial/statements/${s.extractionId}`); return r.j?.businessData || {}; };
 const lista = [];
 for (const d of docs) for (const s of (d.statements || [])) if (!s.isRemoved && !s.isResolved) lista.push([d, s]);
 lista.sort((a, b) => (b[1].hasLink - a[1].hasLink) || String(a[0].createdAt).localeCompare(String(b[0].createdAt))); // ligados primeiro, mais antigo primeiro
@@ -43,7 +45,8 @@ for (const [d, s] of lista) {
   const it = { docId: d.id, extractionId: s.extractionId, titulo: d.title || '', enviadoPor: d.documentSenderName || '', criadoEm: d.createdAt || null,
     tipo: s.documentType || '', fornecedor: s.beneficiaryName || '', valor: s.value ?? null, categoria: s.categoryName || '',
     hasLink: !!s.hasLink, installmentId: s.installmentId || null, eventId: s.eventId || null, pago: !!s.isAcquitted };
-  it.nf = await nfDe(d, s).catch(() => '');
+  const bd = await detDe(d, s).catch(() => ({}));
+  it.nf = String(bd.externalReference || '').replace(/\D/g, '').replace(/^0+/, ''); it.det = resumoDetalhe(bd);
   const F = it.fornecedor.toUpperCase().trim(), kL = s.hasLink && (s.installmentId || s.eventId) ? [F, it.valor, s.installmentId || s.eventId].join('|') : null, kN = it.nf && F && it.valor != null ? [F, it.valor, 'NF' + it.nf].join('|') : null;
   it.chave = kL; it.chaveNF = kN;
   const dup = (kL && chaves.get(kL)) || (kN && chaves.get(kN));
@@ -93,6 +96,29 @@ const agora = new Date().toISOString();
 await db.doc('config_priv/contaia_plano').set({ geradoEm: agora, hash, contagens: conta(itens, x => x.acao), itens });
 await db.doc('config_priv/contaia_endpoints').set({ em: agora, vistos: [...vistos], funcoes: ferr });
 console.log('plano gravado (config_priv/contaia_plano)');
+
+// 3c) Sem vínculo: análise pela API oficial (só lê). Em MODO=propor_sv vira um lote separado para o OK do Gustavo.
+const sv = ['olhar', 'propor_sv'].includes(MODO) ? await analisarSemVinculo(db, itens, estAnt.feitos || {}).catch(e => { console.log('[sem vínculo] erro:', String(e.message || e).slice(0, 120)); return null; }) : null;
+if (sv) await db.doc('config_priv/contaia_sv').set({ geradoEm: agora, ...sv });
+if (sv && MODO === 'propor_sv' && sv.itens.length) {
+  const R = x => `${x.data ? x.data.split('-').reverse().join('/') : ''} · ${x.tipo || '?'} · ${x.fornecedor || '?'}${x.nf ? ' · NF ' + x.nf : ''} · ${x.valor == null ? 'sem valor' : 'R$ ' + x.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`;
+  const G = (t, a, f) => a.length ? [t + ` (${a.length}):`, ...a.map(x => '• ' + R(x) + (f ? ' → ' + f(x) : ''))] : [];
+  const P = k => sv.itens.filter(x => x.proposta === k);
+  const det = [...G('ANEXAR ao lançamento que já existe (mesmo fornecedor e valor)', P('anexar'), x => x.lancamento),
+    ...G('CRIAR DESPESA', P('criar'), x => `${x.categoria} · conta ${x.contaNome} · venc. ${x.vencimento.split('-').reverse().join('/')}`),
+    ...G('PARA VOCÊ DECIDIR (o robô não mexe)', P('decidir'), x => x.motivo + (x.lancamento ? ' [' + x.lancamento + ']' : ''))].join('\n');
+  const ids = [...P('anexar'), ...P('criar')].map(x => x.extractionId), h = crypto.createHash('sha1').update(det).digest('hex').slice(0, 16);
+  const lsv = (await db.collection('fin_aprov').where('origem', '==', 'robô ca-contaia sv').get()).docs.map(d => ({ id: d.id, ...d.data() })), pend = lsv.find(l => l.status === 'pendente');
+  if (pend?.hash === h) console.log('[sem vínculo] proposta pendente já está igual');
+  else {
+    const id = pend?.id || 'contaia_sv_' + agora.slice(0, 10);
+    await db.doc('fin_aprov/' + id).set({ dia: agora.slice(0, 10), criadoEm: agora, titulo: `CONTA IA: ${P('anexar').length} para anexar e ${P('criar').length} despesa(s) a criar (documentos sem vínculo)`, det, fornecedor: 'Vários',
+      valor: [...P('anexar'), ...P('criar')].reduce((s, x) => s + (x.valor || 0), 0), venc: '', categoria: '', motivo: 'Lote (várias ações de uma vez) precisa do seu OK.',
+      acao: 'Com o seu OK o robô anexa cada documento ao lançamento indicado ou cria a despesa (fornecedor, categoria e conta indicados) e anexa o documento a ela. Os "para decidir" ficam na caixa. Não paga nada.',
+      status: 'pendente', hash: h, ids, propostas: Object.fromEntries([...P('anexar'), ...P('criar')].map(x => [x.extractionId, x])), origem: 'robô ca-contaia sv' });
+    console.log('[sem vínculo] proposta gravada em fin_aprov/' + id + ':', ids.length, 'itens com ação');
+  }
+}
 
 // 4) Proposta para o OK do Gustavo (aba Aprovações do Financeiro)
 const brl = v => v == null ? 'sem valor' : 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
