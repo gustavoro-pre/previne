@@ -30,10 +30,29 @@ jobs:
           CA_USUARIO: ${{ secrets.CA_USUARIO }}
           CA_SENHA: ${{ secrets.CA_SENHA }}
           CA_TOTP: ${{ secrets.CA_TOTP }}
-          CA_CLIENT_ID: ${{ secrets.CA_CLIENT_ID }}
-          CA_CLIENT_SECRET: ${{ secrets.CA_CLIENT_SECRET }}
           MODO: ${{ inputs.modo || (github.event_name == 'schedule' && 'diario') || 'olhar' }}
           LIMITE: ${{ inputs.limite || '100' }}
         run: |
           cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 firebase-admin@12 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
           node ca-contaia.mjs
+  sv:
+    needs: r
+    if: ${{ inputs.modo == 'olhar' || inputs.modo == 'propor_sv' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: conta-azul
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          CA_CLIENT_ID: ${{ secrets.CA_CLIENT_ID }}
+          CA_CLIENT_SECRET: ${{ secrets.CA_CLIENT_SECRET }}
+          MODO: ${{ inputs.modo }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null
+          node ca-sv-run.mjs
