@@ -3,6 +3,7 @@
 // MODO=propor    igual + cria/atualiza fin_aprov/contaia_lote (aba Aprovações do Financeiro) para o Gustavo dar o OK.
 // MODO=executar  só se fin_aprov/contaia_lote estiver 'aprovado' e o plano for o mesmo aprovado: anexa ao lançamento os documentos
 //                que o Conta IA já ligou (hasLink) e marca como resolvidos. Não cria despesa, não exclui nada. Estado em config_priv/contaia_estado (retoma sem duplicar).
+// Se a função da tela não for encontrada (o Conta Azul mudou o código), o robô não executa nada e avisa no log.
 // Repositório público: o log só mostra contagens e endereços de API (sem nomes nem valores).
 import admin from 'firebase-admin'; import crypto from 'crypto'; import { caEntrar } from './ca-login.mjs';
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA || '{}')) });
@@ -12,8 +13,8 @@ const conta = (a, f) => a.reduce((o, x) => { const k = f(x); o[k] = (o[k] || 0) 
 const molde = u => { try { const x = new URL(u); return x.hostname.replace('.contaazul.com', '') + x.pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\/\d{3,}/g, '/:n'); } catch { return '?'; } };
 
 const ca = await caEntrar();
-const vistos = new Set(), scripts = [];
-ca.p.on('response', async r => { const u = r.url(); if (/conta-ai|conta-ia/i.test(u) && /services\./.test(u)) vistos.add(r.request().method() + ' ' + molde(u)); if (/javascript/.test(r.headers()['content-type'] || '') || r.request().resourceType() === 'script') scripts.push(r); });
+const vistos = new Set();
+ca.p.on('response', async r => { const u = r.url(); if (/conta-ai|conta-ia/i.test(u) && /services\./.test(u)) vistos.add(r.request().method() + ' ' + molde(u)); });
 await ca.p.waitForTimeout(4000);
 await ca.p.getByText(/^\s*Importações/).first().click({ timeout: 15000 }).catch(e => console.log('menu Importações: não achei'));
 await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(6000);
@@ -48,7 +49,7 @@ console.log('com vínculo (hasLink) nos pendentes:', ativos.filter(x => x.hasLin
 
 // 3a) Abre 1 documento já ligado ao lançamento (só abre, não clica em ação) para a tela carregar o código das ações
 const amostra = ativos.find(x => x.acao === 'anexar');
-if (amostra) {
+if (amostra && MODO === 'olhar') {
   const det = await ca.api('GET', `${SVC}/documents/${amostra.docId}/financial/statements/${amostra.extractionId}`);
   const chaves = o => o && typeof o === 'object' ? Object.keys(o).map(k => k + (o[k] && typeof o[k] === 'object' && !Array.isArray(o[k]) ? '{' + Object.keys(o[k]).join(',') + '}' : '')).join(',') : '';
   console.log('detalhe da extração: status', det.status, '| campos:', chaves(det.j));
@@ -58,14 +59,9 @@ if (amostra) {
   const bts = await ca.p.locator('button, [role=button], [role=menuitem]').allInnerTexts().catch(() => []);
   console.log('botões visíveis:', [...new Set(bts.map(x => x.trim().replace(/\s+/g, ' ')).filter(x => x && x.length < 40 && !/\d{2}/.test(x)))].join(' | '));
 }
-// 3) Descoberta: endereços da API da CONTA IA no código da tela (para anexar/transformar pela API em vez de clicar)
-const ends = new Set();
-for (const s of scripts) { const t = await s.text().catch(() => ''); for (const m of t.matchAll(/["'`]([^"'`\s]{0,80}(?:conta-ai|documents\/|extractions?\b|statements\/|\/inbox|attach|\/link)[^"'`\s]{0,120})["'`]/g)) if (m[1].length < 200) ends.add(m[1]); }
 console.log('chamadas que a tela fez:', [...vistos].join(' | ') || 'nenhuma');
-console.log('endereços no código da tela (' + ends.size + '):'); [...ends].filter(e => /conta-ai|extraction|statement|inbox|attach|link/i.test(e) && !/^https?:\/\/(?!services)/.test(e)).slice(0, 80).forEach(e => console.log('  ', e));
-console.log('arquivos de código lidos:', scripts.length);
 // 3b) Usa as próprias funções da tela (módulo já carregado): a de "Anexar ao lançamento" e as de parcela.
-const ferr = await acharFuncoes();
+let ferr = await acharFuncoes();
 console.log('funções da tela:', JSON.stringify(ferr));
 if (amostra && ferr.parcelas) {
   const t = await ca.p.evaluate(async id => { const r = await window.__ca.parc.getInstallment(id); const a = r?.attachments || []; return { campos: Object.keys(r || {}).join(','), anexos: a.length, campoAnexo: Object.keys(a[0] || {}).join(',') }; }, amostra.installmentId).catch(e => ({ erro: String(e).slice(0, 120) }));
@@ -73,7 +69,7 @@ if (amostra && ferr.parcelas) {
 }
 const agora = new Date().toISOString();
 await db.doc('config_priv/contaia_plano').set({ geradoEm: agora, hash, contagens: conta(itens, x => x.acao), itens });
-await db.doc('config_priv/contaia_endpoints').set({ em: agora, vistos: [...vistos], codigo: [...ends].slice(0, 300) });
+await db.doc('config_priv/contaia_endpoints').set({ em: agora, vistos: [...vistos], funcoes: ferr });
 console.log('plano gravado (config_priv/contaia_plano)');
 
 // 4) Proposta para o OK do Gustavo (aba Aprovações do Financeiro)
@@ -105,8 +101,8 @@ if (MODO === 'executar') {
   const fila = ativos.filter(x => x.acao === 'anexar' && !est.feitos[x.extractionId] && aprovados.has(x.extractionId)).slice(0, LIMITE);
   let ok = 0, erro = 0;
   for (const it of fila) {
-    if (!(await ca.vivo())) { if (!(await ca.reentrar())) { console.log('sessão caiu e o relogin falhou: parei'); break; } }
-    const res = await anexar(it);
+    let res = await anexar(it);
+    if (res.sessao) { if (!(await ca.reentrar())) { console.log('sessão caiu e o relogin falhou: parei'); break; } await ca.p.evaluate(u => { location.href = u; }, TELA); await ca.p.waitForTimeout(8000); ferr = await acharFuncoes(); res = await anexar(it); }
     if (res.ok) { ok++; est.feitos[it.extractionId] = { em: new Date().toISOString(), como: res.como }; await estRef.set(est); }
     else { erro++; console.log('falhou 1 item:', res.etapa); if (erro >= 3) { console.log('3 falhas: parei para não insistir'); break; } }
   }
@@ -131,17 +127,17 @@ async function acharFuncoes() {
 }
 // Anexar: pela própria função da tela (a mesma do botão "Anexar ao lançamento"), tipo INSTALLMENT (parcela). Confere depois pelo nº de anexos.
 async function anexar(it) {
-  if (!ferr.anexar || !ferr.parcelas) return { ok: false, etapa: 'função da tela não encontrada' };
-  const l = await ca.api('GET', SVC + '/documents/inbox/entry'); const d = (Array.isArray(l.j) ? l.j : []).find(x => x.id === it.docId); const st = d?.statements?.find(x => x.extractionId === it.extractionId);
+  if (!ferr.anexar) return { ok: false, etapa: 'função da tela não encontrada' };
+  const l = await ca.api('GET', SVC + '/documents/inbox/entry'); if (l.status === 401 || l.status === 403) return { ok: false, sessao: true, etapa: 'sessão caiu' }; const d = (Array.isArray(l.j) ? l.j : []).find(x => x.id === it.docId); const st = d?.statements?.find(x => x.extractionId === it.extractionId);
   if (!st) return { ok: false, etapa: 'documento não está mais na lista' };
   if (st.isResolved) return { ok: true, como: 'já estava resolvido' };
   if (!st.hasLink || !st.installmentId) return { ok: false, etapa: 'sem lançamento ligado' };
   const r = await ca.p.evaluate(async ([d, st]) => {
-    const P = window.__ca.parc; const antes = ((await P.getInstallment(st.installmentId))?.attachments || []).length;
+    const P = window.__ca.parc, n = async () => P ? ((await P.getInstallment(st.installmentId))?.attachments || []).length : -1; const antes = await n();
     const statement = { ...st, documentId: d.id, financialLinkFound: true, dateValue: st.documentDate };
     try { await window.__ca.anexar({ statement, documentId: d.id, type: 'INSTALLMENT', authorizedBankSlipIds: d.ddaId ? [d.ddaId] : null }); } catch (e) { return { ok: false, etapa: 'anexar: ' + String(e?.message || e).slice(0, 100) }; }
-    const depois = ((await P.getInstallment(st.installmentId))?.attachments || []).length;
-    return { ok: depois > antes, etapa: `anexos ${antes}→${depois}` };
+    const depois = await n();
+    return { ok: !P || depois > antes, etapa: P ? `anexos ${antes}→${depois}` : 'anexado (a tela não deu erro)' };
   }, [d, st]);
   if (!r.ok) return r;
   const z = await ca.api('PATCH', `${SVC}/documents/${it.docId}/extractions/${it.extractionId}/resolved`);
