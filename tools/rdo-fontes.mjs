@@ -25,5 +25,6 @@ for (const [u, t] of Object.entries(scripts)) {
   while ((n = rx2.exec(t))) { const i = Math.max(0, n.index - 400); achados.push({ u: u.slice(0, 200), trecho: t.slice(i, n.index + 400) }); if (achados.length > 600) break; }
 }
 await salvarRestrito('fontes-rdo-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json', JSON.stringify({ urls: Object.keys(scripts), caminhos: [...caminhos].sort(), achados }, null, 1));
+for (const [u, t] of Object.entries(scripts)) if (/Component-preload/.test(u)) { await salvarRestrito('fontes-rdo-component-' + Date.now() + '.js', t, 'text/plain'); break; }
 console.log('scripts:', Object.keys(scripts).length, '· caminhos de api:', caminhos.size, '· trechos:', achados.length);
 await b.close();
