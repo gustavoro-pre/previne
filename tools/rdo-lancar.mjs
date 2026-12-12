@@ -260,6 +260,13 @@ finally {
   console.log(`itens: ${n} · calculados: ${calc} · com problema: ${n - calc}`);
   // log público: só a etapa em que cada item parou (textos fixos, sem dados) e contagens
   resultado.itens.forEach((x, i) => console.log(`item ${i + 1}: ${x.minutos ? 'calculado' : (String(x.erro || 'sem cálculo').split(':')[0])} · docs no mês ${x.etapas.documentosNoMes ?? '-'} · da OM ${x.etapas.daOM ?? '-'}${x.lancar ? ' · lançamento: ' + (x.lancar.parou ? 'parou (' + x.lancar.parou + ')' : x.lancar.etapa) : ''}${x.sondar ? ' · sondagem: ' + (x.sondar.parou ? 'parou (' + x.sondar.parou + ')' : x.sondar.etapa) : ''}`));
+  // lote.enxuto: grava só o essencial (minutos, restrição do cálculo, alocação e o que o lancar/sondar fez), para o resultado ficar pequeno
+  if (lote.enxuto) for (const r of resultado.itens) {
+    const c = r.calculo || {};
+    r.calculo = c.erro ? c : { RestricaoRonda: c.RestricaoRonda, TrabalhoTotal: c.TrabalhoTotal, TiposHoras: (c.TiposHoras || []).filter(t => t.QuantidadeMinutos) };
+    for (const k of ['rdsLista', 'alocacaoCompleta', 'rdsExemplo', 'conferenciaMes', 'alocacoesDaOM']) delete r[k];
+    if (r.lancar && r.lancar.centro) delete r.lancar.centro;
+  }
   try { await salvarRestrito(`resultado-${MODO}-${MAT}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.json`, JSON.stringify(resultado, null, 1)); console.log('resultado gravado no arquivo restrito'); }
   catch (e) { console.log('falha ao gravar no Drive:', String(e.message || e).split('\n')[0].slice(0, 160)); }
   await b.close();
