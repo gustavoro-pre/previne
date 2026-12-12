@@ -107,12 +107,13 @@ if (MODO === 'executar') {
     else { erro++; console.log('falhou 1 item:', res.etapa); if (erro >= 3) { console.log('3 falhas: parei para não insistir'); break; } }
   }
   // Duplicados: exclui o documento repetido da caixa de Importações só se o original já foi anexado e o documento tem só essa extração.
-  const exc = new Set(ap.idsExcluir || []); let ex = 0;
+  // Lote aprovado antes da regra dos duplicados: vale o OK do Gustavo no chat (12/12) para os duplicados de originais que estão no lote aprovado.
+  const exc = new Set(ap.idsExcluir || ativos.filter(x => x.acao === 'duplicado' && aprovados.has(x.duplicadoDe)).map(x => x.extractionId)); let ex = 0;
   for (const it of ativos.filter(x => x.acao === 'duplicado' && exc.has(x.extractionId) && !est.feitos[x.extractionId] && est.feitos[x.duplicadoDe])) {
     if (erro >= 3 || ex + ok >= LIMITE) break;
     const doc = docs.find(d => d.id === it.docId); if (!doc || (doc.statements || []).length !== 1) { console.log('duplicado com mais de uma extração: pulei'); continue; }
-    if (!ferr.excluir) { console.log('função de excluir da tela não encontrada: duplicados não excluídos'); break; }
-    const r = await ca.p.evaluate(async id => { try { await window.__ca.excluir(id); return { ok: true }; } catch (e) { return { ok: false, etapa: String(e?.message || e).slice(0, 100) }; } }, it.docId);
+    if (!ferr.excluirConfirmado) { console.log('endereço de excluir não confirmado no código da tela: duplicados não excluídos'); break; }
+    const d = await ca.api('DELETE', `${SVC}/documents/${it.docId}`); const r = { ok: d.status < 300, etapa: 'excluir ' + d.status };
     if (r.ok) { ex++; est.feitos[it.extractionId] = { em: new Date().toISOString(), como: 'excluído (duplicado de ' + it.duplicadoDe + ')' }; await estRef.set(est); } else { erro++; console.log('falhou excluir 1 duplicado:', r.etapa); }
   }
   console.log('duplicados excluídos nesta rodada:', ex);
@@ -127,7 +128,8 @@ async function acharFuncoes() {
   return ca.p.evaluate(async () => {
     const urls = [...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(u => /\/assets\/(index|InboxView)-[\w-]+\.js$/.test(u)))];
     const w = window.__ca = {}; const out = { modulos: urls.length };
-    for (const u of urls) { let m; try { m = await import(u); } catch { continue; }
+    for (const u of urls) { if (!out.excluirConfirmado) { const t = await (await fetch(u)).text().catch(() => ''); out.excluirConfirmado = /\.remove\(`https:\/\/services\.contaazul\.com\/conta-ai-inbox\/v1\/documents\/\$\{\w+\}`\)/.test(t); }
+      let m; try { m = await import(u); } catch { continue; }
       for (const [k, v] of Object.entries(m)) {
         if (typeof v === 'function') { const f = Function.prototype.toString.call(v); if (f.length < 900 && /\{statement:\w+,documentId:\w+,type:\w+,authorizedBankSlipIds:\w+\}/.test(f) && !w.anexar) { w.anexar = v; out.anexar = k; } }
         if (typeof v === 'function' && !w.excluir) { const f = Function.prototype.toString.call(v); if (f.length < 300 && /\.remove\(/.test(f) && /conta-ai-inbox\/v1\/documents\/\$\{\w+\}`\)/.test(f)) { w.excluir = v; out.excluir = k; out.excluirCodigo = f.replace(/\s+/g, ' '); } }
