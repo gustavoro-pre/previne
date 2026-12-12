@@ -1,0 +1,27 @@
+name: Conta Azul - conferir CA_CODE
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/awesome-cray-5a5zxm]
+    paths: [tools/ca-code-check.mjs, .github/workflows/ca-code-check.yml]
+permissions:
+  contents: read
+concurrency:
+  group: conta-azul
+  cancel-in-progress: false
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          CA_CLIENT_ID: ${{ secrets.CA_CLIENT_ID }}
+          CA_CLIENT_SECRET: ${{ secrets.CA_CLIENT_SECRET }}
+          CA_CODE: ${{ secrets.CA_CODE }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null
+          node ca-code-check.mjs

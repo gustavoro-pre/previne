@@ -1,0 +1,38 @@
+name: Conta Azul - CONTA IA (Importações)
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'olhar (só lê) | propor (manda o lote para o OK no portal) | executar (só com o OK)'
+        default: olhar
+      limite:
+        description: máximo de documentos por rodada (executar)
+        default: '100'
+  push:
+    branches: [claude/awesome-cray-5a5zxm]
+    paths: [tools/ca-contaia.mjs, tools/ca-login.mjs, .github/workflows/ca-contaia.yml]
+permissions:
+  contents: read
+concurrency:
+  group: conta-azul-tela
+  cancel-in-progress: false
+jobs:
+  r:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          CA_USUARIO: ${{ secrets.CA_USUARIO }}
+          CA_SENHA: ${{ secrets.CA_SENHA }}
+          CA_TOTP: ${{ secrets.CA_TOTP }}
+          CA_ANEXAR: ${{ vars.CA_ANEXAR }}
+          MODO: ${{ inputs.modo || 'olhar' }}
+          LIMITE: ${{ inputs.limite || '100' }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 firebase-admin@12 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          node ca-contaia.mjs
