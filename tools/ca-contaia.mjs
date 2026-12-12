@@ -167,7 +167,7 @@ if (MODO === 'propor' || MODO === 'diario') {
     else {
       const det = [...L('ANEXAR ao lançamento que o Conta IA já encontrou', A),
         ...L('Para você decidir na tela (o robô não mexe): SEM VÍNCULO — transformar em despesa ou anexar ao "Pago C6"', ativos.filter(x => x.acao === 'avaliar')),
-        ...L('NF-e de produto (entra pelo "Gerar" das notas de compra)', ativos.filter(x => x.acao === 'nfe_pelo_gerar'))].join('\n');
+        ...L('NF-e de produto (o robô procura a compra já gerada pelo nº da nota: ver o lote dos sem vínculo)', ativos.filter(x => x.acao === 'nfe_pelo_gerar'))].join('\n');
       const id = pend?.id || 'contaia_' + agora.slice(0, 10);
       await db.doc('fin_aprov/' + id).set({ dia: agora.slice(0, 10), criadoEm: agora, titulo: `CONTA IA (Importações): anexar ${A.length} documento(s) ao lançamento`, det, fornecedor: 'Vários',
         valor: A.reduce((s, x) => s + (+x.valor || 0), 0), venc: '', categoria: '', motivo: 'Lote (várias ações de uma vez) precisa do seu OK.',
