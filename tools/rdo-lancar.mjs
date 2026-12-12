@@ -249,7 +249,16 @@ try {
         const igual = (a, b) => JSON.stringify(Object.entries(a || {}).sort()) === JSON.stringify(Object.entries(b || {}).sort());
         if (!calc.ok) { r.lancar.parou = 'cálculo falhou'; continue; }
         if (!it.esperado || !igual(r.minutos, it.esperado)) { r.lancar.parou = 'minutos diferentes do esperado'; continue; }
-        if (calc.data.RestricaoRonda) { r.lancar.parou = 'restrição no cálculo'; continue; }
+        if (calc.data.RestricaoRonda && !it.justificativa) { r.lancar.parou = 'restrição no cálculo'; continue; }
+        // justificativa (opcional): { motivoId, texto }. Só é usada se o portal recusar por falta de registro na catraca para este PN.
+        let motivoJust = null;
+        if (it.justificativa) {
+          const ms = await api('GET', 'api/MotivoRestricoes');
+          const lista = ms.ok ? (Array.isArray(ms.data) ? ms.data : []) : [];
+          motivoJust = lista.find(m => m.Id == it.justificativa.motivoId && /CATRACA\s*OFF/i.test(String(m.Descricao || '')));
+          r.lancar.motivo = motivoJust ? { Id: motivoJust.Id, Descricao: motivoJust.Descricao } : { erro: ms.ok ? 'motivo não confere' : ms.msg };
+          if (!motivoJust || !String(it.justificativa.texto || '').trim()) { r.lancar.parou = 'motivo da justificativa não confere'; continue; }
+        }
         if (!al || al.Status != 50) { r.lancar.parou = 'alocação não aprovada'; continue; }
         if (pol.ok && pol.data.BloquearNovosApontamentos) { r.lancar.parou = 'OM bloqueada para apontar'; continue; }
         const listar = async () => { const x = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: 1, PageSize: 500 }); if (!x.ok) throw new Error('lista de RDS: ' + x.msg); return (x.data && x.data.RDSs) || []; };
@@ -283,12 +292,24 @@ try {
         if (!mc.corpo) { r.lancar.parou = 'não consegui montar o pedido de gravação'; continue; }
         const ap = mc.corpo.Apontamentos;
         if (ap.length !== 1 || ap[0].Apontamentos.length !== 1 || ap[0].Apontamentos[0].Pessoa_Id != pessoaId || !igual(Object.fromEntries(ap[0].Apontamentos[0].TiposHoras.map(t => [t.TipoHoraCodigo, t.QuantidadeMinutos])), it.esperado)) { r.lancar.parou = 'pedido montado não confere (pessoa ou minutos)'; continue; }
-        const gv = await p.evaluate(params => new Promise(res => {
+        const gravarCorpo = corpo => p.evaluate(params => new Promise(res => {
           const tk = (JSON.parse(localStorage.getItem('AuthToken') || '{}') || {}).access_token;
           $.ajax({ url: '/api/documentos/Apontamentos', method: 'POST', cache: false, crossDomain: true, data: params, headers: { Authorization: 'Bearer ' + tk, 'Idempotency-Key': crypto.randomUUID() },
-            success: d => res({ ok: true, data: d }), error: x => res({ ok: false, status: x.status, msg: String(x.responseText || '').slice(0, 3000) }) });
-        }), mc.corpo);
+            success: d => res({ ok: true, data: d }), error: x => res({ ok: false, status: x.status, json: x.responseJSON || null, msg: String(x.responseText || '').slice(0, 3000) }) });
+        }), corpo);
+        let gv = await gravarCorpo(mc.corpo);
         r.lancar.gravar = gv;
+        if (!gv.ok && motivoJust) {
+          const er = (gv.json && Array.isArray(gv.json.ErrosRonda)) ? gv.json.ErrosRonda : [];
+          r.lancar.errosRonda = er;
+          const meu = er.filter(x => String(x.PN) === String(it.pn));
+          if (er.length !== 1 || meu.length !== 1 || !/n[ãa]o existe registro na catraca/i.test(String(meu[0].Mensagem || ''))) { r.lancar.parou = 'portal recusou por outro motivo (não é falta de registro na catraca)'; continue; }
+          const a0 = mc.corpo.Apontamentos[0].Apontamentos[0];
+          Object.assign(a0, { RestricaoRonda: meu[0].Mensagem, MarcacoesRonda: meu[0].MarcacoesRonda, MotivoRestricao_Id: parseInt(motivoJust.Id), TextoJustificativa: String(it.justificativa.texto).trim() });
+          r.lancar.etapa = 'gravar com justificativa';
+          gv = await gravarCorpo(mc.corpo);
+          r.lancar.gravarJustificado = gv;
+        }
         if (!gv.ok) { r.lancar.parou = 'portal recusou a gravação'; continue; }
         const depois = await listar();
         const ids0 = new Set(antes.map(x => x.Id));
