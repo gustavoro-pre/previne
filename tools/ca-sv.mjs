@@ -46,7 +46,7 @@ export async function analisarSemVinculo(db, itens, feitos = {}) {
   const idsIguais = conf.includes(200);
   log('parcelas da caixa encontradas na API oficial:', conf.join(',') || 'nenhuma para testar', '→', idsIguais ? 'mesmos ids' : 'NÃO confirmado');
 
-  const sv = itens.filter(x => x.acao === 'avaliar');
+  const sv = itens.filter(x => x.acao === 'avaliar' || x.acao === 'nfe_pelo_gerar');
   if (!sv.length) return { idsIguais, itens: [] };
   const datas = sv.flatMap(x => [x.det?.competencia, ...(x.det?.parcelas || []).map(p => p.venc), dia(x.criadoEm)]).filter(Boolean).sort();
   const hoje = new Date().toISOString().slice(0, 10);
@@ -73,6 +73,15 @@ export async function analisarSemVinculo(db, itens, feitos = {}) {
     const cats = {}; for (const c of doForn) for (const k of (c.categorias || [])) if (!/desconto/i.test(k.nome)) cats[k.id] = cats[k.id] || { id: k.id, nome: k.nome, n: 0 }, cats[k.id].n++;
     const cat = Object.values(cats).sort((a, b) => b.n - a.n)[0] || (d.categorias?.[0]?.id ? { id: d.categorias[0].id, nome: d.categorias[0].nome, n: 0, daNota: true } : null);
     const pj = PJ.test(sem(nome));
+    // NF-e de produto: a compra gerada vira "Compra de produto N (NFe <número>-<série>)". Acha pelo número da nota (+ fornecedor).
+    if (it.acao === 'nfe_pelo_gerar') {
+      const rx = it.nf ? new RegExp('NF-?e\\s*0*' + it.nf + '(?!\\d)', 'i') : null;
+      const L = rx ? hist.concat(contas).filter((c, i, a) => rx.test(c.descricao || '') && a.findIndex(y => y.id === c.id) === i && (mesmoNome(nome, c.fornecedor?.nome || '') || !nome)) : [];
+      if (L.length) { L.sort((a, b) => String(a.data_vencimento).localeCompare(String(b.data_vencimento)));
+        Object.assign(r, { proposta: 'anexar', parcelaId: L[0].id, lancamento: `${L[0].descricao || ''} · venc. ${L[0].data_vencimento} · ${L[0].status_traduzido || L[0].status || ''}${L.length > 1 ? ` (1ª de ${L.length} parcelas)` : ''}`, podeExecutar: idsIguais, nfe: true }); }
+      else Object.assign(r, { proposta: 'decidir', motivo: it.nf ? 'NF-e sem compra gerada no Conta Azul (Gerar nas notas de compra ou importar o XML)' : 'NF-e sem número legível', nfe: true });
+      out.push(r); continue;
+    }
     if (cand.length === 1) Object.assign(r, { proposta: 'anexar', parcelaId: cand[0].id, lancamento: `${cand[0].descricao || ''} · venc. ${cand[0].data_vencimento} · ${cand[0].status_traduzido || cand[0].status || ''}`, podeExecutar: idsIguais });
     else if (cand.length > 1) Object.assign(r, { proposta: 'decidir', motivo: `${cand.length} lançamentos com o mesmo fornecedor e valor` });
     else if (agrup.length) Object.assign(r, { proposta: 'decidir', motivo: 'mês já conciliado pelo extrato ("Pago C6"): anexar ao lançamento agrupado', lancamento: agrup.slice(0, 2).map(c => `${c.descricao} · ${c.data_vencimento} · R$ ${c.total}`).join(' | ') });
@@ -87,7 +96,7 @@ export async function analisarSemVinculo(db, itens, feitos = {}) {
     out.push(r);
   }
   const conta = (a, f) => a.reduce((o, x) => { const k = f(x); o[k] = (o[k] || 0) + 1; return o; }, {});
-  log('propostas:', JSON.stringify(conta(out, x => x.proposta)), '| motivos (decidir):', JSON.stringify(conta(out.filter(x => x.motivo), x => x.motivo.replace(/\d+/g, 'n').slice(0, 40))));
+  log('propostas:', JSON.stringify(conta(out, x => (x.nfe ? 'nfe_' : '') + x.proposta)), '| motivos (decidir):', JSON.stringify(conta(out.filter(x => x.motivo), x => x.motivo.replace(/\d+/g, 'n').slice(0, 40))));
   log('formato do detalhe:', JSON.stringify(conta(sv, x => (x.det?.campos?.parcela || '-') + ' / ' + (x.det?.campos?.categoria || '-'))));
   return { idsIguais, itens: out, interAchado: !!inter };
 }

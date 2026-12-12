@@ -13,15 +13,17 @@ if (sv) await db.doc('config_priv/contaia_sv').set({ geradoEm: agora, ...sv });
 if (sv && MODO === 'propor_sv' && sv.itens.length) {
   const R = x => `${x.data ? x.data.split('-').reverse().join('/') : ''} · ${x.tipo || '?'} · ${x.fornecedor || '?'}${x.nf ? ' · NF ' + x.nf : ''} · ${x.valor == null ? 'sem valor' : 'R$ ' + x.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`;
   const G = (t, a, f) => a.length ? [t + ` (${a.length}):`, ...a.map(x => '• ' + R(x) + (f ? ' → ' + f(x) : ''))] : [];
-  const P = k => sv.itens.filter(x => x.proposta === k);
-  const det = [...G('ANEXAR ao lançamento que já existe (mesmo fornecedor e valor)', P('anexar'), x => x.lancamento),
+  const lsv = (await db.collection('fin_aprov').where('origem', '==', 'robô ca-contaia sv').get()).docs.map(d => ({ id: d.id, ...d.data() })), pend = lsv.find(l => l.status === 'pendente');
+  const jaDecididos = new Set(lsv.filter(l => l.status !== 'pendente').flatMap(l => Object.keys(l.propostas || {})));
+  const P = k => sv.itens.filter(x => x.proposta === k && !jaDecididos.has(x.extractionId));
+  const det = [...G('ANEXAR ao lançamento que já existe (mesmo fornecedor e valor, ou mesmo nº da NF-e)', P('anexar'), x => x.lancamento),
     ...G('CRIAR DESPESA', P('criar'), x => `${x.categoria} · conta ${x.contaNome} · venc. ${x.vencimento.split('-').reverse().join('/')}`),
     ...G('PARA VOCÊ DECIDIR (o robô não mexe)', P('decidir'), x => x.motivo + (x.lancamento ? ' [' + x.lancamento + ']' : ''))].join('\n');
   const ids = [...P('anexar'), ...P('criar')].map(x => x.extractionId), h = crypto.createHash('sha1').update(det).digest('hex').slice(0, 16);
-  const lsv = (await db.collection('fin_aprov').where('origem', '==', 'robô ca-contaia sv').get()).docs.map(d => ({ id: d.id, ...d.data() })), pend = lsv.find(l => l.status === 'pendente');
-  if (pend?.hash === h) console.log('[sem vínculo] proposta pendente já está igual');
+  if (!ids.length) console.log('[sem vínculo] nada novo com ação');
+  else if (pend?.hash === h) console.log('[sem vínculo] proposta pendente já está igual');
   else {
-    const id = pend?.id || 'contaia_sv_' + agora.slice(0, 10);
+    const id = pend?.id || 'contaia_sv_' + agora.slice(0, 16).replace(/[-:T]/g, '');
     await db.doc('fin_aprov/' + id).set({ dia: agora.slice(0, 10), criadoEm: agora, titulo: `CONTA IA: ${P('anexar').length} para anexar e ${P('criar').length} despesa(s) a criar (documentos sem vínculo)`, det, fornecedor: 'Vários',
       valor: [...P('anexar'), ...P('criar')].reduce((s, x) => s + (x.valor || 0), 0), venc: '', categoria: '', motivo: 'Lote (várias ações de uma vez) precisa do seu OK.',
       acao: 'Com o seu OK o robô anexa cada documento ao lançamento indicado ou cria a despesa (fornecedor, categoria e conta indicados) e anexa o documento a ela. Os "para decidir" ficam na caixa. Não paga nada.',
