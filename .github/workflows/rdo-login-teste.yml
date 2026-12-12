@@ -8,6 +8,9 @@ on:
       dominio_4300:
         description: Domínio do login da 4300
         default: AMERICAS
+      modo:
+        description: "login = entra nas duas matrículas; olhar = só abre a tela de login, sem digitar nada"
+        default: login
 permissions:
   contents: read
 jobs:
@@ -26,6 +29,7 @@ jobs:
           RDO_4300_SENHA: ${{ secrets.RDO_4300_SENHA }}
           DOMINIO_4200: ${{ inputs.dominio_4200 }}
           DOMINIO_4300: ${{ inputs.dominio_4300 }}
+          MODO: ${{ inputs.modo }}
         run: |
           cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
           node rdo-login-teste.mjs

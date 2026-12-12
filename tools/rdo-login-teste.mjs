@@ -10,6 +10,18 @@ const MATS = [
 ];
 const b = await chromium.launch();
 let falhas = 0;
+// MODO=olhar: só abre a tela de login e lista o que aparece (textos curtos, campos, botões). Não digita nem clica em nada.
+if (process.env.MODO === 'olhar') {
+  const p = await (await b.newContext({ locale: 'pt-BR', timezoneId: 'America/Sao_Paulo' })).newPage();
+  const r = await p.goto(URL0, { waitUntil: 'networkidle', timeout: 60000 });
+  console.log('HTTP', r ? r.status() : '?', '· título:', await p.title(), '· página:', new URL(p.url()).pathname);
+  const linhas = (await p.locator('body').innerText()).split('\n').map(x => x.trim()).filter(x => x && x.length <= 140);
+  console.log('textos curtos visíveis:'); linhas.slice(0, 60).forEach(x => console.log('  ' + x));
+  const campos = await p.locator('input, select, button').evaluateAll(es => es.map(e => `${e.tagName.toLowerCase()} type=${e.type || ''} name=${e.name || ''} id=${e.id || ''} visível=${!!(e.offsetWidth || e.offsetHeight)}`));
+  console.log('campos e botões:'); campos.forEach(x => console.log('  ' + x));
+  console.log('frames:', p.frames().length);
+  await b.close(); process.exit(0);
+}
 for (const { mat, dom } of MATS) {
   const U = process.env[`RDO_${mat}_USUARIO`], S = process.env[`RDO_${mat}_SENHA`];
   console.log(`\n== Matrícula ${mat} (domínio ${dom}) ==`);
@@ -33,8 +45,8 @@ for (const { mat, dom } of MATS) {
     if (naLogin) {
       falhas++;
       console.log('entrou: NÃO (continua na tela de login)');
-      const msg = (txt.match(/(password|senha|username|usuário|invalid|inválid|incorrect|incorret|locked|bloquead|denied|negad|expired|expirad|session|sessão)[^\n]{0,120}/i) || ['nenhuma mensagem reconhecida'])[0];
-      console.log('mensagem na tela:', msg);
+      const curtas = txt.split('\n').map(x => x.trim()).filter(x => x && x.length <= 140);
+      console.log('textos curtos na tela depois do Logon:'); curtas.slice(0, 40).forEach(x => console.log('  ' + x));
     } else {
       console.log('entrou: SIM · página:', caminho);
       // espera o app SAPUI5 carregar o cabeçalho
