@@ -8,8 +8,10 @@ import { novoContexto, entrar, clicarSeguro, salvarRestrito } from './rdo-comum.
 const MAT = process.env.MATRICULA || '4300';
 const OM = (process.env.OM || '').trim(); // opcional: OM a abrir (vai só para o arquivo restrito)
 const rede = [], telas = [], prints = [];
-let capturar = false, totalBytes = 0;
-const segredos = [process.env[`RDO_${MAT}_USUARIO`], process.env[`RDO_${MAT}_SENHA`]].filter(Boolean);
+let capturar = false, logado = false, totalBytes = 0;
+const segredos = [process.env[`RDO_${MAT}_USUARIO`], process.env[`RDO_${MAT}_SENHA`]].filter(Boolean)
+  .flatMap(x => [x, encodeURIComponent(x), encodeURIComponent(x).replace(/%20/g, '+'), JSON.stringify(x).slice(1, -1), Buffer.from(x).toString('base64')]);
+const LOGIN = /login|logon|auth|senha|password|token/i;
 const limpa = s => { let t = String(s || ''); for (const x of segredos) t = t.split(x).join('***'); return t; };
 
 const b = await chromium.launch();
@@ -17,7 +19,7 @@ const ctx = await novoContexto(b);
 const p = await ctx.newPage();
 p.on('request', r => {
   if (!capturar || !['xhr', 'fetch'].includes(r.resourceType())) return;
-  rede.push({ t: Date.now(), metodo: r.method(), url: limpa(r.url()), corpo: limpa(r.postData() || '').slice(0, 6000), cab: Object.fromEntries(Object.entries(r.headers()).filter(([k]) => /content-type|x-csrf|accept|sap|odata|dataservice/i.test(k))) });
+  rede.push({ t: Date.now(), metodo: r.method(), url: limpa(r.url()), corpo: (!logado || LOGIN.test(r.url())) ? '(omitido: chamada de login)' : limpa(r.postData() || '').slice(0, 6000), cab: Object.fromEntries(Object.entries(r.headers()).filter(([k]) => /content-type|x-csrf|accept|sap|odata|dataservice/i.test(k))) });
 });
 p.on('response', async r => {
   if (!capturar || !['xhr', 'fetch'].includes(r.request().resourceType())) return;
@@ -48,7 +50,7 @@ async function clicarTexto(re, rotulo) {
 let ok = false;
 try {
   capturar = true; // desde o início; usuário e senha são trocados por *** antes de gravar
-  ok = await entrar(p, MAT);
+  ok = await entrar(p, MAT); logado = ok;
   console.log('entrou:', ok ? 'SIM' : 'NÃO');
   if (ok) {
     await foto('inicio');
