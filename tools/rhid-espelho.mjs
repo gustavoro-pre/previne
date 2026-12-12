@@ -5,10 +5,10 @@ import { chromium } from 'playwright';
 import { lerRestrito, salvarRestrito } from './rdo-comum.mjs';
 const U = process.env.RHID_USUARIO, S = process.env.RHID_SENHA, LOTE = /^lote-espelho[\w.-]*\.json$/.test(process.env.LOTE || '') ? process.env.LOTE : 'lote-espelho.json';
 const lote = JSON.parse((await lerRestrito(LOTE)) || '{"pessoas":[]}');
-const b = await chromium.launch(); const ctx = await b.newContext({ locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', acceptDownloads: true }); const p = await ctx.newPage();
+const b = await chromium.launch(); const ctx = await b.newContext({ locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', acceptDownloads: true }); let p = await ctx.newPage();
 const out = { gerado: new Date().toISOString(), lote: LOTE, pessoas: [] };
 const chamadas = [];
-p.on('request', r => { const u = new URL(r.url()); if (/rhid\.com\.br/.test(u.host) && !/\.(js|css|png|svg|woff2?|html)$/.test(u.pathname)) chamadas.push(r.method() + ' ' + u.pathname); });
+const escuta = pg => pg.on('request', r => { const u = new URL(r.url()); if (/rhid\.com\.br/.test(u.host) && !/\.(js|css|png|svg|woff2?|html)$/.test(u.pathname)) chamadas.push(r.method() + ' ' + u.pathname); }); escuta(p);
 const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
 const grupo = rot => p.locator('.form-group, div').filter({ has: p.locator('label', { hasText: new RegExp('^\\s*' + rot + '\\s*$') }) }).last();
 try {
@@ -17,6 +17,7 @@ try {
   await p.getByRole('button', { name: /entrar/i }).click(); await p.waitForTimeout(8000);
   for (const q of lote.pessoas || []) {
     const reg = { busca: q.busca, de: q.de, ate: q.ate }; chamadas.length = 0;
+    if (out.pessoas.length) { await p.close().catch(() => {}); p = await ctx.newPage(); escuta(p); }
     try {
       await p.goto('https://www.rhid.com.br/v2/#/processamento_espelho', { waitUntil: 'networkidle' }); await p.waitForTimeout(4000);
       const g = grupo('Funcionários'); const inp = g.locator('input.ui-select-search, input[type="search"]').first();
