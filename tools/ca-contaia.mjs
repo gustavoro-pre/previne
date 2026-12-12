@@ -1,13 +1,14 @@
 // Conta Azul › Importações (CONTA IA): o robô entra sozinho (ca-login.mjs), lê os documentos e monta o lote pelas regras da rotina (Passo 1b).
 // MODO=olhar     só lê: grava o plano em config_priv/contaia_plano (só a conta de serviço lê) e mostra contagens no log.
-// MODO=propor    igual + cria/atualiza fin_aprov/contaia_lote (aba Aprovações do Financeiro) para o Gustavo dar o OK.
-// MODO=executar  só se fin_aprov/contaia_lote estiver 'aprovado' e o plano for o mesmo aprovado: anexa ao lançamento os documentos
-//                que o Conta IA já ligou (hasLink) e marca como resolvidos; exclui da caixa os duplicados cujo original foi anexado (OK do Gustavo 12/12). Não cria despesa. Estado em config_priv/contaia_estado (retoma sem duplicar).
+// MODO=propor    cria/atualiza UM lote pendente em fin_aprov/contaia_<data> (aba Aprovações do Financeiro) com os documentos novos para anexar.
+// MODO=executar  anexa ao lançamento (pela própria função do botão "Anexar ao lançamento") só o que está em lote APROVADO, marca como resolvido
+//                e fecha o lote; exclui da caixa os repetidos (mesmo fornecedor + valor + mesmo lançamento ou nº de NF; OK geral do Gustavo 12/12). Não cria despesa.
+// MODO=diario    executar e depois propor (agendado 07h40 e 13h40). Estado em config_priv/contaia_estado (feitos com a chave, falhas permanentes).
 // Se a função da tela não for encontrada (o Conta Azul mudou o código), o robô não executa nada e avisa no log.
 // Repositório público: o log só mostra contagens e endereços de API (sem nomes nem valores).
 import admin from 'firebase-admin'; import crypto from 'crypto'; import { caEntrar } from './ca-login.mjs';
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA || '{}')) });
-const db = admin.firestore(), MODO = (process.env.MODO || 'olhar').trim(), LIMITE = +process.env.LIMITE || 100;
+const db = admin.firestore(), MODO = (process.env.MODO || 'olhar').trim().toLowerCase(), LIMITE = +process.env.LIMITE || 100;
 const SVC = 'https://services.contaazul.com/conta-ai-inbox/v1', TELA = 'https://pro.contaazul.com/#/ca/conta-ia/captura';
 const conta = (a, f) => a.reduce((o, x) => { const k = f(x); o[k] = (o[k] || 0) + 1; return o; }, {});
 const molde = u => { try { const x = new URL(u); return x.hostname.replace('.contaazul.com', '') + x.pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\/\d{3,}/g, '/:n'); } catch { return '?'; } };
@@ -96,56 +97,65 @@ console.log('plano gravado (config_priv/contaia_plano)');
 // 4) Proposta para o OK do Gustavo (aba Aprovações do Financeiro)
 const brl = v => v == null ? 'sem valor' : 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
 const dt = v => { try { return new Date(v).toISOString().slice(0, 10).split('-').reverse().join('/'); } catch { return ''; } };
-if (MODO === 'propor') {
-  const ref = db.doc('fin_aprov/contaia_lote'), ex = (await ref.get()).data();
-  if (ex && ex.status !== 'pendente' && ex.hash === hash) console.log('lote igual ao já decidido (' + ex.status + '): nada alterado');
-  else {
-    const A = ativos.filter(x => x.acao === 'anexar'), L = (t, a) => a.length ? [t + ` (${a.length}):`, ...a.map(x => `• ${dt(x.criadoEm)} · ${x.tipo || '?'} · ${x.fornecedor || x.titulo || '?'} · ${brl(x.valor)}${x.categoria ? ' · ' + x.categoria : ''}`)] : [];
-    const det = [...L('ANEXAR ao lançamento que o Conta IA já encontrou', A), ...L('DUPLICADOS: EXCLUIR da caixa de Importações depois que o original for anexado (OK do Gustavo no chat, 12/12; o lançamento não é mexido)', ativos.filter(x => x.acao === 'duplicado')),
-      ...L('NF-e de produto (entra pelo "Gerar" das notas de compra; nada a fazer aqui)', ativos.filter(x => x.acao === 'nfe_pelo_gerar')),
-      ...L('SEM VÍNCULO: ficam para decidir (transformar em despesa ou anexar ao "Pago C6")', ativos.filter(x => x.acao === 'avaliar'))].join('\n');
-    await ref.set({ dia: agora.slice(0, 10), criadoEm: agora, titulo: `Lote da CONTA IA (Importações): anexar ${A.length} e excluir ${ativos.filter(x => x.acao === 'duplicado').length} duplicado(s)`, det, fornecedor: 'Vários',
-      valor: A.reduce((s, x) => s + (+x.valor || 0), 0), venc: '', categoria: '', motivo: 'Lote (várias ações de uma vez) precisa do seu OK.',
-      acao: `O robô anexa os ${A.length} documentos ao lançamento já existente e marca como resolvidos; depois exclui da caixa de Importações os duplicados cujo original já foi anexado. Não cria despesa e não mexe em lançamento. Os demais ficam listados para decidir.`,
-      status: 'pendente', hash, ids: A.map(x => x.extractionId), idsExcluir: ativos.filter(x => x.acao === 'duplicado').map(x => x.extractionId), origem: 'robô ca-contaia' });
-    console.log('proposta gravada em fin_aprov/contaia_lote (aguarda o OK no portal):', A.length, 'para anexar');
-  }
-}
+const ehLote = d => d.origem === 'robô ca-contaia' || d.id === 'contaia_lote';
+const lotes = (await db.collection('fin_aprov').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(ehLote);
+const estRef = db.doc('config_priv/contaia_estado'), est = (await estRef.get()).data() || {}; est.feitos ||= {}; est.falhas ||= {};
+const naCaixa = new Set(ativos.map(x => x.extractionId));
 
-// 5) Execução (só com o OK e com o mesmo plano)
-if (MODO === 'executar') {
-  const ap = (await db.doc('fin_aprov/contaia_lote').get()).data();
-  if (!ap || ap.status !== 'aprovado') { console.log('lote sem OK no portal (status: ' + (ap?.status || 'inexistente') + '): nada executado'); await ca.fechar(); process.exit(0); }
-  if (ap.hash !== hash) console.log('atenção: a lista mudou desde a aprovação; só executo os itens que já estavam no lote aprovado');
-  const estRef = db.doc('config_priv/contaia_estado'), est = (await estRef.get()).data() || { feitos: {} };
-  const aprovados = new Set(ap.ids || []);
-  const fila = ativos.filter(x => x.acao === 'anexar' && !est.feitos[x.extractionId] && aprovados.has(x.extractionId)).slice(0, LIMITE);
+// 5) Execução: anexa só o que está em lote APROVADO no portal; exclui repetidos (OK geral do Gustavo no chat, 12/12).
+if (MODO === 'executar' || MODO === 'diario') {
+  const aprov = lotes.filter(l => l.status === 'aprovado'), aprovados = new Set(aprov.flatMap(l => l.ids || []));
+  console.log('lotes aprovados aguardando execução:', aprov.length, '| itens:', aprovados.size);
+  const fila = ativos.filter(x => x.acao === 'anexar' && !est.feitos[x.extractionId] && !est.falhas[x.extractionId] && aprovados.has(x.extractionId)).slice(0, LIMITE);
   let ok = 0, erro = 0;
   for (const it of fila) {
     let res = await anexar(it);
     if (res.sessao) { if (!(await ca.reentrar())) { console.log('sessão caiu e o relogin falhou: parei'); break; } await ca.p.evaluate(u => { location.href = u; }, TELA); await ca.p.waitForTimeout(8000); ferr = await acharFuncoes(); res = await anexar(it); }
     if (res.ok) { ok++; est.feitos[it.extractionId] = { em: new Date().toISOString(), como: res.como, chave: it.chave, chaveNF: it.chaveNF }; await estRef.set(est); }
-    else { erro++; console.log('falhou 1 item:', res.etapa); if (erro >= 3) { console.log('3 falhas: parei para não insistir'); break; } }
+    else { erro++; console.log('falhou 1 item:', res.etapa); if (/404/.test(res.etapa)) { est.falhas[it.extractionId] = { em: new Date().toISOString(), etapa: 'lançamento não existe mais (404)' }; await estRef.set(est); } if (erro >= 3) { console.log('3 falhas: parei para não insistir'); break; } }
   }
-  // Duplicados: exclui o documento repetido da caixa de Importações só se o original já foi anexado e o documento tem só essa extração.
-  // Lote aprovado antes da regra dos duplicados: vale o OK do Gustavo no chat (12/12) para os duplicados de originais que estão no lote aprovado.
-  // Repetidos (OK geral do Gustavo no chat, 12/12): exclui se o original foi anexado pelo robô, já tinha anexo de hoje, ou continua na caixa (fica um).
-  // Itens que estavam na seção DUPLICADOS do lote aprovado (mesma data, tipo, fornecedor e valor) continuam sendo repetidos, mesmo que o original já tenha saído da caixa.
-  const secDup = ((ap.det || '').split(/\n(?=[A-Z])/).find(x => x.startsWith('DUPLICADOS')) || '').split('\n').filter(x => x.startsWith('•')).map(x => x.slice(2).split(' · ').slice(0, 4).join(' · '));
-  const cont = {}; secDup.forEach(k => cont[k] = (cont[k] || 0) + 1);
+  // Itens listados como DUPLICADOS num lote aprovado (mesma data, tipo, fornecedor e valor) continuam repetidos mesmo depois que o original sai da caixa.
+  const cont = {}; for (const l of aprov.concat(lotes.filter(l => l.status === 'feito'))) ((l.det || '').split(/\n(?=[A-Z])/).find(x => x.startsWith('DUPLICADOS')) || '').split('\n').filter(x => x.startsWith('•')).forEach(x => { const k = x.slice(2).split(' · ').slice(0, 4).join(' · '); cont[k] = (cont[k] || 0) + 1; });
   for (const it of ativos.filter(x => x.acao === 'anexar' && !aprovados.has(x.extractionId))) { const k = [dt(it.criadoEm), it.tipo || '?', it.fornecedor || it.titulo || '?', brl(it.valor)].join(' · '); if (cont[k] > 0) { cont[k]--; it.acao = 'duplicado'; it.duplicadoDe = 'lote-aprovado'; } }
-  const naCaixa = new Set(ativos.map(x => x.extractionId)); let ex = 0;
+  // Repetido: mesmo fornecedor + valor + (mesmo lançamento OU mesmo nº de NF). Exclui o extra se o original foi anexado, já tinha anexo de hoje, ou continua na caixa (fica um).
+  let ex = 0;
   for (const it of ativos.filter(x => x.acao === 'duplicado' && !est.feitos[x.extractionId] && (est.feitos[x.duplicadoDe] || ['anexo-de-hoje', 'lote-aprovado'].includes(x.duplicadoDe) || naCaixa.has(x.duplicadoDe)))) {
     if (erro >= 3 || ex + ok >= LIMITE) break;
-    const doc = docs.find(d => d.id === it.docId); if (!doc || (doc.statements || []).length !== 1) { console.log('duplicado com mais de uma extração: pulei'); continue; }
-    if (!ferr.excluirConfirmado) { console.log('endereço de excluir não confirmado no código da tela: duplicados não excluídos'); break; }
-    const d = await ca.api('DELETE', `${SVC}/documents/${it.docId}`); const r = { ok: d.status < 300, etapa: 'excluir ' + d.status };
-    if (r.ok) { ex++; est.feitos[it.extractionId] = { em: new Date().toISOString(), como: 'excluído (duplicado de ' + it.duplicadoDe + ')' }; await estRef.set(est); } else { erro++; console.log('falhou excluir 1 duplicado:', r.etapa); }
+    const doc = docs.find(d => d.id === it.docId); if (!doc || (doc.statements || []).length !== 1) { console.log('repetido com mais de uma extração: pulei'); continue; }
+    if (!ferr.excluirConfirmado) { console.log('endereço de excluir não confirmado no código da tela: repetidos não excluídos'); break; }
+    const d = await ca.api('DELETE', `${SVC}/documents/${it.docId}`);
+    if (d.status < 300) { ex++; est.feitos[it.extractionId] = { em: new Date().toISOString(), como: 'excluído (repetido de ' + it.duplicadoDe + ')' }; await estRef.set(est); } else { erro++; console.log('falhou excluir 1 repetido:', d.status); }
   }
-  console.log('duplicados excluídos nesta rodada:', ex);
-  const resto = ativos.filter(x => ['anexar', 'duplicado'].includes(x.acao) && !est.feitos[x.extractionId]).length;
-  console.log('anexados nesta rodada:', ok, '| falhas:', erro, '| faltam:', resto);
-  await db.doc('fin_aprov/contaia_lote').update({ executadoEm: new Date().toISOString(), resultado: `Feitos ${Object.keys(est.feitos).length} (anexados + duplicados excluídos); faltam ${resto}.`, ...(resto === 0 ? { status: 'feito' } : {}) });
+  console.log('anexados nesta rodada:', ok, '| repetidos excluídos:', ex, '| falhas:', erro);
+  // Fecha os lotes aprovados: cada item anexado, saiu da caixa ou tem falha permanente.
+  for (const l of aprov) {
+    const ids = l.ids || [], feitos = ids.filter(x => est.feitos[x] || !naCaixa.has(x)).length, fal = ids.filter(x => est.falhas[x] && naCaixa.has(x) && !est.feitos[x]).length, falta = ids.length - feitos - fal;
+    await db.doc('fin_aprov/' + l.id).update({ executadoEm: new Date().toISOString(), resultado: `Anexados ${feitos} de ${ids.length}` + (fal ? `; ${fal} com lançamento que não existe mais (decidir na mão)` : '') + (falta ? `; faltam ${falta}` : '') + '.', ...(falta === 0 ? { status: 'feito' } : {}) });
+  }
+}
+
+// 4) Proposta para o OK do Gustavo (aba Aprovações do Financeiro): só os documentos novos para anexar; um lote pendente por vez.
+if (MODO === 'propor' || MODO === 'diario') {
+  const jaEmLote = new Set(lotes.filter(l => ['aprovado', 'feito', 'recusado'].includes(l.status)).flatMap(l => l.ids || []));
+  const A = ativos.filter(x => x.acao === 'anexar' && !est.feitos[x.extractionId] && !est.falhas[x.extractionId] && !jaEmLote.has(x.extractionId));
+  const pend = lotes.find(l => l.status === 'pendente');
+  const L = (t, a) => a.length ? [t + ` (${a.length}):`, ...a.map(x => `• ${dt(x.criadoEm)} · ${x.tipo || '?'} · ${x.fornecedor || x.titulo || '?'} · ${brl(x.valor)}${x.categoria ? ' · ' + x.categoria : ''}`)] : [];
+  if (!A.length) { console.log('nada novo para anexar: nenhuma proposta'); if (pend) await db.doc('fin_aprov/' + pend.id).update({ status: 'recusado', nota: 'Sem itens: substituído pelo robô.', decididoEm: agora, decididoPor: 'robô' }); }
+  else {
+    const hA = crypto.createHash('sha1').update(A.map(x => x.extractionId).sort().join(',')).digest('hex').slice(0, 16);
+    if (pend && pend.hash === hA) console.log('proposta pendente já está igual: nada alterado');
+    else {
+      const det = [...L('ANEXAR ao lançamento que o Conta IA já encontrou', A),
+        ...L('Para você decidir na tela (o robô não mexe): SEM VÍNCULO — transformar em despesa ou anexar ao "Pago C6"', ativos.filter(x => x.acao === 'avaliar')),
+        ...L('NF-e de produto (entra pelo "Gerar" das notas de compra)', ativos.filter(x => x.acao === 'nfe_pelo_gerar'))].join('\n');
+      const id = pend?.id || 'contaia_' + agora.slice(0, 10);
+      await db.doc('fin_aprov/' + id).set({ dia: agora.slice(0, 10), criadoEm: agora, titulo: `CONTA IA (Importações): anexar ${A.length} documento(s) ao lançamento`, det, fornecedor: 'Vários',
+        valor: A.reduce((s, x) => s + (+x.valor || 0), 0), venc: '', categoria: '', motivo: 'Lote (várias ações de uma vez) precisa do seu OK.',
+        acao: `O robô anexa os ${A.length} documentos ao lançamento que o Conta IA já encontrou e marca como resolvidos (na próxima rodada, 07h40 ou 13h40). Não cria despesa e não mexe em valores. Repetidos são excluídos da caixa sozinhos (seu OK de 12/12).`,
+        status: 'pendente', hash: hA, ids: A.map(x => x.extractionId), origem: 'robô ca-contaia' });
+      console.log('proposta gravada em fin_aprov/' + id + ' (aguarda o OK no portal):', A.length, 'para anexar');
+    }
+  }
 }
 await ca.fechar();
 

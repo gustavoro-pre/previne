@@ -1,9 +1,6 @@
 name: Conta Azul - conferir CA_CODE
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/awesome-cray-5a5zxm]
-    paths: [tools/ca-code-check.mjs, .github/workflows/ca-code-check.yml]
 permissions:
   contents: read
 concurrency:
