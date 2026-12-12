@@ -21,7 +21,7 @@ export function resumoDetalhe(b = {}) {
   const parc = (Array.isArray(b.installments) ? b.installments : []).map(p => ({ venc: dia(p.dueDate ?? p.expirationDate ?? p.date ?? p.dueDateValue), valor: num(p.value ?? p.amount ?? p.grossValue) }));
   const cat = (Array.isArray(b.categoryRatio) ? b.categoryRatio : []).map(c => ({ id: c.categoryId ?? c.id ?? null, nome: c.categoryName ?? c.name ?? '', valor: num(c.value ?? c.amount) }));
   return { competencia: dia(b.competenceDate), parcelas: parc, cnpj: String(b.negotiatorDocument || '').replace(/\D/g, ''), negociadorId: b.negotiatorId || null,
-    negociador: b.negotiatorName || '', descricao: b.description || '', tipoFin: b.financialType || b.type || '', categorias: cat, linhaDigitavel: !!b.digitableLine,
+    negociador: b.negotiatorName || '', descricao: b.description || '', obs: String(b.observation || '').slice(0, 500), tipoFin: b.financialType || b.type || '', categorias: cat, linhaDigitavel: !!b.digitableLine,
     campos: { parcela: Object.keys((b.installments || [])[0] || {}).join(','), categoria: Object.keys((b.categoryRatio || [])[0] || {}).join(',') } };
 }
 
@@ -75,6 +75,9 @@ export async function analisarSemVinculo(db, itens, feitos = {}) {
     const pj = PJ.test(sem(nome));
     // NF-e de produto: a compra gerada vira "Compra de produto N (NFe <número>-<série>)". Acha pelo número da nota (+ fornecedor).
     if (it.acao === 'nfe_pelo_gerar') {
+      if (!it.nf) { const txt = [it.titulo, d.descricao, d.obs].join(' '), k = (txt.replace(/[\s.\/-]/g, '').match(/\d{44}/) || [])[0];
+        it.nf = k ? String(+k.slice(25, 34)) : ((txt.match(/\bN(?:F-?e|º|o\.?|úmero)\s*[:º°]?\s*0*(\d{3,9})\b/i) || [])[1] || ''); r.nf = it.nf; r.nfDe = k ? 'chave' : it.nf ? 'texto' : 'nenhum';
+        if (!it.nf) r.forma = String(it.titulo || '').replace(/[A-Za-zÀ-ú]+/g, 'a').replace(/\d/g, '9').slice(0, 60); }
       const rx = it.nf ? new RegExp('NF-?e\\s*0*' + it.nf + '(?!\\d)', 'i') : null;
       const L = rx ? hist.concat(contas).filter((c, i, a) => rx.test(c.descricao || '') && a.findIndex(y => y.id === c.id) === i && (mesmoNome(nome, c.fornecedor?.nome || '') || !nome)) : [];
       if (L.length) { L.sort((a, b) => String(a.data_vencimento).localeCompare(String(b.data_vencimento)));
@@ -97,6 +100,7 @@ export async function analisarSemVinculo(db, itens, feitos = {}) {
   }
   const conta = (a, f) => a.reduce((o, x) => { const k = f(x); o[k] = (o[k] || 0) + 1; return o; }, {});
   log('propostas:', JSON.stringify(conta(out, x => (x.nfe ? 'nfe_' : '') + x.proposta)), '| motivos (decidir):', JSON.stringify(conta(out.filter(x => x.motivo), x => x.motivo.replace(/\d+/g, 'n').slice(0, 40))));
+  log('NF-e: número achado por', JSON.stringify(conta(out.filter(x => x.nfe), x => x.nfDe || 'campo')), '| formato do nome dos sem número:', JSON.stringify(out.filter(x => x.nfe && !x.nf).map(x => x.forma)));
   log('formato do detalhe:', JSON.stringify(conta(sv, x => (x.det?.campos?.parcela || '-') + ' / ' + (x.det?.campos?.categoria || '-'))));
   return { idsIguais, itens: out, interAchado: !!inter };
 }
