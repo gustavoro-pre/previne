@@ -55,8 +55,8 @@ if (amostra) {
   const lin = ca.p.getByText(amostra.titulo || amostra.fornecedor || '§', { exact: false }).first();
   if (amostra.titulo && await lin.count()) { await lin.click().catch(() => {}); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(5000); console.log('abriu o documento:', (await ca.p.evaluate(() => location.hash)).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\d{4,}/g, ':n')); }
   else console.log('não achei o documento na tela para abrir');
-  const bts = await ca.p.locator('button, [role=button], [role=menuitem], a').allInnerTexts().catch(() => []);
-  console.log('ações visíveis:', [...new Set(bts.map(x => x.trim()).filter(x => /anexar|transformar|resolv|vincul|lançamento|despesa|ignorar|arquivar|editar|salvar|confirmar|concluir/i.test(x) && x.length < 50))].join(' | '));
+  const bts = await ca.p.locator('button, [role=button], [role=menuitem]').allInnerTexts().catch(() => []);
+  console.log('botões visíveis:', [...new Set(bts.map(x => x.trim().replace(/\s+/g, ' ')).filter(x => x && x.length < 40 && !/\d{2}/.test(x)))].join(' | '));
 }
 // 3) Descoberta: endereços da API da CONTA IA no código da tela (para anexar/transformar pela API em vez de clicar)
 const ends = new Set();
@@ -64,6 +64,10 @@ for (const s of scripts) { const t = await s.text().catch(() => ''); for (const 
 console.log('chamadas que a tela fez:', [...vistos].join(' | ') || 'nenhuma');
 console.log('endereços no código da tela (' + ends.size + '):'); [...ends].filter(e => /conta-ai|extraction|statement|inbox|attach|link/i.test(e) && !/^https?:\/\/(?!services)/.test(e)).slice(0, 80).forEach(e => console.log('  ', e));
 console.log('arquivos de código lidos:', scripts.length);
+if (MODO === 'olhar') { // trechos do código da tela em volta das chamadas de anexar/resolver (código, não dados)
+  const vis = new Set();
+  for (const s of scripts) { const t = await s.text().catch(() => ''); for (const k of ['attachments/link', '/resolved', 'conta-ai-inbox', 'installmentId', 'Anexar ao lan', 'Anexar e editar', 'financial/statements']) { let i = -1, n = 0; while ((i = t.indexOf(k, i + 1)) >= 0 && n++ < 4) { const tr = t.slice(Math.max(0, i - 260), i + 260).replace(/\s+/g, ' '); const h = k + tr.slice(200, 320); if (vis.has(h)) continue; vis.add(h); console.log('### ' + k + ' @ ' + molde(s.url()) + '\n' + tr); } } }
+}
 
 const agora = new Date().toISOString();
 await db.doc('config_priv/contaia_plano').set({ geradoEm: agora, hash, contagens: conta(itens, x => x.acao), itens });
