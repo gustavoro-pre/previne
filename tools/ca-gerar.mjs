@@ -1,0 +1,77 @@
+// Conta Azul › Compras › Notas de compra: "Gerar" a compra a partir da NF-e importada (regra da rotina: natureza Uso e consumo, sem "Informar à Receita";
+// retorno/remessa/devolução/conserto/bonificação/comodato NÃO são compra).
+// MODO=olhar  só lê: lista as notas pendentes (sem compra gerada), lê a natureza da operação no XML, procura no código da tela o endereço que o
+//             botão "Gerar" usa e abre o formulário de UMA nota (sem salvar) para registrar os campos. Grava em config_priv/nfe_gerar_plano.
+// Repositório público: o log só mostra contagens, nomes de campos e endereços de API (sem fornecedores nem valores).
+import admin from 'firebase-admin'; import { caEntrar } from './ca-login.mjs';
+admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA || '{}')) });
+const db = admin.firestore(), MODO = (process.env.MODO || 'olhar').trim().toLowerCase();
+const SVC = 'https://services.contaazul.com', TELA = 'https://pro.contaazul.com/#/ca/compras/notas-de-compras';
+const molde = u => { try { const x = new URL(u); return x.hostname.replace('.contaazul.com', '') + x.pathname.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\d{6,}/g, ':n') + (x.search ? '?' + [...x.searchParams.keys()].join('&') : ''); } catch { return '?'; } };
+const conta = (a, f) => a.reduce((o, x) => { const k = f(x); o[k] = (o[k] || 0) + 1; return o; }, {});
+const NAO_COMPRA = /RETORNO|REMESSA|DEVOLU|CONSERTO|BONIFICA|COMODATO|AMOSTRA|DEMONSTRA|EMPRESTIMO|TRANSFER/i;
+
+const ca = await caEntrar();
+const vistos = new Set();
+ca.p.on('request', r => { const u = r.url(); if (/services\.contaazul\.com/.test(u) && !/\.(js|css|svg|png|woff2?)(\?|$)/.test(u)) vistos.add(r.method() + ' ' + molde(u)); });
+await ca.p.waitForTimeout(3000);
+await ca.p.evaluate(u => { location.href = u; }, TELA); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(8000);
+console.log('tela:', ca.onde(), '| hash:', (await ca.p.evaluate(() => location.hash)).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id'));
+
+// 1) Notas importadas dos últimos 120 dias
+const ini = Date.now() - 120 * 864e5, notas = [];
+for (let pg = 1; pg < 30; pg++) {
+  const r = await ca.api('GET', `${SVC}/app/productinvoice/v1/imported?page=${pg}&pageSize=100&modifiedAfter=${ini}`);
+  if (r.status !== 200) { console.log('lista de notas: status', r.status); break; }
+  const L = r.j?.items || r.j?.content || (Array.isArray(r.j) ? r.j : []); notas.push(...L); if (L.length < 100) break;
+}
+console.log('notas importadas (120 dias):', notas.length, '| status:', JSON.stringify(conta(notas, x => x.status || '?')), '| com compra gerada:', notas.filter(x => x.purchaseId).length);
+console.log('campos da nota:', Object.keys(notas[0] || {}).join(','));
+const pend = notas.filter(x => !x.purchaseId && x.status !== 'CANCELED');
+for (const x of pend) {
+  const chave = String(x.invoiceId || '').replace(/^NFe/, '');
+  const t = await ca.p.evaluate(async c => { const r = await fetch('https://services.contaazul.com/app/invoice/import/purchase/download/' + c + '.xml', { credentials: 'include' }); return r.ok ? r.text() : 'erro ' + r.status; }, chave).catch(() => '');
+  x.natOp = (t.match(/<natOp>([^<]*)/) || [])[1] || (t.startsWith('erro') ? t : '?');
+  x.cfops = [...new Set([...t.matchAll(/<CFOP>(\d+)/g)].map(m => m[1]))];
+  x.itensXml = (t.match(/<det /g) || []).length;
+  x.xmlOk = !t.startsWith('erro') && t.length > 100;
+  x.ehCompra = x.xmlOk && !NAO_COMPRA.test(x.natOp) && !x.cfops.some(c => /^[567]9/.test(c)); // 59xx/69xx = remessas, retornos e outras saídas
+}
+console.log('pendentes:', pend.length, '| XML lido:', pend.filter(x => x.xmlOk).length, '| compra:', pend.filter(x => x.ehCompra).length, '| não é compra:', pend.filter(x => x.xmlOk && !x.ehCompra).length);
+console.log('CFOPs nas pendentes:', JSON.stringify(conta(pend.flatMap(x => x.cfops), c => c)));
+
+// 2) Endereços que o código da tela usa para "gerar" a compra
+const ends = await ca.p.evaluate(async () => {
+  const urls = [...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(u => /\.js(\?|$)/.test(u) && /contaazul/.test(u)))];
+  const out = new Set();
+  for (const u of urls) { const t = await (await fetch(u)).text().catch(() => ''); for (const m of t.matchAll(/[`'"]([^`'"\s]{0,80}(productinvoice|invoice\/import|purchase|compra)[^`'"\s]{0,80})[`'"]/gi)) if (/\//.test(m[1]) && m[1].length < 160) out.add(m[1]); }
+  return { modulos: urls.length, enderecos: [...out].slice(0, 80) };
+});
+console.log('módulos lidos:', ends.modulos, '| endereços com compra/nota:', ends.enderecos.length); for (const e of ends.enderecos) console.log('  ', e);
+
+// 3) Abre o "Gerar" de UMA nota de compra (não salva) e registra os campos do formulário
+const alvo = pend.find(x => x.ehCompra);
+if (alvo) {
+  const n = String(alvo.number || '');
+  const linha = ca.p.locator('tr, [role=row], li').filter({ hasText: n }).first();
+  console.log('linha da nota na tela:', await linha.count());
+  const bt = (await linha.count()) ? linha.getByText(/^\s*Gerar/i).first() : ca.p.getByText(/^\s*Gerar/i).first();
+  if (await bt.count()) {
+    await bt.click().catch(e => console.log('clique Gerar falhou'));
+    await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(7000);
+    console.log('depois do Gerar:', (await ca.p.evaluate(() => location.hash)).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\d{6,}/g, ':n'));
+    const form = await ca.p.evaluate(() => {
+      const vis = e => !!(e.offsetWidth || e.offsetHeight);
+      const lab = [...document.querySelectorAll('label, legend, h1, h2, h3, h4, th')].filter(vis).map(e => e.innerText.trim().replace(/\s+/g, ' ')).filter(t => t && t.length < 50 && !/\d{3}/.test(t));
+      const bts = [...document.querySelectorAll('button, [role=button], [role=switch], input[type=checkbox]')].filter(vis).map(e => (e.innerText || e.getAttribute('aria-label') || e.name || e.type || '').trim().replace(/\s+/g, ' ')).filter(t => t && t.length < 40 && !/\d{3}/.test(t));
+      const ins = [...document.querySelectorAll('input, select, textarea')].filter(vis).map(e => (e.name || e.id || e.placeholder || e.type || '').slice(0, 40));
+      return { rotulos: [...new Set(lab)], botoes: [...new Set(bts)], campos: [...new Set(ins)] };
+    });
+    console.log('rótulos:', form.rotulos.join(' | ')); console.log('botões:', form.botoes.join(' | ')); console.log('campos:', form.campos.join(' | '));
+  } else console.log('botão Gerar não encontrado na tela');
+}
+console.log('chamadas que a tela fez:'); for (const v of vistos) console.log('  ', v);
+await db.doc('config_priv/nfe_gerar_plano').set({ geradoEm: new Date().toISOString(), enderecos: ends.enderecos, chamadas: [...vistos],
+  pendentes: pend.map(x => ({ invoiceId: x.invoiceId, numero: x.number, serie: x.serie, fornecedor: x.recipient || x.issuerName || '', valor: x.value, emissao: x.emission || null, status: x.status, natOp: x.natOp, cfops: x.cfops, itens: x.itensXml, ehCompra: x.ehCompra })) });
+console.log('plano gravado (config_priv/nfe_gerar_plano). Nada foi salvo no Conta Azul.');
+await ca.fechar();
