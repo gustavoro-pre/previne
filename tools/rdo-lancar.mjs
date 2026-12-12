@@ -105,6 +105,8 @@ try {
 finally {
   const n = resultado.itens.length, calc = resultado.itens.filter(x => x.minutos).length;
   console.log(`itens: ${n} · calculados: ${calc} · com problema: ${n - calc}`);
+  // log público: só a etapa em que cada item parou (textos fixos, sem dados) e contagens
+  resultado.itens.forEach((x, i) => console.log(`item ${i + 1}: ${x.minutos ? 'calculado' : (String(x.erro || 'sem cálculo').split(':')[0])} · docs no mês ${x.etapas.documentosNoMes ?? '-'} · da OM ${x.etapas.daOM ?? '-'}`));
   try { await salvarRestrito(`resultado-${MODO}-${MAT}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`, JSON.stringify(resultado, null, 1)); console.log('resultado gravado no arquivo restrito'); }
   catch (e) { console.log('falha ao gravar no Drive:', String(e.message || e).split('\n')[0].slice(0, 160)); }
   await b.close();
