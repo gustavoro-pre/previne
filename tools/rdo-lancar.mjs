@@ -47,7 +47,9 @@ try {
       // 1) OM -> documento: lista os documentos da PREVINE no mês e acha a ordem (o filtro de "pedido" do portal é o número do contrato, não a OM)
       const mes = it.data.slice(0, 7);
       if (!cacheDoc[mes]) {
-        const ini = new Date(`${mes}-01T00:00:00-03:00`), fim = new Date(new Date(ini.getFullYear(), ini.getMonth() + 1, 1).getTime() - 1000);
+        // o filtro de datas do portal é pela data de início da ordem; uma OM aberta meses antes não aparece no filtro do mês
+        const fimMes = new Date(`${mes}-01T00:00:00-03:00`); fimMes.setMonth(fimMes.getMonth() + 1);
+        const ini = new Date(fimMes.getTime() - 365 * 864e5), fim = new Date(fimMes.getTime() - 1000);
         const todos = []; let info = null;
         for (let pg = 1; pg <= 20; pg++) {
           const lst = await api('POST', 'api/Documentos/TodosApontamentos', { Fornecedor_Id: previne.Id, GrupoPlanejamentoIds: [], CentroTrabalhoCodigos: [], PedidosNumeros: [], TiposOrdens: [], DataInicio: ini.toJSON(), DataFim: fim.toJSON(), PageNumber: pg, PageSize: 100, Filters: [], OrderBy: [] });
