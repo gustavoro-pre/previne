@@ -1,0 +1,37 @@
+name: RHiD - robô de login
+# Testa o login no RHiD com os Secrets RHID_USUARIO e RHID_SENHA (somente leitura; o log não mostra dados).
+# Os outros robôs do RHiD importam tools/rhid-login.mjs (loginRhid).
+on:
+  workflow_dispatch:
+    inputs:
+      forcar_tela:
+        description: '1 = entrar pela tela de login (navegador) em vez da API direta'
+        default: '0'
+  schedule:
+    - cron: '17 9 * * 1'   # segunda 06h17 (Brasília): confere se o login continua funcionando
+  push:
+    paths:
+      - tools/rhid-login.mjs
+      - .github/workflows/rhid-login.yml
+permissions:
+  contents: read
+concurrency:
+  group: rhid-login
+  cancel-in-progress: false
+jobs:
+  login:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Instalar Playwright
+        run: cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+      - name: Login no RHiD
+        env:
+          RHID_USUARIO: ${{ secrets.RHID_USUARIO }}
+          RHID_SENHA: ${{ secrets.RHID_SENHA }}
+          FORCAR_TELA: ${{ inputs.forcar_tela || '0' }}
+        run: cd tools && node rhid-login.mjs
