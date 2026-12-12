@@ -44,13 +44,13 @@ try {
       reg.dias = (dias || []).map(d => { const t = (d.listAfdtManutencao || []); return { data: String(d.date).slice(0, 10), jornada: (d.strHorarioContratualSimples || '').replace(/\r?\n/g, ' / '),
         batidas: t.map(x => ({ hora: hhmm(x.hora), tipo: x._typeEntradaSaida, oculto: !!x.oculto, origem: x.origem || x.tipoRegistro || x.idDevice || null, data: x.data || x.date || null, motivo: x.motivo || x.justificativa || x.descricaoMotivo || x.strMotivo || null })),
         extras: Object.fromEntries(Object.entries(d).filter(([k, v]) => /abon|folga|falta|atest|ocorr|justif|feriad|dsr|compens|troca|afast|motivo|tipoDia|observ|interj|descanso|situac|evento|banco/i.test(k) && v != null && v !== '' && v !== 0 && v !== false && (typeof v !== 'object' || JSON.stringify(v).length < 600))),
-        prev: d.horasUteis || 0, trab: d.totalHorasTrabalhadas || 0, extra: d.horasExtrasCalculadas || 0, noturno: d.horasNoturnas || d.adicionalNoturno || null, chaves: Object.keys(d).slice(0, 80) }; });
+        prev: d.horasUteis || 0, trab: d.totalHorasTrabalhadas || 0, extra: d.horasExtrasCalculadas || 0, noturno: d.horasNoturnas || d.adicionalNoturno || null, chaves: lote.enxuto ? undefined : Object.keys(d).slice(0, 80) }; });
     }
     out.pessoas.push(reg);
     console.log('busca: achados', achados.length, '| dias', (reg.dias || []).length);
   }
 } catch (e) { out.erro = String(e.message || e).slice(0, 300); console.log('erro geral:', String(e.message || e).split('\n')[0].slice(0, 160)); }
 finally {
-  await salvarRestrito(`resultado-rhid-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.json`, JSON.stringify(out, null, 1));
+  await salvarRestrito(`resultado-rhid-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.json`, JSON.stringify(out, null, lote.enxuto ? 0 : 1));
   console.log('resultado gravado no arquivo restrito'); await b.close();
 }
