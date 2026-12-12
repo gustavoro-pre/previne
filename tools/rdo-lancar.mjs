@@ -7,7 +7,7 @@ import { novoContexto, entrar, salvarRestrito, lerRestrito } from './rdo-comum.m
 
 const MODO = (process.env.MODO || 'simular').toLowerCase();
 const MAT = process.env.MATRICULA || '4300';
-if (!['simular', 'lancar'].includes(MODO)) { console.log('Modo desconhecido. Nada feito.'); process.exit(1); }
+if (!['simular', 'lancar', 'capturar'].includes(MODO)) { console.log('Modo desconhecido. Nada feito.'); process.exit(1); }
 // MODO=lancar: grava, gera o RDS e envia para aprovação UM item por execução, e só se o cálculo do portal
 // bater exatamente com os minutos "esperado" da lista e não houver restrição nem apontamento no mesmo dia na OM.
 // chamadas que o modo simular pode fazer além de GET (todas só consultam ou calculam)
@@ -18,7 +18,7 @@ const lote = JSON.parse((await lerRestrito(/^lote-rdo[\w.-]*\.json$/.test(proces
 const itens = (lote.itens || []).filter(x => String(x.matricula || MAT) === MAT);
 console.log(`modo ${MODO} · matrícula ${MAT} · itens na lista: ${itens.length}`);
 if (!itens.length) process.exit(0);
-if (MODO === 'lancar' && itens.length !== 1) { console.log('No modo lancar a lista deve ter 1 item. Nada feito.'); process.exit(1); }
+if (MODO !== 'simular' && itens.length !== 1) { console.log('No modo lancar a lista deve ter 1 item. Nada feito.'); process.exit(1); }
 
 const b = await chromium.launch();
 const p = await (await novoContexto(b)).newPage();
@@ -117,6 +117,41 @@ try {
       const calc = await api('POST', 'api/ApontamentoAutomatico/Calcular', { PedidoNumero: D.PedidoNumero, CentroTrabalho: D.CentroTrabalho, PedidoItem: D.PedidoItem, Pessoa_Id: pessoaId, EscalaManual_Id: e.Id, Contrato_Id: contrato.data.Id, HoraInicio: hIni, HoraFim: hFim, HoraInicioIntervalo: loc(it.intIni), HoraFimIntervalo: loc(it.intFim) });
       r.calculo = calc.ok ? calc.data : { erro: calc.msg, status: calc.status };
       if (calc.ok) r.minutos = Object.fromEntries((calc.data.TiposHoras || []).filter(t => t.QuantidadeMinutos).map(t => [t.TipoHoraCodigo, t.QuantidadeMinutos]));
+      if (MODO === 'capturar' && calc.ok && al) {
+        // monta o apontamento NA TELA do portal e chama o Salvar da própria tela, mas BLOQUEIA o envio
+        // (a requisição é abortada antes de sair do navegador) só para ver o formato exato que a tela manda
+        const capt = [];
+        await p.route(/\/api\/documentos\/\d+\/RDSs(\?|$)/i, async rt => { if (rt.request().method() !== 'GET') { capt.push({ metodo: rt.request().method(), url: rt.request().url().replace(/^https?:\/\/[^/]+/, ''), cab: rt.request().headers()['content-type'], corpo: rt.request().postData() }); return rt.abort(); } return rt.continue(); });
+        await p.evaluate(id => { location.hash = `#/apontamentos/${id}/apontar/new`; }, docId);
+        await p.waitForTimeout(15000);
+        r.captura = await p.evaluate(async ({ pn, hIni, hFim, iIni, iFim, esc, tipos, intervalo }) => {
+          const core = sap.ui.getCore();
+          const views = [...document.querySelectorAll('.sapUiView')].map(e => core.byId(e.id)).filter(v => v && v.getController && v.getController() && v.getController().onSalvar && v.getController()._converteApontamentosTelaREST);
+          if (!views.length) return { erro: 'tela de apontar não encontrada' };
+          const c = views[0].getController(), m = c.getModel();
+          for (let k = 0; k < 20 && !(m.getProperty('/tabelaApontamentos') || []).length; k++) await new Promise(r => setTimeout(r, 1000));
+          const tab = m.getProperty('/tabelaApontamentos') || [], idx = tab.findIndex(x => String(x.PessoaPN) === String(pn));
+          if (idx < 0) return { erro: 'pessoa não está na tabela', linhas: tab.length };
+          const th = m.getProperty('/TipoHorasDocumento') || [];
+          m.setProperty('/horaInit', new Date(hIni)); m.setProperty('/horaFim', new Date(hFim));
+          const P = `/tabelaApontamentos/${idx}`;
+          m.setProperty(P + '/HoraInicio', new Date(hIni)); m.setProperty(P + '/HoraFim', new Date(hFim)); m.setProperty(P + '/DataFim', new Date(hFim));
+          m.setProperty(P + '/HoraInicioIntervalo', iIni ? new Date(iIni) : null); m.setProperty(P + '/HoraFimIntervalo', iFim ? new Date(iFim) : null);
+          m.setProperty(P + '/Intervalo', intervalo); m.setProperty(P + '/EscalaManual_Id', esc);
+          th.forEach((t, i) => m.setProperty(`${P}/QuantidadeMinuto${i}`, (tipos.find(x => x.TipoHoraCodigo === t) || {}).QuantidadeMinutos || 0));
+          c.onSalvar();
+          await new Promise(r => setTimeout(r, 5000));
+          return { ok: true, linhas: tab.length, tipos: th, rds: JSON.parse(JSON.stringify(m.getProperty('/RDS'), (k, v) => k === 'Pessoa' ? '(omitido)' : v)) };
+        }, { pn: String(it.pn), hIni, hFim, iIni: loc(it.intIni), iFim: loc(it.intFim), esc: e.Id, tipos: calc.data.TiposHoras || [], intervalo: parseInt(calc.data.Intervalo || 0) }).catch(x => ({ erro: String(x.message || x).slice(0, 300) }));
+        r.capturado = capt;
+        // o que o robô mandaria, codificado do mesmo jeito (jQuery), para comparar
+        const alo = { ...al }; alo.Pessoa = undefined;
+        r.meuCorpo = await p.evaluate(o => $.param(o), { Id: 0, DataHoraCriacao: new Date().toJSON(), Descricao: '', Documento_Id: docId, Status: 20, TrabalhoFinalizado: true, DataApontamento: hIni,
+          Apontamentos: [{ RDS_Id: 0, Id: 0, Alocacao_Id: al.Id, Alocacao: alo, HoraInicio: hIni, HoraFim: hFim, HoraInicioIntervalo: loc(it.intIni), HoraFimIntervalo: loc(it.intFim), Intervalo: parseInt(calc.data.Intervalo || 0), Escala_Id: e.Id, MotivoRestricao_Id: null, TextoJustificativa: null, RestricaoRonda: null, MarcacoesRonda: undefined,
+            ApontamentoTipoHoras: (calc.data.TiposHoras || []).filter(t => t.QuantidadeMinutos).map(t => ({ Id: 0, Apontamento_Id: 0, TipoHoraCodigo: t.TipoHoraCodigo, QuantidadeMinutos: parseInt(t.QuantidadeMinutos), ValorMinutos: 0, ContratoPreco: 0, Servico_Id: 0 })) }] });
+        await p.unroute(/\/api\/documentos\/\d+\/RDSs(\?|$)/i);
+        console.log('captura:', r.captura && r.captura.ok ? 'tela montada' : 'falhou', '· requisições bloqueadas:', capt.length);
+      }
       if (MODO === 'lancar') {
         r.lancar = { etapa: 'conferência' };
         const igual = (a, b) => JSON.stringify(Object.entries(a || {}).sort()) === JSON.stringify(Object.entries(b || {}).sort());
