@@ -66,7 +66,7 @@ console.log('endereços no código da tela (' + ends.size + '):'); [...ends].fil
 console.log('arquivos de código lidos:', scripts.length);
 if (MODO === 'olhar') { // trechos do código da tela em volta das chamadas de anexar/resolver (código, não dados)
   const vis = new Set();
-  for (const s of scripts) { const t = await s.text().catch(() => ''); for (const k of ['attachFile(', 'statementsTypes=', 'INSTALLMENT:', '/resolved', '/link`', '/attach', 'documents/${', '`/documents', 'conta-ai-inbox']) { let i = -1, n = 0; while ((i = t.indexOf(k, i + 1)) >= 0 && n++ < 3) { const tr = t.slice(Math.max(0, i - 200), i + 700).replace(/\s+/g, ' '); const h = k + tr.slice(200, 320); if (vis.has(h)) continue; vis.add(h); console.log('### ' + k + ' @ ' + molde(s.url()) + '\n' + tr); } } }
+  for (const s of scripts) { if (/zdassets|master-data/.test(s.url())) continue; const t = await s.text().catch(() => ''); for (const k of ['authorizedBankSlipIds:', 'INSTALLMENT:{key', 'INSTALLMENT:{code', '/resolved', 'documents/${', '/documents/', 'CONTA_AI', 'conta-ai-inbox']) { let i = -1, n = 0; while ((i = t.indexOf(k, i + 1)) >= 0 && n++ < 6) { const tr = t.slice(Math.max(0, i - 200), i + 700).replace(/\s+/g, ' '); const h = k + tr.slice(200, 320); if (vis.has(h)) continue; vis.add(h); console.log('### ' + k + ' @ ' + molde(s.url()) + '\n' + tr); } } }
 }
 
 const agora = new Date().toISOString();
