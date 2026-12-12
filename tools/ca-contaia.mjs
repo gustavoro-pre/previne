@@ -129,6 +129,23 @@ if (MODO === 'executar' || MODO === 'diario') {
     const d = await ca.api('DELETE', `${SVC}/documents/${it.docId}`);
     if (d.status < 300) { ex++; est.feitos[it.extractionId] = { em: new Date().toISOString(), como: 'excluído (repetido de ' + it.duplicadoDe + ')' }; await estRef.set(est); } else { erro++; console.log('falhou excluir 1 repetido:', d.status); }
   }
+  // Sem vínculo (lote separado aprovado): anexa ao lançamento achado pela API oficial ou à despesa que o job da API criou.
+  const lsv = (await db.collection('fin_aprov').where('origem', '==', 'robô ca-contaia sv').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(l => l.status === 'aprovado');
+  est.svFeitos ||= {}; let okSv = 0;
+  for (const l of lsv) {
+    for (const x of Object.values(l.propostas || {})) {
+      if (est.svFeitos[x.extractionId] || erro >= 3 || ok + okSv >= LIMITE) continue;
+      const alvo = x.proposta === 'anexar' ? x.parcelaId : est.svCriados?.[x.extractionId]?.parcelaId; if (!alvo) continue;
+      const it = ativos.find(a => a.extractionId === x.extractionId); if (!it) { est.svFeitos[x.extractionId] = { em: new Date().toISOString(), como: 'saiu da caixa' }; continue; }
+      const res = await anexar({ ...it, alvo });
+      if (res.ok) { okSv++; est.svFeitos[x.extractionId] = { em: new Date().toISOString(), como: x.proposta + ' ' + res.como }; }
+      else { erro++; console.log('sem vínculo: falhou 1 item:', res.etapa); }
+      await estRef.set(est);
+    }
+    const ids = Object.keys(l.propostas || {}), feitos = ids.filter(i => est.svFeitos[i]).length, errC = ids.filter(i => est.svCriados?.[i]?.erro).length;
+    await db.doc('fin_aprov/' + l.id).update({ executadoEm: new Date().toISOString(), resultado: `Feitos ${feitos} de ${ids.length}` + (errC ? `; ${errC} despesa(s) não criada(s) (conferir)` : '') + '.', ...(feitos + errC >= ids.length ? { status: 'feito' } : {}) });
+  }
+  console.log('sem vínculo anexados nesta rodada:', okSv);
   console.log('anexados nesta rodada:', ok, '| repetidos excluídos:', ex, '| falhas:', erro);
   // Fecha os lotes aprovados: cada item anexado, saiu da caixa ou tem falha permanente.
   for (const l of aprov) {
@@ -183,14 +200,14 @@ async function anexar(it) {
   const l = await ca.api('GET', SVC + '/documents/inbox/entry'); if (l.status === 401 || l.status === 403) return { ok: false, sessao: true, etapa: 'sessão caiu' }; const d = (Array.isArray(l.j) ? l.j : []).find(x => x.id === it.docId); const st = d?.statements?.find(x => x.extractionId === it.extractionId);
   if (!st) return { ok: false, etapa: 'documento não está mais na lista' };
   if (st.isResolved) return { ok: true, como: 'já estava resolvido' };
-  if (!st.hasLink || !st.installmentId) return { ok: false, etapa: 'sem lançamento ligado' };
-  const r = await ca.p.evaluate(async ([d, st]) => {
-    const P = window.__ca.parc, n = async () => P ? ((await P.getInstallment(st.installmentId))?.attachments || []).length : -1; const antes = await n();
-    const statement = { ...st, documentId: d.id, financialLinkFound: true, dateValue: st.documentDate };
+  const alvo = it.alvo || st.installmentId; if (!it.alvo && (!st.hasLink || !st.installmentId)) return { ok: false, etapa: 'sem lançamento ligado' };
+  const r = await ca.p.evaluate(async ([d, st, alvo]) => {
+    const P = window.__ca.parc, n = async () => P ? ((await P.getInstallment(alvo))?.attachments || []).length : -1; const antes = await n();
+    const statement = { ...st, installmentId: alvo, hasLink: true, documentId: d.id, financialLinkFound: true, dateValue: st.documentDate };
     try { await window.__ca.anexar({ statement, documentId: d.id, type: 'INSTALLMENT', authorizedBankSlipIds: d.ddaId ? [d.ddaId] : null }); } catch (e) { return { ok: false, etapa: 'anexar: ' + String(e?.message || e).slice(0, 100) }; }
     const depois = await n();
     return { ok: !P || depois > antes, etapa: P ? `anexos ${antes}→${depois}` : 'anexado (a tela não deu erro)' };
-  }, [d, st]);
+  }, [d, st, alvo]);
   if (!r.ok) return r;
   const z = await ca.api('PATCH', `${SVC}/documents/${it.docId}/extractions/${it.extractionId}/resolved`);
   return { ok: true, etapa: r.etapa + ' | resolvido ' + z.status, como: 'tela:' + r.etapa + (z.status < 300 ? '' : ' (marcar resolvido ' + z.status + ')') };

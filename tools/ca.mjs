@@ -8,3 +8,4 @@ export async function caToken(db) {
   await ref.set({ refresh_token: j.refresh_token || est.refresh_token, atualizadoEm: new Date().toISOString() }, { merge: true }); return j.access_token;
 }
 export const caGet = async (tk, path) => { const r = await fetch('https://api-v2.contaazul.com' + path, { headers: { Authorization: 'Bearer ' + tk } }); const j = await r.json().catch(() => ({})); return { status: r.status, j }; };
+export const caPost = async (tk, path, body) => { const r = await fetch('https://api-v2.contaazul.com' + path, { method: 'POST', headers: { Authorization: 'Bearer ' + tk, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch {} return { status: r.status, j, t }; };

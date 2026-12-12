@@ -37,7 +37,7 @@ jobs:
           node ca-contaia.mjs
   sv:
     needs: r
-    if: ${{ inputs.modo == 'olhar' || inputs.modo == 'propor_sv' }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -52,7 +52,7 @@ jobs:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           CA_CLIENT_ID: ${{ secrets.CA_CLIENT_ID }}
           CA_CLIENT_SECRET: ${{ secrets.CA_CLIENT_SECRET }}
-          MODO: ${{ inputs.modo }}
+          MODO: ${{ inputs.modo || (github.event_name == 'schedule' && 'diario') || 'olhar' }}
         run: |
           cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null
           node ca-sv-run.mjs

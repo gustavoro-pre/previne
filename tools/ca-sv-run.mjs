@@ -1,10 +1,12 @@
 // CONTA IA — SEM VÍNCULO: lê o plano que o robô da tela gravou (config_priv/contaia_plano) e analisa pela API oficial (ca-sv.mjs).
 // Roda na fila "conta-azul" (a mesma da rotina financeira), porque cada renovação troca a chave da API.
+// MODO=executar/diario: cria no Conta Azul as despesas dos lotes APROVADOS (uma vez só; o robô da tela anexa o documento na rodada seguinte).
 // MODO=olhar: só grava a análise em config_priv/contaia_sv. MODO=propor_sv: também manda o lote para o OK no portal (fin_aprov/contaia_sv_<data>).
-import admin from 'firebase-admin'; import crypto from 'crypto'; import { analisarSemVinculo } from './ca-sv.mjs';
+import admin from 'firebase-admin'; import crypto from 'crypto'; import { analisarSemVinculo } from './ca-sv.mjs'; import { caToken, caGet, caPost } from './ca.mjs';
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA || '{}')) });
 const db = admin.firestore(), MODO = (process.env.MODO || 'olhar').trim().toLowerCase(), agora = new Date().toISOString();
 const plano = (await db.doc('config_priv/contaia_plano').get()).data() || {}, est = (await db.doc('config_priv/contaia_estado').get()).data() || {};
+if (['executar', 'diario'].includes(MODO)) { await criarAprovadas(); process.exit(0); }
 if (Date.now() - Date.parse(plano.geradoEm || 0) > 3 * 3600e3) { console.log('plano da caixa com mais de 3 h: rode antes o robô da tela'); process.exit(0); }
 const sv = await analisarSemVinculo(db, plano.itens || [], est.feitos || {}).catch(e => { console.log('[sem vínculo] erro:', String(e.message || e).slice(0, 120)); return null; });
 if (sv) await db.doc('config_priv/contaia_sv').set({ geradoEm: agora, ...sv });
@@ -28,3 +30,32 @@ if (sv && MODO === 'propor_sv' && sv.itens.length) {
   }
 }
 
+
+// Cria as despesas aprovadas (proposta 'criar'). Marca "criando" ANTES de enviar: se cair no meio, não cria de novo (fica para conferir na mão).
+async function criarAprovadas() {
+  const lotes = (await db.collection('fin_aprov').where('origem', '==', 'robô ca-contaia sv').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(l => l.status === 'aprovado');
+  const estRef = db.doc('config_priv/contaia_estado'), e = (await estRef.get()).data() || {}; e.svCriados ||= {};
+  const fila = lotes.flatMap(l => Object.values(l.propostas || {})).filter(x => x.proposta === 'criar' && !e.svCriados[x.extractionId]);
+  console.log('[criar] lotes aprovados:', lotes.length, '| despesas a criar:', fila.length);
+  if (!fila.length) return;
+  const tk = await caToken(db); let ok = 0, erro = 0;
+  for (const x of fila) {
+    if (!x.fornecedorId || !x.categoriaId || !x.conta || !(x.valor > 0)) { e.svCriados[x.extractionId] = { em: agora, erro: 'dados incompletos' }; erro++; continue; }
+    e.svCriados[x.extractionId] = { em: agora, situacao: 'criando' }; await estRef.set(e);
+    const desc = x.descricao || ('Documento - ' + x.fornecedor);
+    const corpo = { conta_financeira: x.conta, data_competencia: x.competencia || x.vencimento, descricao: desc, id_fornecedor: x.fornecedorId, valor: x.valor,
+      rateio: [{ id_categoria: x.categoriaId, valor: x.valor }], observacao: 'Lançado pelo robô (CONTA IA, documento sem vínculo) com o OK do Gustavo.',
+      condicao_pagamento: { parcelas: [{ conta_financeira: x.conta, data_vencimento: x.vencimento, descricao: desc, detalhe_valor: { valor_bruto: x.valor } }] } };
+    const r = await caPost(tk, '/v1/financeiro/eventos-financeiros/contas-a-pagar', corpo);
+    console.log('[criar] 1 despesa: status', r.status, '| resposta (campos):', Object.keys(r.j || {}).join(','));
+    if (r.status >= 300) { e.svCriados[x.extractionId] = { em: agora, erro: 'status ' + r.status + ' ' + String(r.t || '').slice(0, 200) }; erro++; await estRef.set(e); if (erro >= 3) break; continue; }
+    const evId = r.j.id || r.j.id_evento || r.j.evento?.id || null; let parcelaId = null;
+    for (let t = 0; t < 5 && !parcelaId; t++) {
+      if (evId) { const p = await caGet(tk, `/v1/financeiro/eventos-financeiros/${evId}/parcelas`); const L = Array.isArray(p.j) ? p.j : (p.j.itens || []); parcelaId = L[0]?.id || null; }
+      if (!parcelaId) { const b = await caGet(tk, `/v1/financeiro/eventos-financeiros/contas-a-pagar/buscar?pagina=1&tamanho_pagina=100&data_vencimento_de=${x.vencimento}&data_vencimento_ate=${x.vencimento}`); parcelaId = (b.j.itens || []).find(c => Math.abs((+c.total || 0) - x.valor) < 0.011 && c.descricao === desc && c.fornecedor?.id === x.fornecedorId)?.id || null; }
+      if (!parcelaId) await new Promise(r => setTimeout(r, 4000));
+    }
+    e.svCriados[x.extractionId] = { em: agora, situacao: parcelaId ? 'criada' : 'criada (parcela não achada: conferir)', eventoId: evId, parcelaId }; ok++; await estRef.set(e);
+  }
+  console.log('[criar] criadas:', ok, '| erros:', erro);
+}
