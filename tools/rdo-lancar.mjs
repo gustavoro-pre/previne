@@ -7,7 +7,7 @@ import { novoContexto, entrar, salvarRestrito, lerRestrito } from './rdo-comum.m
 
 const MODO = (process.env.MODO || 'simular').toLowerCase();
 const MAT = process.env.MATRICULA || '4300';
-if (!['simular', 'lancar', 'capturar', 'sondar', 'mapear'].includes(MODO)) { console.log('Modo desconhecido. Nada feito.'); process.exit(1); }
+if (!['simular', 'lancar', 'capturar', 'sondar', 'mapear', 'extrair'].includes(MODO)) { console.log('Modo desconhecido. Nada feito.'); process.exit(1); }
 // MODO=lancar: grava, gera o RDS e envia para aprovação UM item por execução, e só se o cálculo do portal
 // bater exatamente com os minutos "esperado" da lista e não houver restrição nem apontamento no mesmo dia na OM.
 // chamadas que o modo simular pode fazer além de GET (todas só consultam ou calculam)
@@ -88,6 +88,26 @@ try {
       const D = doc.data;
       const rl = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: 1, PageSize: 500 });
       r.rdsLista = rl.ok ? rl.data : { erro: rl.msg, status: rl.status };
+      if (MODO === 'extrair') {
+        // só leitura: todas as linhas da OM entre "de" e "ate", com os horários de cada apontamento (vai só para o arquivo restrito)
+        const de = it.de || '0000', ate = it.ate || '9999';
+        r.linhas = []; r.paginacao = rl.paging || null;
+        let todasRds = (r.rdsLista && r.rdsLista.RDSs) || [];
+        for (let pg = 2; pg <= 20 && todasRds.length >= 500 * (pg - 1); pg++) {
+          const mais = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: pg, PageSize: 500 });
+          const lst = mais.ok && mais.data && mais.data.RDSs || [];
+          if (!lst.length) break; todasRds = todasRds.concat(lst);
+        }
+        r.totalLinhasOM = todasRds.length;
+        for (const x of todasRds.filter(x => x.Id && String(x.DataApontamento).slice(0, 10) >= de && String(x.DataApontamento).slice(0, 10) <= ate)) {
+          const det = await api('GET', `api/documentos/${docId}/RDSs/${x.Id}`);
+          r.linhas.push({ Data: String(x.DataApontamento).slice(0, 10), RDS: x.NumeroConsolidacao, RDSPai_Id: x.RDSPai_Id, Linha_Id: x.Id, Status: x.Status, EnviadoAprovacao: x.EnviadoAprovacao, TrabalhoTotal: x.TrabalhoTotal,
+            TipoHoras: (x.TipoHoras || []).map(t => ({ Tipo: t.TipoHoraCodigo, Minutos: t.QuantidadeTotalMinutos })),
+            apontamentos: det.ok ? (det.data.Apontamentos || []).map(a => { const ps = (a.Alocacao && a.Alocacao.Pessoa) || {}; return { PN: ps.PN, Nome: ps.Nome, HoraInicio: a.HoraInicio, HoraFim: a.HoraFim, HoraInicioIntervalo: a.HoraInicioIntervalo, HoraFimIntervalo: a.HoraFimIntervalo, Intervalo: a.Intervalo, Escala: a.Escala && a.Escala.CodigoEscala, TrabalhoTotal: a.TrabalhoTotal, RestricaoRonda: a.RestricaoRonda, MotivoRestricao_Id: a.MotivoRestricao_Id, TextoJustificativa: a.TextoJustificativa, tipos: (a.ApontamentoTipoHoras || []).map(t => ({ Tipo: t.TipoHoraCodigo, Minutos: t.QuantidadeMinutos })) }; }) : { erro: det.msg } });
+        }
+        r.minutos = { linhas: r.linhas.length };
+        continue;
+      }
       r.documento = { Id: docId, PedidoNumero: D.PedidoNumero, PedidoItem: D.PedidoItem, CentroTrabalho: D.CentroTrabalho, Centro_Id: D.Centro_Id, Fornecedor_Id: D.Fornecedor_Id, Descricao: D.Descricao || D.OrdemDescricao || D.DescricaoDocumento, Status: D.Status || D.StatusDocumento };
       // 2) contrato do dia, tipos de hora, política de apontamento
       const contrato = await api('GET', `api/documentos/${docId}/Contratos/${ymd(it.data)}`);
