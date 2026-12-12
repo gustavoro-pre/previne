@@ -29,8 +29,9 @@ if (r.status !== 200) { console.log('chamadas que a tela fez:', [...vistos].join
 
 // 2) Plano pelas regras (Passo 1b da rotina, decisão do Gustavo 04/12/2026)
 const itens = [], chaves = new Map();
-// Já resolvidos contam como "original": um repetido deles é duplicado (não um novo original).
-for (const d of docs) for (const s of (d.statements || [])) if (s.isResolved && !s.isRemoved && s.hasLink && (s.installmentId || s.eventId)) { const k = [(s.beneficiaryName || '').toUpperCase(), s.value ?? null, s.installmentId || s.eventId].join('|'); if (!chaves.has(k)) chaves.set(k, s.extractionId); }
+// Documentos que o robô já anexou (guardados com a chave) contam como "original": um repetido deles é duplicado.
+const estAnt = (await db.doc('config_priv/contaia_estado').get()).data() || { feitos: {} };
+for (const [ext, f] of Object.entries(estAnt.feitos || {})) if (f.chave && !chaves.has(f.chave)) chaves.set(f.chave, ext);
 for (const d of docs) for (const s of (d.statements || [])) {
   const it = { docId: d.id, extractionId: s.extractionId, titulo: d.title || '', enviadoPor: d.documentSenderName || '', criadoEm: d.createdAt || null,
     tipo: s.documentType || '', fornecedor: s.beneficiaryName || '', valor: s.value ?? null, categoria: s.categoryName || '',
@@ -105,7 +106,7 @@ if (MODO === 'executar') {
   for (const it of fila) {
     let res = await anexar(it);
     if (res.sessao) { if (!(await ca.reentrar())) { console.log('sessão caiu e o relogin falhou: parei'); break; } await ca.p.evaluate(u => { location.href = u; }, TELA); await ca.p.waitForTimeout(8000); ferr = await acharFuncoes(); res = await anexar(it); }
-    if (res.ok) { ok++; est.feitos[it.extractionId] = { em: new Date().toISOString(), como: res.como }; await estRef.set(est); }
+    if (res.ok) { ok++; est.feitos[it.extractionId] = { em: new Date().toISOString(), como: res.como, chave: [it.fornecedor.toUpperCase(), it.valor, it.installmentId || it.eventId].join('|') }; await estRef.set(est); }
     else { erro++; console.log('falhou 1 item:', res.etapa); if (erro >= 3) { console.log('3 falhas: parei para não insistir'); break; } }
   }
   // Duplicados: exclui o documento repetido da caixa de Importações só se o original já foi anexado e o documento tem só essa extração.
