@@ -79,10 +79,15 @@ export async function analisarSemVinculo(db, itens, feitos = {}) {
         it.nf = k ? String(+k.slice(25, 34)) : ((txt.match(/\bN(?:F-?e|º|o\.?|úmero)\s*[:º°]?\s*0*(\d{3,9})\b/i) || [])[1] || ''); r.nf = it.nf; r.nfDe = k ? 'chave' : it.nf ? 'texto' : 'nenhum';
         if (!it.nf) r.forma = String(it.titulo || '').replace(/[A-Za-zÀ-ú]+/g, 'a').replace(/\d/g, '9').slice(0, 60); }
       const rx = it.nf ? new RegExp('NF-?e\\s*0*' + it.nf + '(?!\\d)', 'i') : null;
-      const L = rx ? hist.concat(contas).filter((c, i, a) => rx.test(c.descricao || '') && a.findIndex(y => y.id === c.id) === i && (mesmoNome(nome, c.fornecedor?.nome || '') || !nome)) : [];
+      const todas = hist.concat(contas).filter((c, i, a) => a.findIndex(y => y.id === c.id) === i);
+      let L = rx ? todas.filter(c => rx.test(c.descricao || '') && (mesmoNome(nome, c.fornecedor?.nome || '') || !nome)) : [];
+      if (!L.length && valor > 0 && nome) { // sem número: compra do mesmo fornecedor cujo total (parcela única ou soma das parcelas) = valor da nota
+        const grupos = {}; for (const c of todas) if (/compra de produto|NF-?e/i.test(c.descricao || '') && mesmoNome(nome, c.fornecedor?.nome || '')) (grupos[c.descricao] ||= []).push(c);
+        const ok = Object.values(grupos).filter(g => Math.abs(g.reduce((t, c) => t + (+c.total || 0), 0) - valor) < 0.011 || g.some(c => Math.abs((+c.total || 0) - valor) < 0.011));
+        if (ok.length === 1) { L = ok[0]; r.nfDe = 'fornecedor+valor'; } else if (ok.length > 1) r.motivoNfe = ok.length + ' compras do mesmo fornecedor com esse valor'; }
       if (L.length) { L.sort((a, b) => String(a.data_vencimento).localeCompare(String(b.data_vencimento)));
         Object.assign(r, { proposta: 'anexar', parcelaId: L[0].id, lancamento: `${L[0].descricao || ''} · venc. ${L[0].data_vencimento} · ${L[0].status_traduzido || L[0].status || ''}${L.length > 1 ? ` (1ª de ${L.length} parcelas)` : ''}`, podeExecutar: idsIguais, nfe: true }); }
-      else Object.assign(r, { proposta: 'decidir', motivo: it.nf ? 'NF-e sem compra gerada no Conta Azul (Gerar nas notas de compra ou importar o XML)' : 'NF-e sem número legível', nfe: true });
+      else Object.assign(r, { proposta: 'decidir', motivo: r.motivoNfe || (it.nf ? 'NF-e sem compra gerada no Conta Azul (Gerar nas notas de compra ou importar o XML)' : 'NF-e sem número e sem compra do mesmo fornecedor e valor'), nfe: true });
       out.push(r); continue;
     }
     if (cand.length === 1) Object.assign(r, { proposta: 'anexar', parcelaId: cand[0].id, lancamento: `${cand[0].descricao || ''} · venc. ${cand[0].data_vencimento} · ${cand[0].status_traduzido || cand[0].status || ''}`, podeExecutar: idsIguais });
