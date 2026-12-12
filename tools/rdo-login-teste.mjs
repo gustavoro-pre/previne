@@ -45,14 +45,46 @@ for (const { mat, dom } of MATS) {
     const txt = (await p.locator('body').innerText().catch(() => '')).slice(0, 5000);
     if (naLogin) {
       falhas++;
-      console.log('entrou: NÃO (continua na tela de login)');
+      if (!/Login - Portal RDO/.test(txt)) console.log('entrou: NÃO (continua na tela de login)');
       if (/Login - Portal RDO/.test(txt)) {
-        // passou pela Plataforma de Acesso Seguro e chegou na tela de login do próprio Portal RDO. Só lista os campos, sem digitar nem enviar.
-        console.log('passou pela Plataforma de Acesso Seguro: SIM · agora está na tela "Login - Portal RDO" · página:', caminho);
-        const campos = await p.locator('input, select, button').evaluateAll(es => es.map(e => `${e.tagName.toLowerCase()} type=${e.type || ''} name=${e.name || ''} id=${e.id || ''} placeholder=${e.placeholder || ''} visível=${!!(e.offsetWidth || e.offsetHeight)}` + (e.tagName === 'SELECT' ? ' opções=[' + [...e.options].map(o => o.text.trim()).join(' | ') + ']' : '')));
-        console.log('campos da tela do Portal RDO:'); campos.forEach(x => console.log('  ' + x));
-        const ui5 = await p.evaluate(() => [...document.querySelectorAll('[role="combobox"],[role="listbox"],[role="option"]')].map(e => (e.getAttribute('aria-label') || '') + ' ' + (e.innerText || '').trim()).slice(0, 30)).catch(() => []);
-        if (ui5.length) { console.log('listas da tela:'); ui5.forEach(x => console.log('  ' + x)); }
+        falhas--;
+        // 2ª tela: login do próprio Portal RDO (mesmo usuário e senha). Escolhe o Local só se for informado ou se a lista tiver uma única opção.
+        console.log('passou pela Plataforma de Acesso Seguro: SIM · agora está na tela "Login - Portal RDO"');
+        const caixa = p.locator('.sapMMessageBox, .sapMDialog').first();
+        if (await caixa.isVisible().catch(() => false)) {
+          const t = (await caixa.innerText()).replace(/\s+/g, ' ').slice(0, 200);
+          console.log('caixa de mensagem aberta:', t);
+          const okb = caixa.locator('button').filter({ hasText: /^\s*(ok|ok, entendi|entendi|fechar|close)\s*$/i }).first();
+          if (await okb.count()) { await okb.click(); await p.waitForTimeout(1000); console.log('  fechei a caixa (botão OK)'); }
+        }
+        let ops = [];
+        try {
+          await p.locator(`#portal_rdo---login--selDomains`).click({ timeout: 10000 }); await p.waitForTimeout(2000);
+          ops = (await p.locator('.sapMSelectList li').allInnerTexts()).map(x => x.trim()).filter(x => x && !/^- Local do Portal RDO -$/.test(x));
+          console.log('opções de "Local do Portal RDO":', ops.join(' | ') || '(nenhuma)');
+        } catch (e) { console.log('não consegui abrir a lista de locais:', String(e.message).split('\n')[0].slice(0, 120)); }
+        const pedido = (process.env[`LOCAL_${mat}`] || '').trim();
+        const local = pedido ? ops.find(o => o.toLowerCase() === pedido.toLowerCase()) : (ops.length === 1 ? ops[0] : '');
+        if (!local) {
+          console.log(pedido ? `Local "${pedido}" não está na lista; não enviei a 2ª tela.` : 'Mais de uma opção de Local e nenhuma informada; não enviei a 2ª tela.');
+          await p.keyboard.press('Escape').catch(() => {}); falhas++; continue;
+        }
+        await p.locator('.sapMSelectList li').filter({ hasText: local }).first().click(); await p.waitForTimeout(800);
+        console.log('Local escolhido:', local);
+        await p.locator('#portal_rdo---login--iptLogin-inner').fill(U);
+        await p.locator('#portal_rdo---login--iptSenha-inner').fill(S);
+        await p.locator('#portal_rdo---login--btnAccept').click();
+        let cab = false, txt2 = '';
+        for (let k = 0; k < 12 && !cab; k++) { await p.waitForTimeout(5000); txt2 = await p.locator('body').innerText().catch(() => ''); cab = new RegExp(`\\b${mat}\\s*-\\s*${mat}\\b`).test(txt2); }
+        const aindaLogin = /Login - Portal RDO/.test(txt2) && await p.locator('#portal_rdo---login--iptSenha-inner').isVisible().catch(() => false);
+        console.log('entrou no Portal RDO:', aindaLogin ? 'NÃO' : 'SIM');
+        console.log(`cabeçalho mostra "${mat} - ${mat}":`, cab ? 'SIM' : 'NÃO');
+        if (!cab) {
+          falhas++;
+          const curtas2 = txt2.split('\n').map(x => x.trim()).filter(x => x && x.length <= 140 && !/^(Política|Ok, entendi|Termos de Uso)/.test(x));
+          console.log('textos curtos na tela:'); curtas2.slice(0, 30).forEach(x => console.log('  ' + x));
+        }
+        continue;
       }
       const curtas = txt.split('\n').map(x => x.trim()).filter(x => x && x.length <= 140);
       console.log('textos curtos na tela depois do Logon:'); curtas.slice(0, 40).forEach(x => console.log('  ' + x));

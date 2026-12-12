@@ -8,6 +8,12 @@ on:
       dominio_4300:
         description: Domínio do login da 4300
         default: AMERICAS
+      local_4200:
+        description: "Local do Portal RDO da 4200 (vazio = só se a lista tiver uma opção)"
+        default: ''
+      local_4300:
+        description: "Local do Portal RDO da 4300 (vazio = só se a lista tiver uma opção)"
+        default: ''
       modo:
         description: "login = entra nas duas matrículas; olhar = só abre a tela de login, sem digitar nada"
         default: login
@@ -30,6 +36,8 @@ jobs:
           DOMINIO_4200: ${{ inputs.dominio_4200 }}
           DOMINIO_4300: ${{ inputs.dominio_4300 }}
           MODO: ${{ inputs.modo }}
+          LOCAL_4200: ${{ inputs.local_4200 }}
+          LOCAL_4300: ${{ inputs.local_4300 }}
         run: |
           cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
           node rdo-login-teste.mjs
