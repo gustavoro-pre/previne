@@ -213,6 +213,7 @@ try {
         if (!al || al.Status != 50) { r.lancar.parou = 'alocação não aprovada'; continue; }
         if (pol.ok && pol.data.BloquearNovosApontamentos) { r.lancar.parou = 'OM bloqueada para apontar'; continue; }
         const listar = async () => { const x = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: 1, PageSize: 500 }); if (!x.ok) throw new Error('lista de RDS: ' + x.msg); return (x.data && x.data.RDSs) || []; };
+        const listarTudo = async () => { let all = []; for (let pg = 1; pg <= 20; pg++) { const x = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: pg, PageSize: 500 }); if (!x.ok) throw new Error('lista de RDS: ' + x.msg); const rr = (x.data && x.data.RDSs) || []; all = all.concat(rr); if (rr.length < 500) break; } return all; };
         const antes = await listar();
         const pessoaDe = a => (a.Pessoa_Id != null ? a.Pessoa_Id : (a.Alocacao || {}).Pessoa_Id);
         const soDaPessoa = async rowId => { const dn = await api('GET', `api/documentos/${docId}/RDSs/${rowId}`); const aps = dn.ok ? (dn.data.Apontamentos || []) : [];
@@ -220,11 +221,12 @@ try {
         let novos;
         if (it.retomarId) {
           // retomar: o apontamento já foi gravado numa execução anterior e parou antes de gerar o RDS
-          const row = antes.find(x => x.Id == it.retomarId);
+          const row = (await listarTudo()).find(x => x.Id == it.retomarId);
           const sp = row ? await soDaPessoa(row.Id) : null;
-          r.lancar.retomar = { achou: !!row, sp };
-          if (!row || row.RDSPai_Id || String(row.DataApontamento).slice(0, 10) !== it.data || !sp.ok || row.TrabalhoTotal !== Object.values(it.esperado).reduce((a, b) => a + b, 0) && !it.esperado.ADN && !it.esperado['ADN*']) { r.lancar.parou = 'apontamento para retomar não confere'; continue; }
-          novos = [row];
+          r.lancar.retomar = { achou: !!row, sp, rds: row && row.NumeroConsolidacao, enviado: row && row.EnviadoAprovacao };
+          if (row && row.RDSPai_Id && it.retomarRds && row.NumeroConsolidacao === it.retomarRds && !row.EnviadoAprovacao && sp.ok && String(row.DataApontamento).slice(0, 10) === it.data) { novos = [row]; r.lancar.jaGerado = true; }
+          else if (!row || row.RDSPai_Id || String(row.DataApontamento).slice(0, 10) !== it.data || !sp.ok || row.TrabalhoTotal !== Object.values(it.esperado).reduce((a, b) => a + b, 0) && !it.esperado.ADN && !it.esperado['ADN*']) { r.lancar.parou = 'apontamento para retomar não confere'; continue; }
+          else novos = [row];
         } else {
         const mesmoDia = antes.filter(x => String(x.DataApontamento || '').slice(0, 10) === it.data);
         // OM com várias pessoas: só barra se a MESMA pessoa já tiver apontamento nesse dia (lê o detalhe de cada linha do dia)
@@ -257,11 +259,15 @@ try {
           if (!sp.ok) { r.lancar.parou = 'gravou, mas o apontamento novo não é só dessa pessoa'; continue; } }
         }
         // 2) gerar RDS só desse apontamento
+        let g;
+        if (r.lancar.jaGerado) g = novos[0];
+        else {
         r.lancar.etapa = 'gerar';
         const gr = await api('POST', 'api/Documentos/GerarRDS', { Items: [{ DocumentoId: docId, ApontamentoIds: novos[0].ApontamentoIds }] });
         r.lancar.gerar = gr.ok ? gr.data : { status: gr.status, msg: gr.msg };
         if (!gr.ok) { r.lancar.parou = 'gravado, mas o portal recusou gerar o RDS'; continue; }
-        const g = (await listar()).find(x => x.Id === novos[0].Id);
+        for (let k = 0; k < 4 && !(g && g.RDSPai_Id); k++) { if (k) await new Promise(z => setTimeout(z, 3000)); g = (await listarTudo()).find(x => x.Id === novos[0].Id); }
+        }
         r.lancar.gerado = g;
         if (!g || !g.RDSPai_Id) { r.lancar.parou = 'RDS gerado, mas sem número para enviar'; continue; }
         // 3) enviar para aprovação só esse RDS
@@ -269,7 +275,7 @@ try {
         const en = await api('POST', 'api/RDSPais/EnviarParaAprovacao', { Ids: [g.RDSPai_Id] });
         r.lancar.enviar = en.ok ? 'ok' : { status: en.status, msg: en.msg };
         if (!en.ok) { r.lancar.parou = 'RDS gerado, mas o portal recusou o envio'; continue; }
-        r.lancar.final = (await listar()).find(x => x.Id === novos[0].Id);
+        r.lancar.final = (await listarTudo()).find(x => x.Id === novos[0].Id);
         r.lancar.etapa = 'enviado';
         const det = await api('GET', `api/documentos/${docId}/RDSs/${novos[0].Id}`);
         r.lancar.conferencia = det.ok ? (det.data.Apontamentos || []).map(a => ({ HoraInicio: a.HoraInicio, HoraFim: a.HoraFim, HoraInicioIntervalo: a.HoraInicioIntervalo, HoraFimIntervalo: a.HoraFimIntervalo, Escala_Id: a.Escala_Id, tipos: a.ApontamentoTipoHoras })) : det.msg;
