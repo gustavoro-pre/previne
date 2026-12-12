@@ -7,7 +7,7 @@ import { novoContexto, entrar, salvarRestrito, lerRestrito } from './rdo-comum.m
 
 const MODO = (process.env.MODO || 'simular').toLowerCase();
 const MAT = process.env.MATRICULA || '4300';
-if (!['simular', 'lancar', 'capturar', 'sondar'].includes(MODO)) { console.log('Modo desconhecido. Nada feito.'); process.exit(1); }
+if (!['simular', 'lancar', 'capturar', 'sondar', 'mapear'].includes(MODO)) { console.log('Modo desconhecido. Nada feito.'); process.exit(1); }
 // MODO=lancar: grava, gera o RDS e envia para aprovação UM item por execução, e só se o cálculo do portal
 // bater exatamente com os minutos "esperado" da lista e não houver restrição nem apontamento no mesmo dia na OM.
 // chamadas que o modo simular pode fazer além de GET (todas só consultam ou calculam)
@@ -67,6 +67,17 @@ try {
       const achados = todos.filter(d => String(d.OrdemNumero || '').replace(/^0+/, '') === String(it.om).replace(/^0+/, ''));
       r.etapas.documentosNoMes = todos.length; r.etapas.daOM = achados.length;
       if (info) { r.erro = 'lista de documentos: ' + info.msg; continue; }
+      if (MODO === 'mapear') {
+        // só leitura: cada OM do período com as pessoas alocadas (vai só para o arquivo restrito)
+        r.mapa = [];
+        for (const d of todos) {
+          const al = await api('GET', `api/documentos/${d.Id}/Contratos/${ymd(it.data)}/Alocacoes`);
+          r.mapa.push({ Id: d.Id, Ordem: d.OrdemNumero, Pedido: d.PedidoNumero, CT: d.CentroTrabalho, Descricao: d.Descricao || d.OrdemDescricao, Status: d.Status,
+            alocacoes: al.ok ? (al.data || []).map(a => ({ PN: a.Pessoa && a.Pessoa.PN, Nome: a.Pessoa && a.Pessoa.Nome, Status: a.Status })) : { erro: al.msg } });
+        }
+        r.minutos = { mapa: r.mapa.length };
+        continue;
+      }
       if (!achados.length) { r.erro = 'OM não encontrada nos documentos do mês'; r.camposDoc = todos[0] ? Object.keys(todos[0]) : []; continue; }
       r.documentosDaOM = achados.map(d => ({ Id: d.Id, PedidoNumero: d.PedidoNumero, PedidoItem: d.PedidoItem, CentroTrabalho: d.CentroTrabalho, Status: d.Status }));
       const lst = { data: achados };
