@@ -21,12 +21,18 @@ try {
       await p.goto('https://www.rhid.com.br/v2/#/processamento_espelho', { waitUntil: 'networkidle' }); await p.waitForTimeout(4000);
       const g = grupo('Funcionários'); const inp = g.locator('input.ui-select-search, input[type="search"]').first();
       const palavras = norm(q.busca).split(/\s+/).filter(Boolean);
-      await inp.click(); await inp.type(palavras[0], { delay: 60 }); await p.waitForTimeout(2500);
-      const opcoes = await p.locator('.ui-select-choices-row:visible').allInnerTexts();
+      try { await p.locator('[ng-click*="updateFilterPersonStatus(\'tudo\')"]').first().click(); await p.waitForTimeout(2500); } catch {}
+      let opcoes = [];
+      for (const termo of [palavras[0], palavras.join(' ')]) {
+        await inp.click(); await inp.fill(''); await inp.type(termo, { delay: 80 }); await p.waitForTimeout(4000);
+        opcoes = await p.locator('.ui-select-choices-row').allInnerTexts();
+        if (opcoes.length) break;
+      }
+      if (!opcoes.length) await salvarRestrito(`tela-espelho-busca-${Date.now()}.png`, await p.screenshot({ fullPage: true }), 'image/png');
       reg.opcoes = opcoes.map(t => t.trim()).slice(0, 40);
       const exatas = reg.opcoes.filter(t => palavras.every(w => norm(t).split(/\s+/).includes(w)));
       if (exatas.length !== 1) { reg.parou = 'funcionário não é único (' + exatas.length + ')'; throw new Error('parou'); }
-      await p.locator('.ui-select-choices-row:visible').filter({ hasText: exatas[0] }).first().click(); await p.waitForTimeout(800);
+      await p.locator('.ui-select-choices-row').filter({ hasText: exatas[0] }).first().click(); await p.waitForTimeout(800);
       reg.escolhido = [...new Set((await g.locator('.ui-select-match-item').allInnerTexts()).map(t => t.replace(/×/g, '').trim()).filter(Boolean))];
       if (reg.escolhido.length !== 1 || norm(reg.escolhido[0]) !== norm(exatas[0])) { reg.parou = 'seleção não confere'; throw new Error('parou'); }
       await p.locator('input[type="date"]').nth(0).fill(q.de); await p.locator('input[type="date"]').nth(1).fill(q.ate); await p.waitForTimeout(500);
