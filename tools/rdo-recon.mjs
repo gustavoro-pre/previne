@@ -83,7 +83,7 @@ try {
     if (await lk.isVisible().catch(() => false)) { await clicarSeguro(lk, 'abrir OM'); await p.waitForTimeout(10000); await foto('om'); }
     else console.log('nenhum link de OM visível');
     // código do app (sem dados pessoais) para achar as chamadas de gravar/gerar/enviar
-    const app = await p.evaluate(async () => { const base = location.pathname.replace(/\/$/, '') || ''; const v = document.querySelector('script[src*="sap-ui-core"]'); const raiz = (sap.ui.require.toUrl('portal_rdo') || '').replace(/\/$/, ''); const r = await fetch(raiz + '/Component-preload.js'); return { raiz, status: r.status, txt: r.ok ? await r.text() : '' }; }).catch(e => ({ erro: String(e) }));
+    const app = await p.evaluate(async () => { const base = location.pathname.replace(/\/$/, '') || ''; const v = document.querySelector('script[src*="sap-ui-core"]'); const man = performance.getEntriesByType('resource').map(e => e.name).find(n => /\/manifest\.json/.test(n) && !/resources\//.test(n)) || ''; const raiz = man.replace(/\/manifest\.json.*$/, ''); const r = await fetch(raiz + '/Component-preload.js'); return { raiz, status: r.status, txt: r.ok ? await r.text() : '' }; }).catch(e => ({ erro: String(e) }));
     console.log('código do app:', app.status, (app.txt || '').length, 'bytes');
     if (app.txt) await salvarRestrito('portal-rdo-Component-preload.js', app.txt, 'text/javascript');
   }
@@ -94,11 +94,11 @@ finally {
   console.log('chamadas de rede capturadas:', rede.length, '· caminhos distintos:', Object.keys(servicos).length);
   console.log('tipos:', JSON.stringify([...new Set(rede.map(r => (r.tipo || '').split(';')[0]))]));
   try {
-    console.log('reconhecimentos antigos apagados:', await apagarRestritos(n => /^recon-/.test(n)));
     const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
     await salvarRestrito(`recon-${MAT}-${stamp}.json`, JSON.stringify({ geradoEm: new Date().toISOString(), matricula: MAT, entrou: ok, servicos, telas, rede }, null, 1));
     for (const f of prints) await salvarRestrito(`recon-${MAT}-${stamp}-${f.nome}.png`, f.png, 'image/png');
     console.log('arquivo restrito gravado no Drive (', prints.length, 'prints )');
+    console.log('reconhecimentos antigos apagados:', await apagarRestritos(n => /^recon-/.test(n) && !n.includes(stamp)));
   } catch (e) { console.log('falha ao gravar no Drive:', String(e.message || e).split('\n')[0].slice(0, 160)); }
   await b.close();
 }

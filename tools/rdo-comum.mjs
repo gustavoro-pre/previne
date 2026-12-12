@@ -90,6 +90,10 @@ export async function lerRestrito(nome) {
 export async function apagarRestritos(filtro) {
   const d = driveApi(); const pa = await pasta();
   const fs = (await d.files.list({ q: `'${pa}' in parents and trashed = false`, fields: 'files(id,name)', pageSize: 1000, supportsAllDrives: true, includeItemsFromAllDrives: true, corpora: 'drive', driveId: RAIZ })).data.files || [];
-  let n = 0; for (const f of fs) if (filtro(f.name)) { await d.files.delete({ fileId: f.id, supportsAllDrives: true }); n++; }
+  let n = 0;
+  for (const f of fs) if (filtro(f.name)) {
+    try { await d.files.delete({ fileId: f.id, supportsAllDrives: true }); n++; }
+    catch { try { await d.files.update({ fileId: f.id, requestBody: { trashed: true }, supportsAllDrives: true }); n++; } catch {} }
+  }
   return n;
 }
