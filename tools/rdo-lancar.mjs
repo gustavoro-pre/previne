@@ -44,16 +44,26 @@ try {
     const r = { entrada: it, etapas: {} };
     resultado.itens.push(r);
     try {
-      // 1) OM -> documento (no período do dia)
-      const chave = it.om + '|' + it.data;
-      if (!cacheDoc[chave]) {
-        const ini = new Date(`${it.data}T00:00:00-03:00`), fim = new Date(ini.getTime() + 86399000);
-        const lst = await api('POST', 'api/Documentos/TodosApontamentos', { Fornecedor_Id: previne.Id, GrupoPlanejamentoIds: [], CentroTrabalhoCodigos: [], PedidosNumeros: [String(it.om)], TiposOrdens: [], DataInicio: ini.toJSON(), DataFim: fim.toJSON(), PageNumber: 1, PageSize: 50, Filters: [], OrderBy: [] });
-        cacheDoc[chave] = lst;
+      // 1) OM -> documento: lista os documentos da PREVINE no mês e acha a ordem (o filtro de "pedido" do portal é o número do contrato, não a OM)
+      const mes = it.data.slice(0, 7);
+      if (!cacheDoc[mes]) {
+        const ini = new Date(`${mes}-01T00:00:00-03:00`), fim = new Date(new Date(ini.getFullYear(), ini.getMonth() + 1, 1).getTime() - 1000);
+        const todos = []; let info = null;
+        for (let pg = 1; pg <= 20; pg++) {
+          const lst = await api('POST', 'api/Documentos/TodosApontamentos', { Fornecedor_Id: previne.Id, GrupoPlanejamentoIds: [], CentroTrabalhoCodigos: [], PedidosNumeros: [], TiposOrdens: [], DataInicio: ini.toJSON(), DataFim: fim.toJSON(), PageNumber: pg, PageSize: 100, Filters: [], OrderBy: [] });
+          if (!lst.ok) { info = lst; break; }
+          todos.push(...(lst.data || []));
+          if ((lst.data || []).length < 100) break;
+        }
+        cacheDoc[mes] = { todos, info };
       }
-      const lst = cacheDoc[chave];
-      r.etapas.documentos = lst.ok ? (lst.data || []).length : lst;
-      if (!lst.ok || !(lst.data || []).length) { r.erro = 'OM não encontrada no período'; continue; }
+      const { todos, info } = cacheDoc[mes];
+      const achados = todos.filter(d => String(d.OrdemNumero || '').replace(/^0+/, '') === String(it.om).replace(/^0+/, ''));
+      r.etapas.documentosNoMes = todos.length; r.etapas.daOM = achados.length;
+      if (info) { r.erro = 'lista de documentos: ' + info.msg; continue; }
+      if (!achados.length) { r.erro = 'OM não encontrada nos documentos do mês'; r.camposDoc = todos[0] ? Object.keys(todos[0]) : []; continue; }
+      r.documentosDaOM = achados.map(d => ({ Id: d.Id, PedidoNumero: d.PedidoNumero, PedidoItem: d.PedidoItem, CentroTrabalho: d.CentroTrabalho, Status: d.Status }));
+      const lst = { data: achados };
       const docResumo = lst.data[0]; r.docCampos = Object.keys(docResumo);
       const docId = docResumo.Id || docResumo.Documento_Id;
       const doc = await api('GET', `api/documentos/${docId}`);
@@ -72,7 +82,7 @@ try {
       r.alocacao = al ? { Id: al.Id, Status: al.Status, aprovada: al.Status == 50 } : 'sem alocação na OM';
       let pessoaId = al && al.Pessoa_Id;
       if (!pessoaId) {
-        const ps = await api('GET', `api/documentos/${docId}/Pessoas`, { Filters: [{ Field: 'PN', Operator: 'eq', Value: String(it.pn) }] });
+        const ps = await api('GET', `api/documentos/${docId}/Pessoas`, { Filters: [{ Field: 'PN', Operator: 'EQ', Value: String(it.pn) }] });
         const pp = ps.ok ? (ps.data || []).find(x => String(x.PN) === String(it.pn)) : null;
         r.pessoaBusca = ps.ok ? (ps.data || []).length : ps.msg; pessoaId = pp && pp.Id;
       }
