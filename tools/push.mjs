@@ -154,8 +154,8 @@ try {
 } catch (e) { console.log('marcar _upd dos treinamentos do aluno falhou:', String(e.message || e).slice(0, 120)); }
 
 // desligamentos em andamento: avisa cada responsável quando o checklist abre e de novo quando um prazo vence amanhã ou já venceu.
-// Responsáveis por perfil (mesma tabela do desligamento/desl.js). Quem recebe pode ser trocado em config/desligamento.avisos
-// ({ rh: ['email', …], almox: [...], tst: [...], admin: [...], gerente: [...] }); sem isso vai para os usuários com aquele perfil.
+// Responsáveis por perfil (mesma tabela do desligamento/desl.js). Recebe quem tem aquele perfil no portal (decisão do Gustavo, 11/12/2026):
+// rh (e quem tem modulos.admissao = 'rh'), almox, tst, admin, gerente (e gestao).
 try {
   const ET = [['comunicado', 'comunicado', 'rh', 0], ['aviso', 'aviso prévio', 'rh', 0], ['ferramentas', 'devolução de ferramentas', 'almox', 0], ['epi', 'devolução de EPI', 'almox', 0],
     ['demissional', 'ASO demissional', 'tst', 10], ['contab', 'envio à contabilidade', 'rh', 1], ['acessos', 'bloqueio de acessos', 'admin', 1], ['cliente', 'aviso ao cliente (desmobilização)', 'gerente', 1],
@@ -180,10 +180,8 @@ try {
     }
   }
   if (msgs.length) {
-    const cfgD = (await db.doc('config/desligamento').get()).data() || {}; const av = cfgD.avisos || {};
     const usr = (await db.collection('usuarios').get()).docs.map(x => Object.assign({ uid: x.id }, x.data())).filter(u => u.ativo !== false && u.papel !== 'funcionario');
-    const quem = q => { const em = (av[q] || []).map(x => String(x).toLowerCase()); if (em.length) return usr.filter(u => em.includes(String(u.email || '').toLowerCase())).map(u => u.uid);
-      return usr.filter(u => u.papel === q || (q === 'gerente' && u.papel === 'gestao') || (q === 'rh' && (u.modulos || {}).admissao === 'rh')).map(u => u.uid); };
+    const quem = q => usr.filter(u => u.papel === q || (q === 'gerente' && u.papel === 'gestao') || (q === 'rh' && (u.modulos || {}).admissao === 'rh')).map(u => u.uid);
     for (const m of msgs) {
       const alvo = toks.filter(t => quem(m.q).includes(t.uid));
       for (const t of alvo) { try { await admin.messaging().send({ token: t.token, webpush: { headers: { Urgency: 'high', TTL: '86400' }, data: { title: m.title, body: m.body, url: m.url, tag: 'desl-' + m.id } } }); } catch (e) { const c = e.errorInfo && e.errorInfo.code || e.code || ''; console.log('falha no envio (desligamento):', c); if (/registration-token-not-registered|invalid-argument|invalid-registration-token/.test(c)) await db.doc('push_tokens/' + t.id).delete().catch(() => {}); } }
