@@ -42,6 +42,15 @@ export async function entrar(p, mat, dom = 'AMERICAS', local = 'AMERICAS') {
     await p.waitForTimeout(5000);
     if (new RegExp(`\\b${mat}\\s*-\\s*${mat}\\b`).test(await p.locator('body').innerText().catch(() => ''))) return true;
   }
+  // diagnóstico sem dado pessoal: só a categoria do motivo aparece no log público
+  const fim = (await p.locator('body').innerText().catch(() => '')) || '';
+  const motivo = /service unavailable|503|indispon/i.test(fim) ? 'portal indisponível (503)'
+    : /bloquead|locked|lockout/i.test(fim) ? 'conta bloqueada'
+    : /expirad|expired|alterar a senha|trocar a senha|change.*password/i.test(fim) ? 'senha expirada ou troca pedida'
+    : /inv[aá]lid|incorret|invalid|incorrect/i.test(fim) ? 'usuário ou senha recusados'
+    : /Login - Portal RDO/.test(fim) ? 'continuou na tela de login sem mensagem conhecida'
+    : 'tela desconhecida';
+  console.log('login: motivo provável:', motivo, '· título:', (await p.title().catch(() => '')).slice(0, 60));
   return false;
 }
 
