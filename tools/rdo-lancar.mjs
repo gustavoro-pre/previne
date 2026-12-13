@@ -266,7 +266,7 @@ try {
         if (pol.ok && pol.data.BloquearNovosApontamentos) { r.lancar.parou = 'OM bloqueada para apontar'; continue; }
         const listar = async () => { const x = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: 1, PageSize: 500 }); if (!x.ok) throw new Error('lista de RDS: ' + x.msg); return (x.data && x.data.RDSs) || []; };
         const listarTudo = async () => { let all = []; for (let pg = 1; pg <= 20; pg++) { const x = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: pg, PageSize: 500 }); if (!x.ok) throw new Error('lista de RDS: ' + x.msg); const rr = (x.data && x.data.RDSs) || []; all = all.concat(rr); if (rr.length < 500) break; } return all; };
-        const antes = await listar();
+        const antes = await listarTudo();
         const pessoaDe = a => (a.Pessoa_Id != null ? a.Pessoa_Id : (a.Alocacao || {}).Pessoa_Id);
         const soDaPessoa = async rowId => { const dn = await api('GET', `api/documentos/${docId}/RDSs/${rowId}`); const aps = dn.ok ? (dn.data.Apontamentos || []) : [];
           return { ok: aps.length >= 1 && aps.every(a => pessoaDe(a) == pessoaId), qtd: aps.length, pessoas: [...new Set(aps.map(pessoaDe))] }; };
@@ -314,7 +314,7 @@ try {
           r.lancar.gravarJustificado = gv;
         }
         if (!gv.ok) { r.lancar.parou = 'portal recusou a gravação'; continue; }
-        const depois = await listar();
+        const depois = await listarTudo();
         const ids0 = new Set(antes.map(x => x.Id));
         novos = depois.filter(x => !ids0.has(x.Id) && String(x.DataApontamento).slice(0, 10) === it.data); // só o dia deste item: outras execuções em paralelo podem gravar outros dias na mesma OM
         r.lancar.novo = novos;
