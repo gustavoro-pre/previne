@@ -155,9 +155,23 @@ try {
         r.totalLinhasOM = todasRds.length;
         for (const x of todasRds.filter(x => x.Id && String(x.DataApontamento).slice(0, 10) >= de && String(x.DataApontamento).slice(0, 10) <= ate)) {
           const det = await api('GET', `api/documentos/${docId}/RDSs/${x.Id}`);
-          r.linhas.push({ Data: String(x.DataApontamento).slice(0, 10), RDS: x.NumeroConsolidacao, RDSPai_Id: x.RDSPai_Id, Linha_Id: x.Id, Status: x.Status, EnviadoAprovacao: x.EnviadoAprovacao, TrabalhoTotal: x.TrabalhoTotal,
+          r.linhas.push({ Data: String(x.DataApontamento).slice(0, 10), RDS: x.NumeroConsolidacao, RDSPai_Id: x.RDSPai_Id, Linha_Id: x.Id, Status: x.Status, EnviadoAprovacao: x.EnviadoAprovacao, TrabalhoTotal: x.TrabalhoTotal, ValorTotal: x.ValorTotal, RDO_Id: x.RDO_Id, OficinaInterna: x.OficinaInterna, Valores: (x.TipoHoras || []).map(t => ({ Tipo: t.TipoHoraCodigo, Valor: t.ValorTotalHoras })),
             TipoHoras: (x.TipoHoras || []).map(t => ({ Tipo: t.TipoHoraCodigo, Minutos: t.QuantidadeTotalMinutos })),
             apontamentos: det.ok ? (det.data.Apontamentos || []).map(a => { const ps = (a.Alocacao && a.Alocacao.Pessoa) || {}; return { Id: a.Id, PN: ps.PN, Nome: ps.Nome, tiposIds: (a.ApontamentoTipoHoras || []).map(t => t.Id), HoraInicio: a.HoraInicio, HoraFim: a.HoraFim, HoraInicioIntervalo: a.HoraInicioIntervalo, HoraFimIntervalo: a.HoraFimIntervalo, Intervalo: a.Intervalo, Escala: a.Escala && a.Escala.CodigoEscala, TrabalhoTotal: a.TrabalhoTotal, RestricaoRonda: a.RestricaoRonda, MotivoRestricao_Id: a.MotivoRestricao_Id, TextoJustificativa: a.TextoJustificativa, tipos: (a.ApontamentoTipoHoras || []).map(t => ({ Tipo: t.TipoHoraCodigo, Minutos: t.QuantidadeMinutos })) }; }) : { erro: det.msg }, bruto: lote.bruto && det.ok ? det.data : undefined });
+        }
+        // só leitura: tenta ler os RDOs (boletins) em que as linhas foram consolidadas, para saber o status de cada um
+        if (lote.rdos) {
+          r.rdos = {};
+          const ids = [...new Set(r.linhas.map(l => l.RDO_Id).filter(v => v != null))].slice(0, 40);
+          for (const id of ids) {
+            const tent = {};
+            for (const u of [`api/RDOs/${id}`, `api/rdos/${id}`, `api/documentos/${docId}/RDOs/${id}`, `api/Rdo/${id}`]) {
+              const g = await api('GET', u); tent[u] = g.ok ? g.data : { erro: String(g.msg || '').slice(0, 200), status: g.status };
+              if (g.ok) break;
+            }
+            r.rdos[id] = tent;
+          }
+          const lr = await api('GET', `api/documentos/${docId}/RDOs`); r.rdosDoc = lr.ok ? lr.data : { erro: String(lr.msg || '').slice(0, 200), status: lr.status };
         }
         r.minutos = { linhas: r.linhas.length };
         continue;
