@@ -1,0 +1,22 @@
+name: RDO portal no ar? (sem login)
+on:
+  workflow_dispatch:
+    inputs:
+      minutos:
+        description: tempo máximo esperando o portal voltar
+        default: '240'
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 250
+    steps:
+      - name: Esperar o portal responder (só abre a página inicial, sem login)
+        run: |
+          fim=$(( $(date +%s) + ${{ inputs.minutos }} * 60 ))
+          while :; do
+            c=$(curl -s -o /dev/null -w '%{http_code}' -m 40 https://portalrdonovo.arcelormittal.com.br/ || echo 000)
+            echo "$(date -u +%H:%M) http $c"
+            if [ "$c" -ge 200 ] && [ "$c" -lt 400 ]; then echo "PORTAL NO AR"; exit 0; fi
+            [ $(date +%s) -ge $fim ] && { echo "portal ainda fora"; exit 1; }
+            sleep 300
+          done
