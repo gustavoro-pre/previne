@@ -117,7 +117,8 @@ try {
           c.apontamentosConferem = !it.apontamentoIds || JSON.stringify(aps.map(a => a.Id).sort()) === JSON.stringify([...it.apontamentoIds].sort());
         } else {
         c.rds = row.NumeroConsolidacao === it.rds;
-        c.reprovado = row.Status == 60;
+        // naoAprovado: também aceita RDS enviado e ainda não aprovado (status 20 ou 25), por decisão do usuário; aprovado/faturado nunca
+        c.reprovado = row.Status == 60 || (it.naoAprovado === true && [20, 25].includes(Number(row.Status)));
         c.soUmaPessoa = aps.length >= 1 && aps.every(a => pnDe(a) === String(it.pn));
         c.rdsSoComEssaLinha = row.RDSPai_Id == null || todas.filter(x => x.RDSPai_Id === row.RDSPai_Id).length === 1;
         }
