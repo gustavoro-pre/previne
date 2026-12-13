@@ -163,7 +163,7 @@ try {
       const al = aloc.ok ? (aloc.data || []).find(a => a.Pessoa && String(a.Pessoa.PN) === String(it.pn)) : null;
       r.alocacao = al ? { Id: al.Id, Status: al.Status, aprovada: al.Status == 50 } : 'sem alocação na OM';
       if (!al && aloc.ok) r.alocacoesDaOM = (aloc.data || []).map(a => ({ PN: a.Pessoa && a.Pessoa.PN, Nome: a.Pessoa && a.Pessoa.Nome, Status: a.Status, Pessoa_Id: a.Pessoa_Id }));
-      if (MODO === 'simular' && al) {
+      if (MODO === 'simular' && al && !lote.enxuto) {
         r.alocacaoCompleta = al;
         const ult = (r.rdsLista && r.rdsLista.RDSs || []).filter(x => x.Id).slice(-1)[0];
         if (ult) { const ex = await api('GET', `api/documentos/${docId}/RDSs/${ult.Id}`); r.rdsExemplo = ex.ok ? ex.data : { erro: ex.msg }; }
