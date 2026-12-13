@@ -246,5 +246,5 @@ Pedidos novos de 27/11 22h10:
   Layouts 127 e 129 em tools/checklists ficam como estão; o leitor OMR ainda não tem 130–132.
 - Página do QR dos formulários `doc/` (doc/index.html + doc/ver.js; link https://app.previneeletrica.com.br/doc/?cod=FOR-SST-105&rev=000[&f=1]): exige login com acesso ao módulo Documentação
   (consulta/editor; funcionário por matrícula não abre), abre sempre a revisão vigente do código, avisa "folha obsoleta" quando rev < vigente e avisa quando rev > vigente (não aprovada);
-  revisões antigas só para editor/admin/gestão. Regra nova em firestore.rules (`docArqAtual`: consulta lê só o arquivo vigente ou o pendente) — A PUBLICAR no console.
+  revisões antigas só para editor/admin/gestão. Regra nova em firestore.rules (`docArqAtual`: consulta lê só o arquivo vigente ou o pendente) — publicada no console pelo Gustavo em 13/12.
   doc.js esconde o download de revisões antigas para quem só consulta. Checklists FOR-SST refeitos em paisagem sem "impeditivo" (zip novo vem do Claude Duet; a versão retrato nunca foi importada).
