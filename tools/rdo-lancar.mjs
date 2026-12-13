@@ -268,8 +268,11 @@ try {
         if (it.justificativa) {
           const ms = await api('GET', 'api/MotivoRestricoes');
           const lista = ms.ok ? (Array.isArray(ms.data) ? ms.data : []) : [];
-          motivoJust = lista.find(m => m.Id == it.justificativa.motivoId && /CATRACA\s*OFF/i.test(String(m.Descricao || '')));
-          r.lancar.motivo = motivoJust ? { Id: motivoJust.Id, Descricao: motivoJust.Descricao } : { erro: ms.ok ? 'motivo não confere' : ms.msg };
+          // motivoTexto (opcional): o motivo precisa ter exatamente essa descrição; sem ele, só vale motivo de catraca off-line
+          const norm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s.]+/g, ' ').trim().toLowerCase();
+          const casa = m => it.justificativa.motivoTexto ? norm(m.Descricao) === norm(it.justificativa.motivoTexto) : /CATRACA\s*OFF/i.test(String(m.Descricao || ''));
+          motivoJust = lista.find(m => m.Id == it.justificativa.motivoId && casa(m));
+          r.lancar.motivo = motivoJust ? { Id: motivoJust.Id, Descricao: motivoJust.Descricao } : { erro: ms.ok ? 'motivo não confere' : ms.msg, doId: (lista.find(m => m.Id == it.justificativa.motivoId) || {}).Descricao ?? null, parecidos: lista.filter(m => /libero|catraca/i.test(norm(m.Descricao))).map(m => ({ Id: m.Id, Descricao: m.Descricao })).slice(0, 20) };
           if (!motivoJust || !String(it.justificativa.texto || '').trim()) { r.lancar.parou = 'motivo da justificativa não confere'; continue; }
         }
         if (!al || al.Status != 50) { r.lancar.parou = 'alocação não aprovada'; continue; }
@@ -316,7 +319,8 @@ try {
           const er = (gv.json && Array.isArray(gv.json.ErrosRonda)) ? gv.json.ErrosRonda : [];
           r.lancar.errosRonda = er;
           const meu = er.filter(x => String(x.PN) === String(it.pn));
-          if (er.length !== 1 || meu.length !== 1 || !/n[ãa]o existe registro na catraca/i.test(String(meu[0].Mensagem || ''))) { r.lancar.parou = 'portal recusou por outro motivo (não é falta de registro na catraca)'; continue; }
+          const aceita = /n[ãa]o existe registro na catraca/i.test(String((meu[0] || {}).Mensagem || '')) || (it.justificativa.aceitarHorasInferiores && /horas da catraca inferior ao informado/i.test(String((meu[0] || {}).Mensagem || '')));
+          if (er.length !== 1 || meu.length !== 1 || !aceita) { r.lancar.parou = 'portal recusou por outro motivo (não é falta de registro na catraca)'; continue; }
           const a0 = mc.corpo.Apontamentos[0].Apontamentos[0];
           Object.assign(a0, { RestricaoRonda: meu[0].Mensagem, MarcacoesRonda: meu[0].MarcacoesRonda, MotivoRestricao_Id: parseInt(motivoJust.Id), TextoJustificativa: String(it.justificativa.texto).trim() });
           r.lancar.etapa = 'gravar com justificativa';
