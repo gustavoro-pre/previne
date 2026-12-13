@@ -235,11 +235,19 @@ service cloud.firestore {
       allow read: if docm(['editor']) || (docm(['consulta']) && resource.data.restrito == false);
       allow write: if docm(['editor']);
     }
+    // arquivos dos documentos: quem só consulta lê apenas o arquivo da revisão vigente (ou o da revisão aguardando aprovação);
+    // revisões antigas, só quem edita a Documentação (13/12/2026)
+    function docArqAtual(fid, f) {
+      let dd = get(/databases/$(database)/documents/docs/$(f.get('docId', '-'))).data;
+      return f.get('restrito', true) == false
+        && ((dd.get('arquivo', null) != null && dd.arquivo.get('id', '') == fid)
+          || (dd.get('pend', null) != null && dd.pend.get('arquivo', null) != null && dd.pend.arquivo.get('id', '') == fid));
+    }
     match /docfiles/{id} {
-      allow read: if docm(['editor']) || (docm(['consulta']) && resource.data.restrito == false);
+      allow read: if docm(['editor']) || (docm(['consulta']) && docArqAtual(id, resource.data));
       allow write: if docm(['editor']);
       match /p/{n} {
-        allow read: if docm(['editor']) || (docm(['consulta']) && get(/databases/$(database)/documents/docfiles/$(id)).data.restrito == false);
+        allow read: if docm(['editor']) || (docm(['consulta']) && docArqAtual(id, get(/databases/$(database)/documents/docfiles/$(id)).data));
         allow write: if docm(['editor']);
       }
     }
