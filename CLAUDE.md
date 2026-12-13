@@ -236,3 +236,11 @@ Pedidos novos de 27/11 22h10:
   1º lote (12/12): 12 anexar (8 + 4 NF-e), 1 criar, 23 decidir (2 NF-e sem compra achada). Lote aprovado pelo Gustavo e executado 12/12 13h35 + 13/12 08h51: 13 de 13 (12 anexados + 1 despesa criada pela API e anexada); id de parcela da API = id da caixa (confirmado). Caixa 38 → 26 (1 com 404, 23 sem vínculo para decidir, 2 NF-e sem compra). O modo diario NÃO propõe sem vínculo novos (só propor_sv manual).
 - CA_CODE (Secret) NÃO é o refresh token: tem 14 caracteres e é recusado como refresh e como código (era o código de autorização de 05/12, já usado).
   A chave renovável da API fica em config_priv/contaazul (renovada a cada rodada de fin-rotina). `ca-code-check.yml` confere de novo.
+
+## Feito em 13/12 — Documentação: checklists e vínculos
+- docs ganhou o campo opcional `vinc` = {areaIds, subIds, funcoes} (várias áreas, subáreas e funções; cadastro, detalhe, filtro, busca e lista mestra) e `verificador` (Verificado por). Regras do Firestore não mudam.
+- Botão "Importar já aprovados" (só admin): lote de PDFs aprovados fora do portal ("CÓDIGO - TÍTULO - Rev000.pdf"); um arquivo = um documento vigente, com o PDF original (sem carimbo nem página extra).
+  Elaborado/verificado/aprovado e data lidos do rodapé com pdf.js 3.11.174; pula códigos já existentes e arquivos fora do padrão.
+- Checklists FOR-SST-101..126, 128, 130..132 Rev. 000 de 12/12/2026 (elab. Linda Ananda Franco Feo, verif. Karen Cristina de Souza Oliveira, aprov. Gustavo Rogel de Almeida) entram por esse botão;
+  o PDF único com todos não entra (decisão do Gustavo 13/12). Checklists não são padrão/treinamento (não exigem área/subárea).
+  Layouts 127 e 129 em tools/checklists ficam como estão; o leitor OMR ainda não tem 130–132.

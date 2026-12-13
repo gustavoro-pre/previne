@@ -30,8 +30,8 @@ const STATUS = { vigente: ['Vigente', 'b-ok'], aprovacao: ['Aguardando aprovaç�
 const MODELOS_PORTAL = [['', 'Não é modelo do portal'], ['os', 'OS de segurança'], ['ficha', 'Ficha de controle de EPI'], ['termoepi', 'Termo de EPI (admissão)'], ['lista', 'Lista de presença'], ['certificado', 'Certificado de treinamento'], ['carta', 'Carta-convite'], ['lgpd', 'Termo LGPD'], ['fichacad', 'Ficha cadastral de admissão'], ['rel_funcionarios', 'Relatório: relação de funcionários'], ['rel_folha', 'Relatório: folha, horas e remuneração'], ['rel_absenteismo', 'Relatório: absenteísmo'], ['rel_cautelas', 'Relatório: cautelas de ferramentas'], ['rel_ocorrencias', 'Relatório: ocorrências com ferramentas'], ['rel_entregas_epi', 'Relatório: entregas de EPI'], ['rel_ficha_epi', 'Relatório: histórico de EPI do funcionário'], ['rel_matriz_trein', 'Relatório: matriz de treinamentos'], ['rel_deacordo', 'Relatório: de acordo dos certificados'], ['rel_lista_mestra', 'Relatório: lista mestra de documentos'], ['rel_deslocamentos', 'Relatório: deslocamentos (alocação em OM)'], ['rel_indicador', 'Relatório: base de indicador'], ['relatorio', 'Relatório: outros']];
 const MAX = 15 * 1048576, PARTE = 700000;
 
-const D = { docs: [], areas: [], cfg: {} };
-const V = { tab: 'docs', busca: '', tipo: '', area: '', cliente: '', status: 'ativos', venc: '', ordem: 'codigo' };
+const D = { docs: [], areas: [], cfg: {}, funcoes: [] };
+const V = { tab: 'docs', busca: '', tipo: '', area: '', cliente: '', status: 'ativos', venc: '', ordem: 'codigo', vinc: '' };
 let db = null, EDITA = false, ADMIN = false, MEU = '', ABERTO = '', ESPERA = '', EMDET = '', APROVS = [];
 
 const tipos = () => (D.cfg.tipos && D.cfg.tipos.length ? D.cfg.tipos : TIPOS_PADRAO.map(([nome, pref]) => ({ nome, pref })));
@@ -41,6 +41,12 @@ const eu = n => norm(n) && norm(n) === norm(MEU);
 const podeAprovar = d => !!(d && d.pend) && (eu(d.pend.aprovador) || ADMIN);
 const areaNome = id => (D.areas.find(a => a.id === id) || {}).nome || '';
 const docBy = id => D.docs.find(d => d.id === id);
+/* vínculos opcionais do documento (áreas, subáreas e funções): só para achar e organizar; não cria treinamento */
+const subNomeDoc = sid => { for (const a of D.areas) { const s = (a.subs || []).find(x => x.id === sid); if (s) return a.nome + ' → ' + s.nome; } return ''; };
+const vincDe = d => { const v = (d && d.vinc) || {}; return { areaIds: v.areaIds || [], subIds: v.subIds || [], funcoes: v.funcoes || [] }; };
+const vincTxt = d => { const v = vincDe(d); return [].concat(v.areaIds.map(areaNome), v.subIds.map(subNomeDoc), v.funcoes).filter(Boolean); };
+const vincOk = d => { if (!V.vinc) return true; const v = vincDe(d); if (V.vinc === 'sem') return !v.areaIds.length && !v.subIds.length && !v.funcoes.length;
+  const k = V.vinc.slice(2); return V.vinc[0] === 'a' ? v.areaIds.includes(k) || D.areas.some(a => a.id === k && (a.subs || []).some(s => v.subIds.includes(s.id))) : V.vinc[0] === 's' ? v.subIds.includes(k) : v.funcoes.some(f => norm(f) === norm(k)); };
 const sitVal = d => !d.validade ? '' : d.validade < hoje() ? 'vencido' : d.validade <= addDias(30) ? 'vence' : 'ok';
 const vencBadge = d => { const s = sitVal(d); return d.status === 'obsoleto' || !s ? '' : s === 'vencido' ? '<span class="badge b-bad">Revisão vencida</span>' : s === 'vence' ? '<span class="badge b-warn">Revisar em breve</span>' : ''; };
 const stBadge = d => { const s = STATUS[d.status] || STATUS.vigente; return `<span class="badge ${s[1]}">${s[0]}</span>` + (d.pend && d.status !== 'aprovacao' ? `<span class="badge b-warn">${revTxt(d.pend.rev)} aguardando aprovação</span>` : '') + (d.pend && d.pend.recusa ? '<span class="badge b-bad">Recusada: corrigir</span>' : ''); };
@@ -77,6 +83,9 @@ function ouvir() {
   q.onSnapshot(s => { D.docs = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); if (ESPERA && docBy(ESPERA)) { const i = ESPERA; ESPERA = ''; detalhe(i); } else if (EMDET && docBy(EMDET)) detalhe(EMDET); render(); }, () => toast('Sem permissão para ler os documentos.', 'bad'));
   db.collection('areas').onSnapshot(s => { D.areas = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')); }, () => {});
   db.doc('config/documentos').onSnapshot(s => { D.cfg = s.exists ? s.data() : {}; render(); }, () => {});
+  /* funções para os vínculos: as da matriz por função e as das vagas fixas */
+  const FN = {}; const juntaFn = () => { const m = new Map(); Object.values(FN).flat().forEach(f => { f = str(f).trim(); if (f && !m.has(norm(f))) m.set(norm(f), f); }); D.funcoes = [...m.values()].sort((a, b) => a.localeCompare(b, 'pt')); };
+  ['matriz_funcao', 'vagas'].forEach(c => db.collection(c).onSnapshot(s => { FN[c] = s.docs.map(x => x.data().funcao); juntaFn(); }, () => {}));
 }
 
 /* ---------- lista ---------- */
@@ -85,14 +94,15 @@ function filtrados() {
   return D.docs.filter(d => (V.status === 'ativos' ? d.status !== 'obsoleto' : !V.status || d.status === V.status)
     && (!V.tipo || d.tipo === V.tipo) && (!V.area || d.areaId === V.area) && (!V.cliente || d.cliente === V.cliente)
     && (!V.venc || (V.venc === 'vencido' ? sitVal(d) === 'vencido' && d.status !== 'obsoleto' : V.venc === 'vence' ? sitVal(d) === 'vence' && d.status !== 'obsoleto' : true))
-    && (!b || norm([d.codigo, d.titulo, d.tipo, d.cliente, d.responsavel, areaNome(d.areaId), (d.tags || []).join(' '), d.descricao].join(' ')).includes(b)))
+    && vincOk(d)
+    && (!b || norm([d.codigo, d.titulo, d.tipo, d.cliente, d.responsavel, areaNome(d.areaId), (d.tags || []).join(' '), d.descricao, vincTxt(d).join(' ')].join(' ')).includes(b)))
     .sort((x, y) => V.ordem === 'titulo' ? str(x.titulo).localeCompare(str(y.titulo), 'pt') : V.ordem === 'recentes' ? str(y.atualizadoEm).localeCompare(str(x.atualizadoEm)) : V.ordem === 'validade' ? str(x.validade || '9999').localeCompare(str(y.validade || '9999')) : str(x.codigo).localeCompare(str(y.codigo), 'pt', { numeric: true }));
 }
 const linha = d => `<div class="drow" data-open="${esc(d.id)}"><div class="ext ${esc(extDe((d.arquivo || {}).nome))}">${esc(extDe((d.arquivo || {}).nome).toUpperCase() || '—')}</div>
   <div class="main"><div><span class="dcod">${esc(d.codigo)}</span> · <b>${esc(d.titulo)}</b></div>
   <div class="note">${esc([d.tipo, areaNome(d.areaId), d.cliente].filter(Boolean).join(' · '))}</div>
   <div class="note">${d.rev == null && d.pend ? revTxt(d.pend.rev) + ' (em aprovação)' : revTxt(d.rev) + ' de ' + fmtD(d.dataRev)}${d.procSigla ? ' · ' + esc(d.procSigla) : ''}${d.validade ? ' · revisar até ' + fmtD(d.validade) : ''}${d.responsavel ? ' · resp.: ' + esc(d.responsavel) : ''}</div>
-  <div class="tags">${stBadge(d)}${vencBadge(d)}${d.restrito ? '<span class="badge b-mut">🔒 Restrito</span>' : ''}${(d.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div></div>
+  <div class="tags">${stBadge(d)}${vencBadge(d)}${d.restrito ? '<span class="badge b-mut">🔒 Restrito</span>' : ''}${(d.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}${(L => L.length ? `<span class="tag" style="background:var(--info-bg);color:var(--info)" title="${esc(L.join(' · '))}">🔗 ${esc(L.slice(0, 3).join(' · '))}${L.length > 3 ? ' +' + (L.length - 3) : ''}</span>` : '')(vincTxt(d))}</div></div>
   ${(d.arquivo || {}).id ? `<button class="btn sm ghost" data-dl="${esc(d.id)}" title="Baixar a revisão atual">⬇</button>` : ''}</div>`;
 
 function tDocs() {
@@ -100,9 +110,10 @@ function tDocs() {
   const venc = A.filter(d => sitVal(d) === 'vencido').length, breve = A.filter(d => sitVal(d) === 'vence').length;
   const opt = (arr, sel, todos) => `<option value="">${todos}</option>` + arr.map(([v, t]) => `<option value="${esc(v)}" ${sel === v ? 'selected' : ''}>${esc(t)}</option>`).join('');
   $('#body').innerHTML = `<div class="kpis" style="margin-bottom:12px">${kpi('Vigentes', A.filter(d => d.status === 'vigente').length, 'ok')}${kpi('Aguardando aprovação', A.filter(d => d.pend).length, A.some(d => d.pend) ? 'warn' : '', 'aprovacao')}${kpi('Em revisão', A.filter(d => d.status === 'revisao').length, 'warn', 'revisao')}${kpi('Revisão vencida', venc, venc ? 'bad' : '', 'vencido')}${kpi('Revisar em 30 dias', breve, breve ? 'warn' : '', 'vence')}${kpi('Rascunhos', A.filter(d => d.status === 'rascunho').length, '', 'rascunho')}${kpi('Obsoletos', D.docs.length - A.length, '', 'obsoleto')}</div>
-    <div class="top2"><input type="search" id="f-b" placeholder="Buscar por código, título, cliente, palavra-chave…" value="${esc(V.busca)}">${EDITA ? '<button class="btn primary" id="novo">+ Novo documento</button>' : ''}</div>
+    <div class="top2"><input type="search" id="f-b" placeholder="Buscar por código, título, cliente, palavra-chave…" value="${esc(V.busca)}">${ADMIN ? '<button class="btn ghost" id="lote" title="Vários documentos já aprovados de uma vez (um arquivo = um documento)">Importar já aprovados</button>' : ''}${EDITA ? '<button class="btn primary" id="novo">+ Novo documento</button>' : ''}</div>
     <div class="top2"><select id="f-t">${opt(tipos().map(t => [t.nome, t.nome]), V.tipo, 'Todos os tipos')}</select><select id="f-a">${opt(D.areas.map(a => [a.id, a.nome]), V.area, 'Todas as áreas')}</select>
       <select id="f-c">${opt(clientes().map(c => [c, c]), V.cliente, 'Todos os clientes')}</select>
+      <select id="f-vi" title="Vínculo com área, subárea ou função">${opt([['sem', 'Sem vínculo']].concat(D.areas.flatMap(a => [['a:' + a.id, 'Área: ' + a.nome]].concat((a.subs || []).map(s => ['s:' + s.id, 'Subárea: ' + a.nome + ' → ' + s.nome]))), D.funcoes.map(f => ['f:' + f, 'Função: ' + f])), V.vinc, 'Qualquer vínculo')}</select>
       <select id="f-s"><option value="ativos" ${V.status === 'ativos' ? 'selected' : ''}>Sem os obsoletos</option><option value="" ${!V.status ? 'selected' : ''}>Todas as situações</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${V.status === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>
       <select id="f-v"><option value="">Qualquer validade</option><option value="vencido" ${V.venc === 'vencido' ? 'selected' : ''}>Revisão vencida</option><option value="vence" ${V.venc === 'vence' ? 'selected' : ''}>Revisar em 30 dias</option></select>
       <select id="f-o">${[['codigo', 'Ordem: código'], ['titulo', 'Ordem: título'], ['recentes', 'Atualizados recentemente'], ['validade', 'Próximos a revisar']].map(([v, t]) => `<option value="${v}" ${V.ordem === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
@@ -110,10 +121,11 @@ function tDocs() {
     <div class="card" style="padding:2px 14px"><p class="note" style="margin:8px 0 0">${L.length} documento(s)</p>${L.map(linha).join('') || `<div class="empty" style="margin:10px 0">${D.docs.length ? 'Nenhum documento com esses filtros.' : EDITA ? 'Nenhum documento ainda. Toque em "+ Novo documento" para anexar o primeiro.' : 'Nenhum documento liberado para você.'}</div>`}</div>`;
   const re = () => { const p = $('#f-b').selectionStart; tDocs(); const b = $('#f-b'); b.focus(); b.setSelectionRange(p, p); };
   $('#f-b').oninput = e => { V.busca = e.target.value; re(); };
-  [['#f-t', 'tipo'], ['#f-a', 'area'], ['#f-c', 'cliente'], ['#f-s', 'status'], ['#f-v', 'venc'], ['#f-o', 'ordem']].forEach(([s, k]) => $(s).onchange = e => { V[k] = e.target.value; tDocs(); });
-  $('#limpar').onclick = () => { Object.assign(V, { busca: '', tipo: '', area: '', cliente: '', status: 'ativos', venc: '' }); tDocs(); };
+  [['#f-t', 'tipo'], ['#f-a', 'area'], ['#f-c', 'cliente'], ['#f-vi', 'vinc'], ['#f-s', 'status'], ['#f-v', 'venc'], ['#f-o', 'ordem']].forEach(([s, k]) => $(s).onchange = e => { V[k] = e.target.value; tDocs(); });
+  $('#limpar').onclick = () => { Object.assign(V, { busca: '', tipo: '', area: '', cliente: '', status: 'ativos', venc: '', vinc: '' }); tDocs(); };
   $('#exp').onclick = () => exportar(L);
   if ($('#novo')) $('#novo').onclick = () => form();
+  if ($('#lote')) $('#lote').onclick = () => importarLote();
   $$('[data-kf]').forEach(b => b.onclick = () => { const f = b.dataset.kf; if (f === 'aprovacao') { V.tab = 'aprov'; return render(); } if (f === 'vencido' || f === 'vence') Object.assign(V, { venc: f, status: 'ativos' }); else Object.assign(V, { status: f, venc: '' }); tDocs(); });
 }
 function tRev() {
@@ -181,8 +193,9 @@ function detalhe(id) {
   const a = d.arquivo || {};
   sheet(`<div class="bt" style="align-items:flex-start"><div><span class="dcod">${esc(d.codigo)}</span><h2 style="margin:2px 0 6px">${esc(d.titulo)}</h2><div class="tags">${stBadge(d)}${vencBadge(d)}${d.restrito ? '<span class="badge b-mut">🔒 Restrito</span>' : ''}</div></div><button class="btn sm ghost" id="x">Fechar</button></div>
     <div class="meta"><div><b>Revisão</b>${d.rev == null ? 'ainda não aprovada' : revTxt(d.rev) + ' · ' + fmtD(d.dataRev)}</div><div><b>Processo</b>${esc(d.procSigla ? d.procSigla + ' · ' + ((procs().find(p => p.sigla === d.procSigla) || {}).nome || '') : '—')}</div><div><b>Próxima revisão</b>${d.validade ? fmtD(d.validade) : '—'}</div><div><b>Tipo</b>${esc(d.tipo || '—')}</div><div><b>Área</b>${esc(areaNome(d.areaId) || '—')}</div>
-      <div><b>Cliente / contrato</b>${esc(d.cliente || '—')}</div><div><b>Responsável</b>${esc(d.responsavel || '—')}</div><div><b>Elaborado por</b>${esc(d.elaborador || '—')}</div><div><b>Aprovado por</b>${esc(d.aprovador || '—')}${d.aprovadoEm ? ' em ' + fmtD(d.aprovadoEm) : ''}</div>${d.modeloPortal ? `<div><b>Modelo do portal</b>${esc((MODELOS_PORTAL.find(m => m[0] === d.modeloPortal) || [])[1] || '')}</div>` : ''}</div>
+      <div><b>Cliente / contrato</b>${esc(d.cliente || '—')}</div><div><b>Responsável</b>${esc(d.responsavel || '—')}</div><div><b>Elaborado por</b>${esc(d.elaborador || '—')}</div>${d.verificador ? `<div><b>Verificado por</b>${esc(d.verificador)}</div>` : ''}<div><b>Aprovado por</b>${esc(d.aprovador || '—')}${d.aprovadoEm ? ' em ' + fmtD(d.aprovadoEm) : ''}</div>${d.modeloPortal ? `<div><b>Modelo do portal</b>${esc((MODELOS_PORTAL.find(m => m[0] === d.modeloPortal) || [])[1] || '')}</div>` : ''}</div>
     ${d.descricao ? `<p style="margin:6px 0 10px">${esc(d.descricao)}</p>` : ''}${(d.tags || []).length ? `<div class="tags" style="margin-bottom:10px">${d.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+    ${(v => (v.areaIds.length || v.subIds.length || v.funcoes.length) ? `<div class="meta" style="margin-bottom:10px">${v.areaIds.length ? `<div><b>Áreas vinculadas</b>${esc(v.areaIds.map(areaNome).filter(Boolean).join(', ') || '—')}</div>` : ''}${v.subIds.length ? `<div><b>Subáreas vinculadas</b>${esc(v.subIds.map(subNomeDoc).filter(Boolean).join(', ') || '—')}</div>` : ''}${v.funcoes.length ? `<div><b>Funções vinculadas</b>${esc(v.funcoes.join(', '))}</div>` : ''}</div>` : EDITA ? '<p class="note">Sem vínculo com área, subárea ou função (opcional; dá para ligar em "Editar dados").</p>' : '')(vincDe(d))}
     ${d.pend ? `<div class="card" style="border-color:var(--warn)"><p class="ct">${d.rev == null ? 'Emissão' : 'Nova revisão'} aguardando aprovação · ${revTxt(d.pend.rev)}</p>
       <div class="note">Enviada por <b>${esc(d.pend.por || '—')}</b> em ${fmtD(d.pend.data)} · aprovador indicado: <b>${esc(d.pend.aprovador || '—')}</b></div><div class="note">${esc(d.pend.motivo || '')}</div>
       ${d.pend.recusa ? `<div class="note" style="color:var(--bad)">Recusada por ${esc(d.pend.recusa.por)} em ${fmtD(d.pend.recusa.em)}: ${esc(d.pend.recusa.motivo)}. Corrija e envie de novo em "Nova revisão".</div>` : ''}
@@ -272,6 +285,13 @@ function form(d, novaRev) {
     <div class="grid2"><div><label for="d-rs">Responsável pelo documento</label><input id="d-rs" value="${esc(d.responsavel || '')}"></div><div><label for="d-el">Elaborado por</label><input id="d-el" value="${esc(novo ? MEU : d.elaborador || '')}" ${novo ? 'readonly' : ''}></div></div>
     <label for="d-ds">Descrição</label><textarea id="d-ds" rows="2">${esc(d.descricao || '')}</textarea>
     <label for="d-tg">Palavras-chave (separe por vírgula)</label><input id="d-tg" value="${esc((d.tags || []).join(', '))}" placeholder="Ex.: NR-10, subestação, bloqueio">
+    <label for="d-vf">Verificado por</label><input id="d-vf" value="${esc(d.verificador || '')}" placeholder="Opcional">
+    ${(v => { const fns = [...new Map(D.funcoes.concat(v.funcoes).map(f => [norm(f), f])).values()].sort((a, b) => a.localeCompare(b, 'pt'));
+      return `<details class="card" style="margin-top:12px;padding:10px 14px" ${v.areaIds.length || v.subIds.length || v.funcoes.length ? 'open' : ''}><summary style="cursor:pointer;font-weight:600">Vínculos (opcional): áreas, subáreas e funções</summary>
+      <p class="note">Não é obrigatório e não cria treinamento. Serve para achar o documento por área, subárea ou função.</p>
+      <label>Áreas e subáreas</label><div class="pick">${D.areas.map(a => `<label><input type="checkbox" class="v-a" value="${esc(a.id)}" ${v.areaIds.includes(a.id) ? 'checked' : ''}> <b>${esc(a.nome)}</b> <span class="t2">(área inteira)</span></label>` + (a.subs || []).map(s => `<label style="padding-left:36px"><input type="checkbox" class="v-s" value="${esc(s.id)}" ${v.subIds.includes(s.id) ? 'checked' : ''}> ${esc(s.nome)}</label>`).join('')).join('') || '<p class="note" style="padding:8px 12px;margin:0">Nenhuma área cadastrada.</p>'}</div>
+      <label>Funções</label><div class="pick">${fns.map(f => `<label><input type="checkbox" class="v-f" value="${esc(f)}" ${v.funcoes.some(x => norm(x) === norm(f)) ? 'checked' : ''}> ${esc(f)}</label>`).join('') || '<p class="note" style="padding:8px 12px;margin:0">Nenhuma função na matriz ou nas vagas.</p>'}</div>
+      <input id="d-vfn" placeholder="Outra função (separe por vírgula)" style="margin-top:6px"></details>`; })(vincDe(d))}
     <label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="d-rt" style="width:auto" ${d.restrito ? 'checked' : ''}> Restrito: só quem edita documentos pode ver e baixar</label>` : ''}
     ${novo || novaRev ? `<div class="grid2"><div><label class="req" for="d-rev">Número da revisão</label><input id="d-rev" type="number" min="0" value="${novo ? 0 : (+d.rev || 0) + 1}"></div><div><label class="req" for="d-dr">Data da revisão</label><input id="d-dr" type="date" value="${hoje()}"></div></div>
       <label class="${novo ? '' : 'req'}" for="d-mt">${novo ? 'Observação da emissão' : 'O que mudou nesta revisão'}</label><input id="d-mt" value="${novo ? 'Emissão inicial' : ''}" placeholder="${novo ? '' : 'Ex.: inclusão da etapa de teste de partida'}">` : ''}
@@ -291,6 +311,9 @@ function form(d, novaRev) {
     const agora = new Date().toISOString(); const up = {};
     if (meta) {
       Object.assign(up, { tipo: $('#d-tp').value, procSigla: $('#d-pc').value, modeloPortal: $('#d-mp').value, codigo: $('#d-cod').value.trim().toUpperCase(), titulo: $('#d-tit').value.trim(), areaId: $('#d-ar').value, cliente: $('#d-cl').value.trim(), responsavel: $('#d-rs').value.trim(), elaborador: $('#d-el').value.trim(), descricao: $('#d-ds').value.trim(), tags: $('#d-tg').value.split(',').map(s => s.trim()).filter(Boolean), restrito: $('#d-rt').checked });
+      const fx = $$('.v-f').filter(c => c.checked).map(c => c.value).concat($('#d-vfn').value.split(',').map(s => s.trim()).filter(Boolean).map(s => D.funcoes.find(f => norm(f) === norm(s)) || s));
+      up.vinc = { areaIds: $$('.v-a').filter(c => c.checked).map(c => c.value), subIds: $$('.v-s').filter(c => c.checked).map(c => c.value), funcoes: [...new Map(fx.map(f => [norm(f), f])).values()] };
+      up.verificador = $('#d-vf').value.trim();
       if (!up.codigo || !up.titulo) return toast('Preencha código e título.', 'bad');
       if (D.docs.some(x => x.id !== d.id && norm(x.codigo) === norm(up.codigo))) return toast('Já existe um documento com esse código.', 'bad');
     }
@@ -323,12 +346,102 @@ function form(d, novaRev) {
   };
 }
 
+/* ---------- importar documentos já aprovados fora do portal (um arquivo = um documento, vigente) ---------- */
+const NOME_LOTE = /^([A-Z]{2,5}-[A-Z]{2,5}-\d{2,4})\s+-\s+(.+?)\s+-\s+Rev\.?\s*(\d{1,3})\.pdf$/i;
+async function pdfjs() {
+  if (!window.pdfjsLib) await new Promise((ok, err) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'; s.onload = ok; s.onerror = err; document.head.appendChild(s); });
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'; return window.pdfjsLib;
+}
+/* rodapé/cabeçalho do modelo padrão: "Rev. 000 de 12/12/2026" e "Elaborado por X · Verificado por Y · Aprovado por Z" */
+async function lerRodape(f) {
+  try {
+    const L = await pdfjs(); const pdf = await L.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise; let t = '';
+    for (let i = 1; i <= Math.min(pdf.numPages, 3); i++) { const c = await (await pdf.getPage(i)).getTextContent(); t += c.items.map(x => x.str + (x.hasEOL ? '\n' : ' ')).join('') + '\n'; }
+    t = t.replace(/[ \t]+/g, ' '); const sep = '\\s*[·•|–-]\\s*';
+    const m = t.match(new RegExp('Elaborado por\\s+(.+?)' + sep + 'Verificado por\\s+(.+?)' + sep + 'Aprovado por\\s+([^\\n·•|]+)', 'i'));
+    const r = t.match(/Rev\.?\s*(\d{1,3})\s+de\s+(\d{2})\/(\d{2})\/(\d{4})/i);
+    const limpa = s => str(s).replace(/\s+PREVINE.*$/i, '').trim();
+    return { elab: m ? limpa(m[1]) : '', verif: m ? limpa(m[2]) : '', aprov: m ? limpa(m[3]) : '', rev: r ? +r[1] : null, data: r ? `${r[4]}-${r[3]}-${r[2]}` : '' };
+  } catch (e) { console.warn('leitura do PDF', e); return {}; }
+}
+function importarLote() {
+  if (!ADMIN) return toast('Só administrador importa documentos já aprovados.', 'bad');
+  ABERTO = 'lote'; EMDET = '';
+  const T = tipos(), tp0 = (T.find(t => /formul/i.test(t.nome)) || T[0] || {}).nome, per = +(D.cfg.periodo ?? 24);
+  let L = [], lendo = false;
+  sheet(`<div class="bt"><h2 style="margin:0">Importar documentos já aprovados</h2><button class="btn sm ghost" id="x">Cancelar</button></div>
+    <p class="note">Para documentos aprovados fora do portal (ex.: os checklists). <b>Cada arquivo vira um documento separado</b>, já vigente, com o PDF original sem página a mais, para cada um abrir e imprimir só o que precisar.
+      Nome do arquivo: <b>CÓDIGO - TÍTULO - Rev000.pdf</b>. Quem elaborou, verificou e aprovou e a data saem do próprio PDF; se não der para ler, valem os campos abaixo.
+      Ficam de fora: arquivo fora desse padrão de nome (por exemplo, um PDF com todos juntos) e código que já existe no portal.</p>
+    <div class="grid2"><div><label class="req" for="l-tp">Tipo</label><select id="l-tp">${T.map(t => `<option ${t.nome === tp0 ? 'selected' : ''}>${esc(t.nome)}</option>`).join('')}</select></div>
+      <div><label class="req" for="l-pc">Processo (SGI)</label><select id="l-pc">${procs().map(p => `<option value="${esc(p.sigla)}" ${p.sigla === 'SST' ? 'selected' : ''}>${esc(p.sigla)} · ${esc(p.nome)}</option>`).join('')}</select></div></div>
+    <div class="grid2"><div><label for="l-pre">Texto antes do título</label><input id="l-pre" value="Checklist – "></div><div><label for="l-tg">Palavras-chave (separe por vírgula)</label><input id="l-tg" value="checklist, inspeção"></div></div>
+    <p class="note" style="margin:14px 0 0"><b>Só se o PDF não trouxer essas informações:</b></p>
+    <div class="grid3"><div><label for="l-el">Elaborado por</label><input id="l-el" value="${esc(MEU)}"></div><div><label for="l-vf">Verificado por</label><input id="l-vf"></div><div><label for="l-ap">Aprovado por</label><input id="l-ap" value="${esc(MEU)}"></div></div>
+    <label for="l-dt">Data da revisão e da aprovação</label><input id="l-dt" type="date" value="${hoje()}" style="max-width:200px">
+    <div class="drop" id="drop" style="margin-top:12px"><input type="file" id="l-arq" multiple accept="application/pdf,.pdf" hidden><b>Toque para escolher os PDFs</b><div class="note">Pode escolher vários de uma vez · até 15 MB cada</div></div>
+    <div id="l-prev"></div>
+    <div class="actions"><button class="btn primary" id="l-go" disabled>Importar</button></div>`);
+  $('#x').onclick = fechar;
+  const fin = x => ({ codigo: x.cod, titulo: ($('#l-pre').value + x.tit).replace(/\s+/g, ' ').trim(), rev: x.rev, data: (x.pdf || {}).data || $('#l-dt').value,
+    elab: (x.pdf || {}).elab || $('#l-el').value.trim(), verif: (x.pdf || {}).verif || $('#l-vf').value.trim(), aprov: (x.pdf || {}).aprov || $('#l-ap').value.trim() });
+  const situar = () => { const vistos = new Set(); L.forEach(x => {
+    x.ok = false;
+    if (!x.cod) x.mot = 'Nome fora do padrão: não entra';
+    else if (x.f.size > MAX) x.mot = 'Maior que 15 MB';
+    else if (D.docs.some(d => norm(d.codigo) === norm(x.cod))) x.mot = 'Já existe no portal: pulado';
+    else if (vistos.has(norm(x.cod))) x.mot = 'Repetido na seleção: pulado';
+    else if (x.pdf && x.pdf.rev != null && x.pdf.rev !== x.rev) x.mot = `Revisão do nome (${x.rev}) diferente da do PDF (${x.pdf.rev}): conferir`;
+    else { x.ok = true; x.mot = 'Importar'; }
+    if (x.cod) vistos.add(norm(x.cod)); }); };
+  const desenha = () => { situar(); const ok = L.filter(x => x.ok), fora = L.length - ok.length;
+    $('#l-prev').innerHTML = !L.length ? '' : `<p class="note" style="margin:12px 0 4px">${lendo ? 'Lendo os PDFs…' : `<b>${ok.length}</b> para importar${fora ? ` · <b>${fora}</b> fica(m) de fora` : ''}`}</p>
+      <div class="tbwrap"><table class="tb"><tr><th>Código</th><th>Título</th><th>Rev.</th><th>Data</th><th>Elaborado / verificado / aprovado</th><th>Situação</th></tr>
+      ${L.map(x => { const v = fin(x); return `<tr style="${x.ok ? '' : 'opacity:.6'}"><td class="dcod">${esc(x.cod || '—')}</td><td>${esc(x.cod ? v.titulo : x.f.name)}</td><td>${x.cod ? revTxt(x.rev) : ''}</td><td>${x.cod ? fmtD(v.data) : ''}</td>
+        <td>${x.cod ? esc([v.elab, v.verif, v.aprov].map(s => s || '—').join(' / ')) + (x.pdf && x.pdf.aprov ? '' : ' <span class="badge b-warn">dos campos</span>') : ''}</td><td><span class="badge ${x.ok ? 'b-ok' : 'b-mut'}">${esc(x.mot)}</span></td></tr>`; }).join('')}</table></div>`;
+    $('#l-go').disabled = lendo || !ok.length; $('#l-go').textContent = ok.length ? `Importar ${ok.length} documento(s)` : 'Importar'; };
+  ['#l-pre', '#l-el', '#l-vf', '#l-ap', '#l-dt'].forEach(s => $(s).oninput = desenha);
+  const pega = async fs => { if (!fs || !fs.length) return; lendo = true;
+    L = [...fs].sort((a, b) => a.name.localeCompare(b.name, 'pt', { numeric: true })).map(f => { const m = f.name.normalize('NFC').match(NOME_LOTE); return { f, cod: m ? m[1].toUpperCase() : '', tit: m ? m[2] : '', rev: m ? +m[3] : 0, pdf: null }; });
+    $('#drop').querySelector('b').textContent = `${L.length} arquivo(s) escolhido(s) · toque para trocar`; desenha();
+    for (let i = 0; i < L.length; i++) { if (!L[i].cod) continue; $('#l-prev').querySelector('p').textContent = `Lendo os PDFs… ${i + 1} de ${L.length}`; L[i].pdf = await lerRodape(L[i].f); }
+    lendo = false; desenha(); };
+  const dz = $('#drop'), inp = $('#l-arq');
+  dz.onclick = e => { if (e.target !== inp && !lendo) inp.click(); }; inp.onchange = () => pega(inp.files);
+  dz.ondragover = e => { e.preventDefault(); dz.classList.add('on'); }; dz.ondragleave = () => dz.classList.remove('on'); dz.ondrop = e => { e.preventDefault(); dz.classList.remove('on'); if (!lendo) pega(e.dataTransfer.files); };
+  $('#l-go').onclick = async () => {
+    situar(); const ok = L.filter(x => x.ok); if (!ok.length) return;
+    const falta = ok.filter(x => { const v = fin(x); return !v.aprov || !v.data || !v.titulo; }); if (falta.length) return toast('Falta aprovador, data ou título em: ' + falta.map(x => x.cod).join(', '), 'bad');
+    const aps = [...new Set(ok.map(x => fin(x).aprov))].join(', ');
+    if (!confirm(`Importar ${ok.length} documento(s) já vigentes, aprovados por ${aps}? Cada arquivo vira um documento separado. Nada existente é alterado.`)) return;
+    const b = $('#l-go'); b.disabled = true; const tp = $('#l-tp').value, pc = $('#l-pc').value, tags = $('#l-tg').value.split(',').map(s => s.trim()).filter(Boolean);
+    let feitos = 0; const falhas = [];
+    for (const x of ok) {
+      b.textContent = `Importando ${feitos + falhas.length + 1} de ${ok.length}…`;
+      if (D.docs.some(d => norm(d.codigo) === norm(x.cod))) { falhas.push(x.cod + ' (já existe)'); continue; }
+      try {
+        const v = fin(x), agora = new Date().toISOString(), aprovEm = v.data + 'T12:00:00', ref = db.collection('docs').doc();
+        const arq = await gravarArquivo(x.f, { docId: ref.id, rev: v.rev, restrito: false });
+        const mot = `Emissão aprovada fora do portal em ${fmtD(v.data)}; importada por ${MEU} em ${fmtD(hoje())}`;
+        await ref.set({ codigo: v.codigo, titulo: v.titulo, tipo: tp, procSigla: pc, modeloPortal: '', areaId: '', cliente: '', responsavel: '', descricao: '', tags, restrito: false,
+          vinc: { areaIds: [], subIds: [], funcoes: [] }, rev: v.rev, dataRev: v.data, validade: per ? addMeses(v.data, per) : '', status: 'vigente', arquivo: arq,
+          elaborador: v.elab, verificador: v.verif, aprovador: v.aprov, aprovadoEm: aprovEm,
+          hist: [{ rev: v.rev, data: v.data, motivo: mot, por: v.elab, verificador: v.verif, aprovador: v.aprov, aprovadoEm: aprovEm, arquivo: arq, em: agora }],
+          pend: null, criadoEm: agora, criadoPor: MEU, atualizadoEm: agora, origem: 'importacao', importadoPor: MEU, importadoEm: agora });
+        feitos++;
+      } catch (e) { console.error(e); falhas.push(x.cod); }
+    }
+    toast(`${feitos} documento(s) importado(s).` + (falhas.length ? ' Não foi possível: ' + falhas.join(', ') : ''), falhas.length ? 'bad' : 'ok');
+    if (falhas.length) { b.disabled = false; b.textContent = 'Tentar os que faltaram'; desenha(); } else fechar();
+  };
+}
+
 /* ---------- lista mestra (Excel) ---------- */
 function exportar(L) {
-  const cab = ['Código', 'Título', 'Tipo', 'Processo', 'Área', 'Cliente / contrato', 'Revisão', 'Data da revisão', 'Próxima revisão', 'Situação', 'Responsável', 'Elaborado por', 'Aprovado por', 'Restrito', 'Arquivo', 'Palavras-chave'];
+  const cab = ['Código', 'Título', 'Tipo', 'Processo', 'Área', 'Cliente / contrato', 'Revisão', 'Data da revisão', 'Próxima revisão', 'Situação', 'Responsável', 'Elaborado por', 'Aprovado por', 'Restrito', 'Arquivo', 'Palavras-chave', 'Verificado por', 'Vínculos (áreas, subáreas, funções)'];
   const cel = v => `"${str(v).replace(/"/g, '""')}"`;
-  const linhas = L.map(d => [d.codigo, d.titulo, d.tipo, d.procSigla, areaNome(d.areaId), d.cliente, revTxt(d.rev), fmtD(d.dataRev), d.validade ? fmtD(d.validade) : '', (STATUS[d.status] || [''])[0] + (d.pend ? ' (' + revTxt(d.pend.rev) + ' em aprovação)' : ''), d.responsavel, d.elaborador, str(d.aprovador) + (d.aprovadoEm ? ' em ' + fmtD(d.aprovadoEm) : ''), d.restrito ? 'Sim' : 'Não', (d.arquivo || {}).nome, (d.tags || []).join(', ')].map(cel).join(';'));
-  if (window.PrevRel) return PrevRel.escolher(Object.assign(PrevRel.deMatriz([cab].concat(L.map(d => [d.codigo, d.titulo, d.tipo, d.procSigla, areaNome(d.areaId), d.cliente, revTxt(d.rev), str(d.dataRev).slice(0, 10), str(d.validade || '').slice(0, 10), (STATUS[d.status] || [''])[0] + (d.pend ? ' (' + revTxt(d.pend.rev) + ' em aprovação)' : ''), d.responsavel, d.elaborador, str(d.aprovador), d.restrito ? 'Sim' : 'Não', '', (d.tags || []).join(', ')]))), { modelo: 'rel_lista_mestra', titulo: 'Lista mestra de documentos', arquivo: 'Lista mestra de documentos' }));
+  const linhas = L.map(d => [d.codigo, d.titulo, d.tipo, d.procSigla, areaNome(d.areaId), d.cliente, revTxt(d.rev), fmtD(d.dataRev), d.validade ? fmtD(d.validade) : '', (STATUS[d.status] || [''])[0] + (d.pend ? ' (' + revTxt(d.pend.rev) + ' em aprovação)' : ''), d.responsavel, d.elaborador, str(d.aprovador) + (d.aprovadoEm ? ' em ' + fmtD(d.aprovadoEm) : ''), d.restrito ? 'Sim' : 'Não', (d.arquivo || {}).nome, (d.tags || []).join(', '), d.verificador, vincTxt(d).join('; ')].map(cel).join(';'));
+  if (window.PrevRel) return PrevRel.escolher(Object.assign(PrevRel.deMatriz([cab].concat(L.map(d => [d.codigo, d.titulo, d.tipo, d.procSigla, areaNome(d.areaId), d.cliente, revTxt(d.rev), str(d.dataRev).slice(0, 10), str(d.validade || '').slice(0, 10), (STATUS[d.status] || [''])[0] + (d.pend ? ' (' + revTxt(d.pend.rev) + ' em aprovação)' : ''), d.responsavel, d.elaborador, str(d.aprovador), d.restrito ? 'Sim' : 'Não', '', (d.tags || []).join(', '), str(d.verificador), vincTxt(d).join('; ')]))), { modelo: 'rel_lista_mestra', titulo: 'Lista mestra de documentos', arquivo: 'Lista mestra de documentos' }));
   const blob = new Blob(['﻿' + [cab.map(cel).join(';')].concat(linhas).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Lista mestra de documentos ${hoje()}.csv`; document.body.appendChild(a); a.click(); a.remove();
 }
