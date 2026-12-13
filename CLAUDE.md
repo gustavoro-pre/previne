@@ -233,6 +233,6 @@ Pedidos novos de 27/11 22h10:
   (origem 'robô ca-contaia sv'). Aprovado: o job sv cria a despesa (estado.svCriados, marca "criando" antes de enviar) e o robô da tela anexa (estado.svFeitos) na rodada seguinte.
   NF-e de produto da caixa: as 18 notas importadas em 120 dias já têm compra gerada (tools/ca-gerar.mjs + ca-gerar.yml, só olhar); o robô acha a compra
   ("Compra de produto N (NFe …)") pelo nº da nota ou, sem número, pelo fornecedor + valor (nota inteira ou soma das parcelas) e propõe anexar à 1ª parcela.
-  1º lote (12/12): 12 anexar (8 + 4 NF-e), 1 criar, 23 decidir (2 NF-e sem compra achada). Ainda NÃO confirmado que o id de parcela da API = id da caixa: a 1ª execução confirma (se não, falha sem mexer).
+  1º lote (12/12): 12 anexar (8 + 4 NF-e), 1 criar, 23 decidir (2 NF-e sem compra achada). Lote aprovado pelo Gustavo e executado 12/12 13h35 + 13/12 08h51: 13 de 13 (12 anexados + 1 despesa criada pela API e anexada); id de parcela da API = id da caixa (confirmado). Caixa 38 → 26 (1 com 404, 23 sem vínculo para decidir, 2 NF-e sem compra). O modo diario NÃO propõe sem vínculo novos (só propor_sv manual).
 - CA_CODE (Secret) NÃO é o refresh token: tem 14 caracteres e é recusado como refresh e como código (era o código de autorização de 05/12, já usado).
   A chave renovável da API fica em config_priv/contaazul (renovada a cada rodada de fin-rotina). `ca-code-check.yml` confere de novo.
