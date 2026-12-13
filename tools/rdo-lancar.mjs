@@ -14,6 +14,7 @@ if (!['simular', 'lancar', 'capturar', 'sondar', 'mapear', 'extrair', 'excluir']
 const POST_LANCAR = [/^api\/documentos\/Apontamentos$/i, /^api\/Documentos\/GerarRDS$/i, /^api\/RDSPais\/EnviarParaAprovacao$/i];
 // MODO=excluir: remove do RDS e exclui UMA linha reprovada (status 60) só se ela tiver uma pessoa só (a do PN da lista),
 // o número do RDS bater e nenhuma outra linha estiver no mesmo RDS. Com "conferir": true só confere, não apaga.
+// Com "semRds": true exclui uma linha gravada que nunca virou RDS, se as pessoas (pns) e os apontamentos (apontamentoIds) baterem.
 const DELETE_EXCLUIR = [/^api\/RDSPais\/\d+$/i, /^api\/documentos\/\d+\/RDSs\/\d+$/i];
 const POST_OK = [/^api\/Documentos\/TodosApontamentos$/i, /^api\/ApontamentoAutomatico\/Calcular(Lote)?$/i, /^api\/documentos\/\d+\/Alocacoes\/CheckPN$/i, /^api\/Pessoas\/CalcularDiferencaEscalaData$/i];
 
@@ -106,11 +107,20 @@ try {
         const aps = det.ok ? (det.data.Apontamentos || []) : [];
         ex.apontamentos = aps.map(a => ({ PN: pnDe(a), HoraInicio: a.HoraInicio, HoraFim: a.HoraFim }));
         const c = ex.conferencias;
-        c.rds = row.NumeroConsolidacao === it.rds;
         c.data = String(row.DataApontamento).slice(0, 10) === it.data;
+        if (it.semRds) {
+          // linha gravada que nunca virou RDS (nem gerada nem enviada) e tem exatamente as pessoas da lista "pns"
+          const quer = [...new Set((it.pns || []).map(String))].sort();
+          const tem = [...new Set(aps.map(pnDe))].sort();
+          c.semRds = row.RDSPai_Id == null && !row.NumeroConsolidacao && !row.EnviadoAprovacao;
+          c.pessoasConferem = quer.length >= 1 && aps.length === (it.qtdApontamentos || aps.length) && JSON.stringify(quer) === JSON.stringify(tem);
+          c.apontamentosConferem = !it.apontamentoIds || JSON.stringify(aps.map(a => a.Id).sort()) === JSON.stringify([...it.apontamentoIds].sort());
+        } else {
+        c.rds = row.NumeroConsolidacao === it.rds;
         c.reprovado = row.Status == 60;
         c.soUmaPessoa = aps.length >= 1 && aps.every(a => pnDe(a) === String(it.pn));
         c.rdsSoComEssaLinha = row.RDSPai_Id == null || todas.filter(x => x.RDSPai_Id === row.RDSPai_Id).length === 1;
+        }
         const falhou = Object.entries(c).filter(([, v]) => !v).map(([k]) => k);
         if (falhou.length) { r.erro = 'conferência falhou: ' + falhou.join(', '); continue; }
         if (it.conferir) { ex.etapa = 'conferido, nada apagado'; r.minutos = { conferido: 1 }; continue; }
