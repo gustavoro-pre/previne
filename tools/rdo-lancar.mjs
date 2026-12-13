@@ -78,6 +78,7 @@ try {
         // só leitura: cada OM do período com as pessoas alocadas (vai só para o arquivo restrito)
         r.mapa = [];
         for (const d of todos) {
+          if (lote.soDocs) { r.mapa.push({ Id: d.Id, Ordem: d.OrdemNumero, Pedido: d.PedidoNumero, CT: d.CentroTrabalho, Descricao: d.Descricao || d.OrdemDescricao, Status: d.Status, DataInicio: d.DataInicio || d.DataInicioOrdem }); continue; }
           const al = await api('GET', `api/documentos/${d.Id}/Contratos/${ymd(it.data)}/Alocacoes`);
           r.mapa.push({ Id: d.Id, Ordem: d.OrdemNumero, Pedido: d.PedidoNumero, CT: d.CentroTrabalho, Descricao: d.Descricao || d.OrdemDescricao, Status: d.Status,
             alocacoes: al.ok ? (al.data || []).map(a => ({ PN: a.Pessoa && a.Pessoa.PN, Nome: a.Pessoa && a.Pessoa.Nome, Status: a.Status })) : { erro: al.msg } });
