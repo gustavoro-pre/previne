@@ -105,3 +105,11 @@ export async function listarRestritos(prefixo) {
     out = out.concat((r.data.files || []).filter(f => f.name.startsWith(prefixo))); tk = r.data.nextPageToken; } while (tk);
   return out;
 }
+// Lê um arquivo binário (ex.: PDF) da pasta restrita; devolve Buffer ou null.
+export async function lerRestritoBuffer(nome) {
+  const d = driveApi(); const pa = await pasta();
+  const ex = (await d.files.list({ q: `name = '${nome.replace(/'/g, "\\'")}' and '${pa}' in parents and trashed = false`, fields: 'files(id)', supportsAllDrives: true, includeItemsFromAllDrives: true, corpora: 'drive', driveId: RAIZ })).data.files || [];
+  if (!ex.length) return null;
+  const r = await d.files.get({ fileId: ex[0].id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' });
+  return Buffer.from(r.data);
+}
