@@ -92,7 +92,7 @@ try {
       if (!cacheDoc[mes]) {
         // o filtro de datas do portal é pela data de início da ordem; uma OM aberta meses antes não aparece no filtro do mês
         const fimMes = new Date(`${mes}-01T00:00:00-03:00`); fimMes.setMonth(fimMes.getMonth() + 1);
-        const ini = new Date(fimMes.getTime() - 365 * 864e5), fim = new Date(fimMes.getTime() - 1000);
+        const ini = new Date(fimMes.getTime() - (lote.janelaDias || 365) * 864e5), fim = new Date(fimMes.getTime() - 1000);
         const todos = []; let info = null;
         for (let pg = 1; pg <= 20; pg++) {
           const lst = await api('POST', 'api/Documentos/TodosApontamentos', { Fornecedor_Id: previne.Id, GrupoPlanejamentoIds: [], CentroTrabalhoCodigos: [], PedidosNumeros: [], TiposOrdens: [], DataInicio: ini.toJSON(), DataFim: fim.toJSON(), PageNumber: pg, PageSize: 100, Filters: [], OrderBy: [] });
