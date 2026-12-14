@@ -118,7 +118,8 @@ try {
         cacheDoc[mes] = { todos, info };
       }
       const { todos, info } = cacheDoc[mes];
-      const achados = todos.filter(d => String(d.OrdemNumero || '').replace(/^0+/, '') === String(it.om).replace(/^0+/, ''));
+      // it.docId: documento já conhecido (lido pelo GET api/Documentos); usado quando a lista do mês não traz a OM
+      const achados = it.docId ? [{ Id: it.docId, OrdemNumero: it.om }] : todos.filter(d => String(d.OrdemNumero || '').replace(/^0+/, '') === String(it.om).replace(/^0+/, ''));
       r.etapas.documentosNoMes = todos.length; r.etapas.daOM = achados.length;
       if (info) { r.erro = 'lista de documentos: ' + info.msg; continue; }
       if (MODO === 'mapear') {
