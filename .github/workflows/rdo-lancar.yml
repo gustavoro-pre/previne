@@ -45,4 +45,4 @@ jobs:
           npm init -y >/dev/null
           npm install playwright@1.47.2 googleapis@144 --no-audit --no-fund >/dev/null
           npx playwright install --with-deps chromium >/dev/null
-          node rdo-lancar.mjs
+          NODE_OPTIONS=--max-old-space-size=6144 node rdo-lancar.mjs
