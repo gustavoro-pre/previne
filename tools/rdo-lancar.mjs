@@ -82,6 +82,21 @@ try {
           if (!/^api\/[A-Za-z0-9_\/-]+$/.test(g.path || '')) continue;
           const x = await api('GET', g.path, g.params || {}); ex.gets[g.path + ' ' + JSON.stringify(g.params || {})] = x.ok ? JSON.stringify({ paging: x.paging, data: x.data }).slice(0, g.max || 6000) : { erro: x.status + ' ' + String(x.msg).slice(0, 300) };
         }
+        if (it.listarDocumentos) {
+          // GET api/Documentos: guarda só os campos simples de cada OM (sem pessoas)
+          ex.documentos = []; ex.documentosCampos = null;
+          for (let pg = 1; pg <= 10; pg++) {
+            const x = await api('GET', 'api/Documentos', { PageNumber: pg, PageSize: 50 });
+            if (!x.ok) { ex.documentosErro = x.status + ' ' + String(x.msg).slice(0, 200); break; }
+            for (const d of (x.data || [])) {
+              if (!ex.documentosCampos) ex.documentosCampos = Object.keys(d);
+              const o = {}; for (const [k, v] of Object.entries(d)) if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) o[k] = v;
+              if (d.Centro && d.Centro.Numero) o.CentroNumero = d.Centro.Numero;
+              ex.documentos.push(o);
+            }
+            if (!x.paging || !x.paging.HasNextPage) break;
+          }
+        }
         ex.docsErro = info; ex.fornecedores = (forn.data || []).map(f => ({ Id: f.Id, Nome: f.Nome }));
         if (it.om) ex.omProcurada = { om: it.om, achada: todos.some(d => String(d.OrdemNumero || '').replace(/^0+/, '') === String(it.om)) };
         r.minutos = { docs: todos.length, apis: ex.scripts.apis.length, menu: ex.menu.length };
