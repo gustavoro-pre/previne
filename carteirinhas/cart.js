@@ -1,6 +1,6 @@
 /* Carteirinhas: etiqueta de bloqueio (modelo da pasta "9. ETIQUETA DE BLOQUEIO": frente e verso para dobrar) e CRC da ArcelorMittal
    (a Previne não emite a CRC: só guarda a imagem de cada funcionário e imprime várias numa folha, no tamanho de cartão).
-   Dados: cart/{funcionarioId} = { foto, matTag, funcaoTag, crc: { frente, verso, numero, validade } }, cart_cfg/geral = { telefone }. */
+   Dados: cart/{funcionarioId} = { foto, matTag (só quando difere do cadastro), funcaoTag (idem), crc: { frente, verso, numero, validade } }, cart_cfg/geral = { telefone }. */
 "use strict";
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,13 +13,26 @@ const sheet = h => { $('#sheet').innerHTML = h; $('#modal').hidden = false; };
 const fechar = () => { $('#modal').hidden = true; $('#sheet').innerHTML = ''; render(); };
 
 const D = { func: [], cart: {}, tel: '(24) 98855-7273', logo: '' };
-const V = { tab: 'etq', busca: '', sel: new Set(), copias: 2 };
+const V = { tab: 'etq', busca: '', sel: new Set(), copias: 2, filtro: '' };
 let db = null, PODE = false;
 /* ativos + quem está em admissão (a etiqueta precisa estar pronta para o 1º dia) */
 const emAdm = f => f.situacao === 'Em admissão';
 const ativos = () => D.func.filter(f => f.ativo !== false || emAdm(f)).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt'));
 const C = id => D.cart[id] || {};
-const matTag = f => C(f.id).matTag || str(f.matCliente || f.pn || f.matriculaAM || f.matricula);
+/* matrícula: a da ArcelorMittal (70xxxxxx) quando existe; senão a da folha. matTag em cart/ só vale quando alguém escreveu outro número à mão. */
+const dig = v => str(v).replace(/\D/g, '');
+const ehAM = v => /^70\d{6}$/.test(dig(v));
+const matAM = f => { for (const k of ['matCliente', 'pn', 'matriculaAM', 'matricula']) if (ehAM(f[k])) return dig(f[k]); return ''; };
+const matFolha = f => ehAM(f.matricula) ? '' : str(f.matricula).trim();
+const matAuto = f => matAM(f) || matFolha(f);
+/* antes, salvar a foto gravava o número que aparecia na tela; se ele for um dos números do cadastro, não conta como digitado à mão */
+const matManual = f => { const m = str(C(f.id).matTag).trim(); return m && !['matCliente', 'pn', 'matriculaAM', 'matricula'].some(k => str(f[k]).trim() === m) ? m : ''; };
+const matTag = f => matManual(f) || matAuto(f);
+/* situação da matrícula na etiqueta: ok (da ArcelorMittal), folha (só a da folha), manual (digitada na etiqueta), sem */
+const matSit = f => matManual(f) ? 'manual' : matAM(f) ? 'ok' : matFolha(f) ? 'folha' : 'sem';
+const NOVO_DIAS = 60;
+const dataAdm = f => str(f.admissao).slice(0, 10);
+const novo = f => emAdm(f) || (dataAdm(f) && (Date.now() - new Date(dataAdm(f) + 'T12:00:00').getTime()) / 864e5 <= NOVO_DIAS);
 const funcaoTag = f => C(f.id).funcaoTag || str(f.funcao);
 const nomeTag = f => str(f.nome).trim().toUpperCase();
 
@@ -68,6 +81,7 @@ async function frente(f) {
   x.textAlign = 'left'; const lx = 11 * PX;
   for (const [k, v] of linhas) {
     x.font = `bold ${3.5 * PX}px "Times New Roman", serif`; x.fillStyle = '#000'; x.fillText(k, lx, y); const kw = x.measureText(k + ' ').width;
+    if (!str(v).trim()) { x.strokeStyle = '#000'; x.lineWidth = 2; x.beginPath(); x.moveTo(lx + kw, y + 0.6 * PX); x.lineTo(FW * PX - 11 * PX, y + 0.6 * PX); x.stroke(); y += 4.3 * PX; continue; }
     x.font = `${3.5 * PX}px "Times New Roman", serif`; let t = v; while (x.measureText(t).width > FW * PX - lx - kw - 6 * PX && t.length > 3) t = t.slice(0, -2);
     x.fillText(t === v ? v : t + '…', lx + kw, y); y += 4.3 * PX;
   }
@@ -113,17 +127,25 @@ async function pdfCrc(lista) {
 }
 
 /* ---------- tela ---------- */
+const FILTROS = { sem: ['Sem matrícula', f => matSit(f) === 'sem'], folha: ['Só a da folha', f => matSit(f) === 'folha'], novos: ['Novos (' + NOVO_DIAS + ' dias)', novo] };
+function lista() {
+  let L = ativos(); if (V.busca) { const q = norm(V.busca); L = L.filter(f => norm(f.nome).includes(q) || str(f.matricula).includes(q) || matTag(f).includes(q) || norm(f.funcao).includes(q)); }
+  if (FILTROS[V.filtro]) L = L.filter(FILTROS[V.filtro][1]);
+  if (V.filtro === 'novos') L.sort((a, b) => (emAdm(b) ? 1 : 0) - (emAdm(a) ? 1 : 0) || dataAdm(b).localeCompare(dataAdm(a)));
+  return L;
+}
+const avisoMat = f => ({ sem: ' · <b style="color:var(--bad)">sem matrícula</b>', folha: ' · <span style="color:#a16207">só a matrícula da folha</span>', manual: ' · <span style="color:#a16207">matrícula digitada na etiqueta</span>' })[matSit(f)] || '';
 function render() {
   $$('#seg button').forEach(b => b.classList.toggle('on', b.dataset.tab === V.tab));
   const ae = document.activeElement; if (ae && ae.id === 'busca') { /* mantém o foco */ }
-  let L = ativos(); if (V.busca) { const q = norm(V.busca); L = L.filter(f => norm(f.nome).includes(q) || str(f.matricula).includes(q) || norm(f.funcao).includes(q)); }
+  const L = lista();
   const etq = V.tab === 'etq';
   const linha = f => { const c = C(f.id); const crc = c.crc || {}; const venc = crc.validade && crc.validade < hoje();
     return `<label class="item" style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)">
       <input type="checkbox" data-sel="${esc(f.id)}" ${V.sel.has(f.id) ? 'checked' : ''}>
       ${etq ? (c.foto ? `<img src="${c.foto}" style="width:34px;height:44px;object-fit:cover;border-radius:4px">` : '<span style="width:34px;height:44px;border:1px dashed #bbb;border-radius:4px;display:inline-block"></span>')
         : (crc.frente ? `<img src="${crc.frente}" style="width:60px;height:38px;object-fit:cover;border-radius:4px">` : '<span style="width:60px;height:38px;border:1px dashed #bbb;border-radius:4px;display:inline-block"></span>')}
-      <span style="flex:1;min-width:0"><b>${esc(f.nome)}</b>${emAdm(f) ? ' <span style="font-size:11px;background:#fff3cd;color:#7a5b00;border-radius:8px;padding:1px 7px">em admissão</span>' : ''}<br><span class="cs" style="font-size:12px;color:var(--muted)">${etq ? `Matrícula ${esc(matTag(f) || '—')} · ${esc(funcaoTag(f) || '—')}${c.foto ? '' : ' · <span style="color:var(--bad)">sem foto</span>'}`
+      <span style="flex:1;min-width:0"><b>${esc(f.nome)}</b>${emAdm(f) ? ' <span style="font-size:11px;background:#fff3cd;color:#7a5b00;border-radius:8px;padding:1px 7px">em admissão</span>' : ''}<br><span class="cs" style="font-size:12px;color:var(--muted)">${etq ? `Matrícula ${esc(matTag(f) || '—')}${avisoMat(f)} · ${esc(funcaoTag(f) || '—')}${c.foto ? '' : ' · <span style="color:var(--bad)">sem foto</span>'}`
         : crc.frente ? `CRC${crc.numero ? ' nº ' + esc(crc.numero) : ''}${crc.validade ? ' · validade ' + fmtD(crc.validade) : ''}${venc ? ' · <b style="color:var(--bad)">vencida</b>' : ''}${crc.verso ? ' · frente e verso' : ''}` : '<span style="color:var(--bad)">sem CRC guardada</span>'}</span></span>
       ${PODE ? `<button class="btn sm ghost" data-edit="${esc(f.id)}" type="button">${etq ? 'Foto e dados' : 'Guardar CRC'}</button>` : ''}</label>`; };
   const nSel = [...V.sel].filter(id => L.some(f => f.id === id)).length;
@@ -147,7 +169,8 @@ function render() {
       ${etq ? `<label style="font-size:13px">Cópias por pessoa <input id="copias" type="number" min="1" max="6" value="${V.copias}" style="width:54px;padding:6px;border:1px solid #cfd4dc;border-radius:8px"></label>` : ''}
       <button class="btn sm primary" data-pdf type="button" ${nSel ? '' : 'disabled'}>Gerar PDF (${nSel})</button>
       ${etq ? `<button class="btn sm ${aRev ? 'warn' : 'ghost'}" data-rev type="button">Revisar fotos${aRev ? ' (' + aRev + ')' : ''}</button>` : ''}
-    </div></div>
+    </div>
+    ${etq ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:13px;align-items:center">Matrícula: ${Object.entries(FILTROS).map(([k, [t, fn]]) => { const n = ativos().filter(fn).length; return `<button class="btn sm ${V.filtro === k ? 'primary' : 'ghost'}" data-filtro="${k}" type="button">${t} (${n})</button>`; }).join('')}${V.filtro ? '<button class="btn sm ghost" data-filtro="" type="button">Ver todos</button>' : ''}</div>` : ''}</div>
     <div class="card">${L.length ? L.map(linha).join('') : '<p class="cs">Nenhum funcionário ativo encontrado.</p>'}</div>`;
 }
 
@@ -158,12 +181,23 @@ function editar(fid) {
     sheet(`<div class="top"><h2>${esc(f.nome)}</h2><button class="btn sm ghost" id="m-x" type="button">Fechar</button></div>
       <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap"><div><div id="ed-fv" style="width:120px;height:160px;border:1px dashed #bbb;border-radius:8px;background:#fff center/cover no-repeat ${c.foto ? `url(${c.foto})` : ''}"></div>
       <input type="file" id="ed-foto" accept="image/*" capture="user" style="margin-top:6px;max-width:200px"></div>
-      <div style="flex:1;min-width:200px"><label>Matrícula na etiqueta</label><input id="ed-mat" value="${esc(matTag(f))}" style="${inp}">
+      <div style="flex:1;min-width:200px"><label>Matrícula ArcelorMittal (cadastro)</label><input id="ed-am" inputmode="numeric" value="${esc(matAM(f))}" placeholder="70xxxxxx" style="${inp}">
+      <p class="cs" style="margin-top:-4px">Matrícula da folha: <b>${esc(matFolha(f) || '—')}</b>${emAdm(f) ? ' (sai quando a admissão for concluída)' : ''}. A etiqueta usa a da ArcelorMittal; sem ela, a da folha.</p>
+      <label>Outro número só na etiqueta (opcional)</label><input id="ed-mat" value="${esc(matManual(f))}" placeholder="deixe vazio para usar o do cadastro" style="${inp}">
       <label>Função na etiqueta</label><input id="ed-fun" value="${esc(funcaoTag(f))}" style="${inp}"><p class="cs">Mudar aqui só muda a etiqueta, não o cadastro do funcionário.</p></div></div>
       <button class="btn big primary" id="ed-ok" type="button">Salvar</button>`);
     let foto = c.foto || '';
     $('#ed-foto').onchange = async e => { const fl = e.target.files[0]; if (!fl) return; foto = await reduzir(fl, 520, 0.85); $('#ed-fv').style.backgroundImage = `url(${foto})`; };
-    $('#ed-ok').onclick = async () => { try { await db.doc('cart/' + fid).set({ foto, fotoRevisar: false, matTag: $('#ed-mat').value.trim(), funcaoTag: $('#ed-fun').value.trim(), atualizadoEm: new Date().toISOString() }, { merge: true }); toast('Salvo.', 'ok'); fechar(); } catch (e) { toast('Não foi possível salvar (permissão?).', 'bad'); } };
+    $('#ed-ok').onclick = async () => {
+      const am = dig($('#ed-am').value), amAntes = matAM(f);
+      if (am && !ehAM(am)) return toast('A matrícula da ArcelorMittal tem 8 dígitos e começa com 70.', 'bad');
+      if (am && am !== amAntes) { const outro = D.func.find(x => x.id !== fid && matAM(x) === am); if (outro) return toast('Essa matrícula da ArcelorMittal já está com ' + outro.nome + '.', 'bad'); }
+      if (!am && amAntes && !confirm('Apagar a matrícula da ArcelorMittal do cadastro de ' + f.nome + '?')) return;
+      try {
+        if (am !== amAntes) await db.doc('funcionarios/' + fid).set({ matCliente: am, matClienteOrigem: 'carteirinhas (manual)', atualizadoEm: new Date().toISOString() }, { merge: true });
+        await db.doc('cart/' + fid).set({ foto, fotoRevisar: false, matTag: $('#ed-mat').value.trim(), funcaoTag: $('#ed-fun').value.trim() === str(f.funcao).trim() ? '' : $('#ed-fun').value.trim(), atualizadoEm: new Date().toISOString() }, { merge: true });
+        toast('Salvo.', 'ok'); fechar();
+      } catch (e) { toast('Não foi possível salvar (permissão?).', 'bad'); } };
   } else {
     sheet(`<div class="top"><h2>CRC · ${esc(f.nome)}</h2><button class="btn sm ghost" id="m-x" type="button">Fechar</button></div>
       <label>Frente (foto ou imagem escaneada)</label><input type="file" id="cr-f" accept="image/*" style="${inp}"><img id="cr-fv" src="${crc.frente || ''}" style="max-width:100%;${crc.frente ? '' : 'display:none'}">
@@ -181,10 +215,13 @@ function editar(fid) {
 document.addEventListener('click', async e => {
   const t = e.target.closest('#seg [data-tab]'); if (t) { V.tab = t.dataset.tab; render(); return; }
   const ed = e.target.closest('[data-edit]'); if (ed) { e.preventDefault(); editar(ed.dataset.edit); return; }
-  if (e.target.closest('[data-todos]')) { let L = ativos(); if (V.busca) { const q = norm(V.busca); L = L.filter(f => norm(f.nome).includes(q) || str(f.matricula).includes(q) || norm(f.funcao).includes(q)); }
+  const fl = e.target.closest('[data-filtro]'); if (fl) { V.filtro = fl.dataset.filtro; render(); return; }
+  if (e.target.closest('[data-todos]')) { const L = lista();
     const todos = L.every(f => V.sel.has(f.id)); L.forEach(f => todos ? V.sel.delete(f.id) : V.sel.add(f.id)); render(); return; }
   if (e.target.closest('[data-tel]')) { const v = prompt('Telefone que sai na etiqueta de bloqueio:', D.tel); if (v && v.trim()) { try { await db.doc('cart_cfg/geral').set({ telefone: v.trim() }, { merge: true }); D.tel = v.trim(); render(); } catch (er) { toast('Não foi possível salvar.', 'bad'); } } return; }
-  const pd = e.target.closest('[data-pdf]'); if (pd) { const L = ativos().filter(f => V.sel.has(f.id)); pd.disabled = true; pd.textContent = 'Gerando…';
+  const pd = e.target.closest('[data-pdf]'); if (pd) { const L = ativos().filter(f => V.sel.has(f.id));
+    if (V.tab === 'etq') { const sm = L.filter(f => !matTag(f)); if (sm.length && !confirm(`${sm.length} sem matrícula (sai uma linha em branco para escrever à mão):\n\n${sm.slice(0, 15).map(f => '• ' + f.nome).join('\n')}${sm.length > 15 ? '\n…' : ''}\n\nGerar assim mesmo?`)) return; }
+    pd.disabled = true; pd.textContent = 'Gerando…';
     try { V.tab === 'etq' ? await pdfEtiquetas(L, Math.max(1, Math.min(6, +V.copias || 2))) : await pdfCrc(L); } catch (er) { console.error(er); toast('Não foi possível gerar o PDF.', 'bad'); }
     render(); return; }
   if (e.target.closest('[data-rev]')) { V.rev = !V.rev; render(); return; }
