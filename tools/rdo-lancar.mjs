@@ -8,7 +8,7 @@ const INICIO = Date.now();
 
 const MODO = (process.env.MODO || 'simular').toLowerCase();
 const MAT = process.env.MATRICULA || '4300';
-if (!['simular', 'lancar', 'capturar', 'sondar', 'mapear', 'extrair', 'excluir'].includes(MODO)) { console.log('Modo desconhecido. Nada feito.'); process.exit(1); }
+if (!['simular', 'lancar', 'capturar', 'sondar', 'mapear', 'extrair', 'excluir', 'explorar'].includes(MODO)) { console.log('Modo desconhecido. Nada feito.'); process.exit(1); }
 // MODO=lancar: grava, gera o RDS e envia para aprovação UM item por execução, e só se o cálculo do portal
 // bater exatamente com os minutos "esperado" da lista e não houver restrição nem apontamento no mesmo dia na OM.
 // chamadas que o modo simular pode fazer além de GET (todas só consultam ou calculam)
@@ -26,7 +26,7 @@ const itens0 = (lote.itens || []).filter(x => String(x.matricula || MAT) === MAT
 const itens = /^\d+$/.test(INDICE) ? itens0.slice(+INDICE, +INDICE + 1) : itens0;
 console.log(`modo ${MODO} · matrícula ${MAT} · itens na lista: ${itens.length}`);
 if (!itens.length) process.exit(0);
-if (!['simular', 'sondar', 'mapear', 'extrair'].includes(MODO) && itens.length !== 1) { console.log('No modo lancar a lista deve ter 1 item. Nada feito.'); process.exit(1); }
+if (!['simular', 'sondar', 'mapear', 'extrair', 'explorar'].includes(MODO) && itens.length !== 1) { console.log('No modo lancar a lista deve ter 1 item. Nada feito.'); process.exit(1); }
 
 const b = await chromium.launch();
 const p = await (await novoContexto(b)).newPage();
@@ -56,6 +56,29 @@ try {
     const r = { entrada: it, etapas: {} };
     resultado.itens.push(r);
     try {
+      if (MODO === 'explorar') {
+        // só leitura: menu do portal, caminhos de API citados nos scripts do site e todas as OMs que este login vê (janela longa)
+        const ex = r.explorar = {};
+        ex.menu = await p.evaluate(() => [...document.querySelectorAll('a')].map(a => ({ t: (a.innerText || a.title || '').trim().slice(0, 80), h: a.getAttribute('href') || '' })).filter(x => x.t || x.h));
+        ex.scripts = await p.evaluate(async () => {
+          const srcs = [...document.querySelectorAll('script[src]')].map(s => s.src).filter(u => u.startsWith(location.origin));
+          const achados = {};
+          for (const u of srcs) { try { const t = await (await fetch(u)).text(); for (const m of t.matchAll(/["'`]\/?(api\/[A-Za-z0-9_\/{}$.\-]{2,120})["'`]/g)) achados[m[1]] = (achados[m[1]] || 0) + 1; } catch (e) {} }
+          return { srcs, apis: Object.keys(achados).sort() };
+        });
+        const de = it.de || '2015-01-01', ate = it.ate || it.data;
+        const todos = []; let info = null;
+        for (let pg = 1; pg <= 50; pg++) {
+          const lst = await api('POST', 'api/Documentos/TodosApontamentos', { Fornecedor_Id: previne.Id, GrupoPlanejamentoIds: [], CentroTrabalhoCodigos: [], PedidosNumeros: [], TiposOrdens: [], DataInicio: new Date(`${de}T00:00:00-03:00`).toJSON(), DataFim: new Date(`${ate}T23:59:59-03:00`).toJSON(), PageNumber: pg, PageSize: 100, Filters: [], OrderBy: [] });
+          if (!lst.ok) { info = lst.msg; break; }
+          todos.push(...(lst.data || [])); if ((lst.data || []).length < 100) break;
+        }
+        ex.docs = todos.map(d => ({ Id: d.Id, Ordem: d.OrdemNumero, Pedido: d.PedidoNumero, PedidoItem: d.PedidoItem, CT: d.CentroTrabalho, Descricao: d.Descricao || d.OrdemDescricao, Status: d.Status, DataInicio: d.DataInicio || d.DataInicioOrdem }));
+        ex.docsErro = info; ex.fornecedores = (forn.data || []).map(f => ({ Id: f.Id, Nome: f.Nome }));
+        if (it.om) ex.omProcurada = { om: it.om, achada: todos.some(d => String(d.OrdemNumero || '').replace(/^0+/, '') === String(it.om)) };
+        r.minutos = { docs: todos.length, apis: ex.scripts.apis.length, menu: ex.menu.length };
+        continue;
+      }
       // 1) OM -> documento: lista os documentos da PREVINE no mês e acha a ordem (o filtro de "pedido" do portal é o número do contrato, não a OM)
       const mes = it.data.slice(0, 7);
       if (!cacheDoc[mes]) {
