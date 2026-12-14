@@ -372,10 +372,18 @@ try {
         if (it.retomarId) {
           // retomar: o apontamento já foi gravado numa execução anterior e parou antes de gerar o RDS
           const row = (await listarTudo()).find(x => x.Id == it.retomarId);
-          const sp = row ? await soDaPessoa(row.Id) : null;
+          let sp = row ? await soDaPessoa(row.Id) : null;
+          // retomarPns (com ok do Gustavo, 14/12): linha que o portal juntou com outra pessoa é gerada e enviada com as duas,
+          // só se os PNs da linha forem exatamente os da lista, o total de minutos bater com retomarTotal e a linha estiver sem restrição (status 20)
+          if (row && Array.isArray(it.retomarPns)) {
+            const dn = await api('GET', `api/documentos/${docId}/RDSs/${row.Id}`); const aps = dn.ok ? (dn.data.Apontamentos || []) : [];
+            const pns = aps.map(a => String(((a.Alocacao || {}).Pessoa || {}).PN || a.PN || '')).sort();
+            const okPns = JSON.stringify(pns) === JSON.stringify(it.retomarPns.map(String).sort());
+            sp = { ok: okPns && row.Status == 20 && row.TrabalhoTotal === it.retomarTotal && aps.every(a => !a.RestricaoRonda), pns, status: row.Status, total: row.TrabalhoTotal };
+          }
           r.lancar.retomar = { achou: !!row, sp, rds: row && row.NumeroConsolidacao, enviado: row && row.EnviadoAprovacao };
           if (row && row.RDSPai_Id && it.retomarRds && row.NumeroConsolidacao === it.retomarRds && !row.EnviadoAprovacao && sp.ok && String(row.DataApontamento).slice(0, 10) === it.data) { novos = [row]; r.lancar.jaGerado = true; }
-          else if (!row || row.RDSPai_Id || String(row.DataApontamento).slice(0, 10) !== it.data || !sp.ok || row.TrabalhoTotal !== Object.values(it.esperado).reduce((a, b) => a + b, 0) && !it.esperado.ADN && !it.esperado['ADN*']) { r.lancar.parou = 'apontamento para retomar não confere'; continue; }
+          else if (!row || row.RDSPai_Id || String(row.DataApontamento).slice(0, 10) !== it.data || !sp.ok || !Array.isArray(it.retomarPns) && row.TrabalhoTotal !== Object.values(it.esperado).reduce((a, b) => a + b, 0) && !it.esperado.ADN && !it.esperado['ADN*']) { r.lancar.parou = 'apontamento para retomar não confere'; continue; }
           else novos = [row];
         } else {
         const mesmoDia = antes.filter(x => String(x.DataApontamento || '').slice(0, 10) === it.data);
