@@ -259,11 +259,20 @@ try {
             apontamentos: det.ok ? (det.data.Apontamentos || []).map(a => ({ Pessoa_Id: a.Pessoa_Id, HoraInicio: a.HoraInicio, HoraFim: a.HoraFim, HoraInicioIntervalo: a.HoraInicioIntervalo, HoraFimIntervalo: a.HoraFimIntervalo, Escala_Id: a.Escala_Id })) : det.msg });
         }
       }
-      let pessoaId = al && al.Pessoa_Id;
+      let pessoaId = al && al.Pessoa_Id; let pessoaAchada = null;
       if (!pessoaId) {
         const ps = await api('GET', `api/documentos/${docId}/Pessoas`, { Filters: [{ Field: 'PN', Operator: 'EQ', Value: String(it.pn) }] });
         const pp = ps.ok ? (ps.data || []).find(x => String(x.PN) === String(it.pn)) : null;
-        r.pessoaBusca = ps.ok ? (ps.data || []).length : ps.msg; pessoaId = pp && pp.Id;
+        r.pessoaBusca = ps.ok ? (ps.data || []).length : ps.msg; pessoaId = pp && pp.Id; pessoaAchada = pp || null;
+        if (pp) r.pessoaAchada = pp;
+        // sem achar pelo PN: lista as pessoas da OM cujo nome tem todas as palavras de "nome" do item (só leitura, vai para o arquivo restrito)
+        if (!pp && it.nome) {
+          const todas = await api('GET', `api/documentos/${docId}/Pessoas`, { PageNumber: 1, PageSize: 2000 });
+          const nn = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+          const pal = nn(it.nome).split(/\s+/).filter(w => w.length > 2);
+          r.pessoasParecidas = todas.ok ? (todas.data || []).filter(x => pal.every(w => nn(x.Nome).includes(w))).map(x => ({ Id: x.Id, PN: x.PN, Nome: x.Nome })).slice(0, 10) : { erro: todas.msg, total: null };
+          r.pessoasNaOM = todas.ok ? (todas.data || []).length : null;
+        }
       }
       if (!pessoaId) { r.erro = 'pessoa não encontrada para a OM'; continue; }
       r.pessoa_Id = pessoaId;
@@ -293,14 +302,14 @@ try {
         const ln = linhas.find(x => x && x.CentroTrabalho === D.CentroTrabalho && String(x.PedidoNumero) === String(D.PedidoNumero));
         if (!ln) return { erro: 'linha da OM não veio no modelo do dia', modelo: tpl.data };
         const pe = (ln.Apontamentos || []).find(x => x.Pessoa_Id == pessoaId) || {};
-        const pessoa = pe.Pessoa || (al && al.Pessoa) || {};
+        const pessoa = pe.Pessoa || (al && al.Pessoa) || pessoaAchada || {};
         const ordemTipos = (th.ok ? th.data : []).map(x => x.TipoHoraCodigo || x.Codigo || x);
         const tipos = (calc.data.TiposHoras || []).filter(t => parseInt(t.QuantidadeMinutos) > 0)
           .sort((x, y) => ordemTipos.indexOf(x.TipoHoraCodigo) - ordemTipos.indexOf(y.TipoHoraCodigo))
           .map(t => ({ TipoHoraCodigo: t.TipoHoraCodigo, QuantidadeMinutos: parseInt(t.QuantidadeMinutos), ContratoPreco: t.ContratoPreco }));
         const corpo = { Apontamentos: [{ PedidoNumero: ln.PedidoNumero, CentroTrabalho: ln.CentroTrabalho, DataApontamento: new Date(`${it.data}T00:00:00-03:00`).toJSON(),
           TrabalhoFinalizado: !!(pol.ok && pol.data && pol.data.TrabalhoFinalizadoPadrao), Contrato: ln.Contrato,
-          Apontamentos: [{ Pessoa_Id: pessoaId, PN: pessoa.PN || String(it.pn), Nome: pessoa.Nome, EspecialidadeDescricao: pe.EspecialidadeDescricao || (al && al.EspecialidadeDescricao),
+          Apontamentos: [{ Pessoa_Id: pessoaId, PN: pessoa.PN || String(it.pn), Nome: pessoa.Nome, EspecialidadeDescricao: pe.EspecialidadeDescricao || (al && al.EspecialidadeDescricao) || (pessoaAchada && pessoaAchada.EspecialidadeDescricao),
             HoraInicio: hIni, HoraFim: hFim, HoraInicioIntervalo: loc(it.intIni), HoraFimIntervalo: loc(it.intFim), Intervalo: parseInt(calc.data.Intervalo || 0),
             MotivoRestricao_Id: pe.MotivoRestricao_Id || null, RestricaoRonda: null, ComCusto: true, Escala_Id: e.Id, Apontamento_Ids: [], TiposHoras: tipos }] }] };
         return { modelo: ln, pessoaModelo: pe, corpo };
@@ -349,7 +358,9 @@ try {
           r.lancar.motivo = motivoJust ? { Id: motivoJust.Id, Descricao: motivoJust.Descricao } : { erro: ms.ok ? 'motivo não confere' : ms.msg, doId: (lista.find(m => m.Id == it.justificativa.motivoId) || {}).Descricao ?? null, parecidos: lista.filter(m => /libero|catraca/i.test(norm(m.Descricao))).map(m => ({ Id: m.Id, Descricao: m.Descricao })).slice(0, 20) };
           if (!motivoJust || !String(it.justificativa.texto || '').trim()) { r.lancar.parou = 'motivo da justificativa não confere'; continue; }
         }
-        if (!al || al.Status != 50) { r.lancar.parou = 'alocação não aprovada'; continue; }
+        // semAlocacao (pedido do Gustavo 14/12): pessoa sem alocação na OM é apontada digitando a matrícula na linha da OM,
+        // como na tela do portal. Só vale se o item pedir e se a pessoa não tiver alocação nenhuma (alocação reprovada/pendente continua barrando).
+        if (!(al && al.Status == 50) && !(it.semAlocacao === true && !al && pessoaAchada)) { r.lancar.parou = 'alocação não aprovada'; continue; }
         if (pol.ok && pol.data.BloquearNovosApontamentos) { r.lancar.parou = 'OM bloqueada para apontar'; continue; }
         const listar = async () => { const x = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: 1, PageSize: 500 }); if (!x.ok) throw new Error('lista de RDS: ' + x.msg); return (x.data && x.data.RDSs) || []; };
         const listarTudo = async () => { let all = []; for (let pg = 1; pg <= 20; pg++) { const x = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: pg, PageSize: 500 }); if (!x.ok) throw new Error('lista de RDS: ' + x.msg); const rr = (x.data && x.data.RDSs) || []; all = all.concat(rr); if (rr.length < 500) break; } return all; };
