@@ -74,6 +74,10 @@ try {
           todos.push(...(lst.data || [])); if ((lst.data || []).length < 100) break;
         }
         ex.docs = todos.map(d => ({ Id: d.Id, Ordem: d.OrdemNumero, Pedido: d.PedidoNumero, PedidoItem: d.PedidoItem, CT: d.CentroTrabalho, Descricao: d.Descricao || d.OrdemDescricao, Status: d.Status, DataInicio: d.DataInicio || d.DataInicioOrdem }));
+        ex.gets = {};
+        for (const g of ['api/Pessoa/Centros', 'api/Pessoa/CentrosAlocacaoConfigurados', 'api/CentrosTrabalho/GetFromUsuarioLogado', 'api/Pessoa/FornecedoresAlcance', 'api/Pessoa/Roles', 'api/Centros']) {
+          const x = await api('GET', g); ex.gets[g] = x.ok ? JSON.stringify(x.data).slice(0, 6000) : { erro: x.status + ' ' + String(x.msg).slice(0, 200) };
+        }
         ex.docsErro = info; ex.fornecedores = (forn.data || []).map(f => ({ Id: f.Id, Nome: f.Nome }));
         if (it.om) ex.omProcurada = { om: it.om, achada: todos.some(d => String(d.OrdemNumero || '').replace(/^0+/, '') === String(it.om)) };
         r.minutos = { docs: todos.length, apis: ex.scripts.apis.length, menu: ex.menu.length };
