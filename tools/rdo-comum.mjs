@@ -19,6 +19,7 @@ export async function entrar(p, mat, dom = 'AMERICAS', local = 'AMERICAS') {
   await p.goto(URL0, { waitUntil: 'domcontentloaded', timeout: 60000 });
   const ck = p.locator('#acceptCookie'); if (await ck.isVisible().catch(() => false)) await ck.click().catch(() => {});
   const user = p.locator('input[name="username"], input#input_1, input[type="text"]').first();
+  console.log('login etapa 1 (tela inicial):', (await p.title().catch(() => '')).slice(0, 60));
   if (!(await user.count())) { console.log('login: tela diferente do esperado'); return false; }
   await user.fill(U);
   await p.locator('input[type="password"]').first().fill(S);
@@ -26,6 +27,7 @@ export async function entrar(p, mat, dom = 'AMERICAS', local = 'AMERICAS') {
   await Promise.all([p.waitForLoadState('domcontentloaded').catch(() => {}), p.locator('input[type="submit"]').first().click()]);
   await p.waitForTimeout(15000);
   const txt = await p.locator('body').innerText().catch(() => '');
+  console.log('login etapa 2 (após enviar usuário e senha):', (await p.title().catch(() => '')).slice(0, 60), '· 503:', /service unavailable|503/i.test(txt) ? 'sim' : 'não', '· tela do portal RDO:', /Login - Portal RDO/.test(txt) ? 'sim' : 'não', '· endereço:', new URL(p.url()).host + new URL(p.url()).pathname.slice(0, 40));
   if (/Login - Portal RDO/.test(txt)) {
     const caixa = p.locator('.sapMMessageBox, .sapMDialog').first();
     if (await caixa.isVisible().catch(() => false)) {
@@ -37,6 +39,9 @@ export async function entrar(p, mat, dom = 'AMERICAS', local = 'AMERICAS') {
     await p.locator('#portal_rdo---login--iptLogin-inner').fill(U);
     await p.locator('#portal_rdo---login--iptSenha-inner').fill(S);
     await p.locator('#portal_rdo---login--btnAccept').click();
+    await p.waitForTimeout(8000);
+    const t3 = await p.locator('body').innerText().catch(() => '');
+    console.log('login etapa 3 (após o login do portal RDO):', (await p.title().catch(() => '')).slice(0, 60), '· 503:', /service unavailable|503/i.test(t3) ? 'sim' : 'não');
   }
   for (let k = 0; k < 12; k++) {
     await p.waitForTimeout(5000);
