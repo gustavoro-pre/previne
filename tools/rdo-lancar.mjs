@@ -387,6 +387,9 @@ try {
           if ((det.data.Apontamentos || []).some(a => pessoaDe(a) == pessoaId || String(((a.Alocacao || {}).Pessoa || {}).PN) === String(it.pn))) daPessoa.push({ Id: x.Id, RDS: x.NumeroConsolidacao, Status: x.Status });
         }
         if (daPessoa.length) { r.lancar.parou = 'já existe apontamento dessa pessoa nesse dia na OM'; r.lancar.mesmoDia = daPessoa; continue; }
+        // linha do mesmo dia na OM ainda sem RDS (de outra pessoa): o portal junta a gravação nova nela; não grava
+        const soltas = mesmoDia.filter(x => !x.RDSPai_Id && !x.NumeroConsolidacao);
+        if (soltas.length) { r.lancar.parou = 'há linha sem RDS nesse dia na OM (a gravação se juntaria a ela)'; r.lancar.soltas = soltas.map(x => ({ Id: x.Id, Status: x.Status })); continue; }
         // 1) gravar como a tela "Apontar por centro de trabalho" (a gravação pela outra tela dá erro interno no portal)
         r.lancar.etapa = 'gravar';
         const mc = await montarCentro(); r.lancar.centro = mc;
