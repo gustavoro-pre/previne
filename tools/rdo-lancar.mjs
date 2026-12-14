@@ -78,6 +78,10 @@ try {
         for (const g of ['api/Pessoa/Centros', 'api/Pessoa/CentrosAlocacaoConfigurados', 'api/CentrosTrabalho/GetFromUsuarioLogado', 'api/Pessoa/FornecedoresAlcance', 'api/Pessoa/Roles', 'api/Centros']) {
           const x = await api('GET', g); ex.gets[g] = x.ok ? JSON.stringify(x.data).slice(0, 6000) : { erro: x.status + ' ' + String(x.msg).slice(0, 200) };
         }
+        for (const g of (it.gets || [])) {
+          if (!/^api\/[A-Za-z0-9_\/-]+$/.test(g.path || '')) continue;
+          const x = await api('GET', g.path, g.params || {}); ex.gets[g.path + ' ' + JSON.stringify(g.params || {})] = x.ok ? JSON.stringify({ paging: x.paging, data: x.data }).slice(0, g.max || 6000) : { erro: x.status + ' ' + String(x.msg).slice(0, 300) };
+        }
         ex.docsErro = info; ex.fornecedores = (forn.data || []).map(f => ({ Id: f.Id, Nome: f.Nome }));
         if (it.om) ex.omProcurada = { om: it.om, achada: todos.some(d => String(d.OrdemNumero || '').replace(/^0+/, '') === String(it.om)) };
         r.minutos = { docs: todos.length, apis: ex.scripts.apis.length, menu: ex.menu.length };
