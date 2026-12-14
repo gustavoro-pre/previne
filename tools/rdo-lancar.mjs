@@ -154,6 +154,7 @@ try {
           const lst = mais.ok && mais.data && mais.data.RDSs || [];
           if (!lst.length) break; todasRds = todasRds.concat(lst);
         }
+        { const vis = new Set(); todasRds = todasRds.filter(x => !x.Id || (vis.has(x.Id) ? false : (vis.add(x.Id), true))); }
         r.totalLinhasOM = todasRds.length;
         // detalhes lidos em grupos de 6 ao mesmo tempo (só GET); para antes do limite de tempo do job e marca como parcial
         const alvo = todasRds.filter(x => x.Id && String(x.DataApontamento).slice(0, 10) >= de && String(x.DataApontamento).slice(0, 10) <= ate);
