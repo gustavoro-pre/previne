@@ -4,6 +4,7 @@
 // Resultado: arquivo restrito "resultado-<modo>-<data>.json". Log público: só contagens.
 import { chromium } from 'playwright';
 import { novoContexto, entrar, salvarRestrito, lerRestrito } from './rdo-comum.mjs';
+const INICIO = Date.now();
 
 const MODO = (process.env.MODO || 'simular').toLowerCase();
 const MAT = process.env.MATRICULA || '4300';
@@ -154,8 +155,17 @@ try {
           if (!lst.length) break; todasRds = todasRds.concat(lst);
         }
         r.totalLinhasOM = todasRds.length;
-        for (const x of todasRds.filter(x => x.Id && String(x.DataApontamento).slice(0, 10) >= de && String(x.DataApontamento).slice(0, 10) <= ate)) {
-          const det = await api('GET', `api/documentos/${docId}/RDSs/${x.Id}`);
+        // detalhes lidos em grupos de 6 ao mesmo tempo (só GET); para antes do limite de tempo do job e marca como parcial
+        const alvo = todasRds.filter(x => x.Id && String(x.DataApontamento).slice(0, 10) >= de && String(x.DataApontamento).slice(0, 10) <= ate);
+        const dets = new Map();
+        for (let k = 0; k < alvo.length; k += 6) {
+          if (Date.now() - INICIO > 75 * 60000) { r.parcial = { lidas: k, total: alvo.length }; break; }
+          const grupo = alvo.slice(k, k + 6);
+          const rs = await Promise.all(grupo.map(x => api('GET', `api/documentos/${docId}/RDSs/${x.Id}`)));
+          grupo.forEach((x, n) => dets.set(x.Id, rs[n]));
+        }
+        for (const x of alvo.filter(x => dets.has(x.Id))) {
+          const det = dets.get(x.Id);
           r.linhas.push({ Data: String(x.DataApontamento).slice(0, 10), RDS: x.NumeroConsolidacao, RDSPai_Id: x.RDSPai_Id, Linha_Id: x.Id, Status: x.Status, EnviadoAprovacao: x.EnviadoAprovacao, TrabalhoTotal: x.TrabalhoTotal, ValorTotal: x.ValorTotal, RDO_Id: x.RDO_Id, OficinaInterna: x.OficinaInterna, Valores: (x.TipoHoras || []).map(t => ({ Tipo: t.TipoHoraCodigo, Valor: t.ValorTotalHoras })),
             TipoHoras: (x.TipoHoras || []).map(t => ({ Tipo: t.TipoHoraCodigo, Minutos: t.QuantidadeTotalMinutos })),
             apontamentos: det.ok ? (det.data.Apontamentos || []).map(a => { const ps = (a.Alocacao && a.Alocacao.Pessoa) || {}; return { Id: a.Id, PN: ps.PN, Nome: ps.Nome, tiposIds: (a.ApontamentoTipoHoras || []).map(t => t.Id), HoraInicio: a.HoraInicio, HoraFim: a.HoraFim, HoraInicioIntervalo: a.HoraInicioIntervalo, HoraFimIntervalo: a.HoraFimIntervalo, Intervalo: a.Intervalo, Escala: a.Escala && a.Escala.CodigoEscala, TrabalhoTotal: a.TrabalhoTotal, RestricaoRonda: a.RestricaoRonda, MotivoRestricao_Id: a.MotivoRestricao_Id, TextoJustificativa: a.TextoJustificativa, tipos: (a.ApontamentoTipoHoras || []).map(t => ({ Tipo: t.TipoHoraCodigo, Minutos: t.QuantidadeMinutos })) }; }) : { erro: det.msg }, bruto: lote.bruto && det.ok ? det.data : undefined });
@@ -388,7 +398,7 @@ finally {
   const n = resultado.itens.length, calc = resultado.itens.filter(x => x.minutos).length;
   console.log(`itens: ${n} · calculados: ${calc} · com problema: ${n - calc}`);
   // log público: só a etapa em que cada item parou (textos fixos, sem dados) e contagens
-  resultado.itens.forEach((x, i) => console.log(`item ${i + 1}: ${x.minutos ? 'calculado' : (String(x.erro || 'sem cálculo').split(':')[0])} · docs no mês ${x.etapas.documentosNoMes ?? '-'} · da OM ${x.etapas.daOM ?? '-'}${x.lancar ? ' · lançamento: ' + (x.lancar.parou ? 'parou (' + x.lancar.parou + ')' : x.lancar.etapa) : ''}${x.excluir ? ' · exclusão: ' + (x.excluir.etapa || 'parou') : ''}${x.sondar ? ' · sondagem: ' + (x.sondar.parou ? 'parou (' + x.sondar.parou + ')' : x.sondar.etapa) : ''}`));
+  resultado.itens.forEach((x, i) => console.log(`item ${i + 1}: ${x.minutos ? 'calculado' : (String(x.erro || 'sem cálculo').split(':')[0])} · docs no mês ${x.etapas.documentosNoMes ?? '-'} · da OM ${x.etapas.daOM ?? '-'}${x.parcial ? ' · PARCIAL ' + x.parcial.lidas + '/' + x.parcial.total : ''}${x.lancar ? ' · lançamento: ' + (x.lancar.parou ? 'parou (' + x.lancar.parou + ')' : x.lancar.etapa) : ''}${x.excluir ? ' · exclusão: ' + (x.excluir.etapa || 'parou') : ''}${x.sondar ? ' · sondagem: ' + (x.sondar.parou ? 'parou (' + x.sondar.parou + ')' : x.sondar.etapa) : ''}`));
   // lote.enxuto: grava só o essencial (minutos, restrição do cálculo, alocação e o que o lancar/sondar fez), para o resultado ficar pequeno
   if (lote.enxuto) for (const r of resultado.itens) {
     const c = r.calculo || {};
