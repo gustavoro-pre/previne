@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       modo:
-        description: 'olhar | olhar2 | olhar3 | olhar4 | olhar5 (só lê)'
+        description: 'olhar | olhar2 | olhar3 | olhar4 | olhar5 | lista (só lê)'
         default: olhar
 permissions:
   contents: read
@@ -27,5 +27,5 @@ jobs:
           MODO: ${{ inputs.modo || 'olhar' }}
         run: |
           (grep -ls packages.microsoft.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f) || true
-          cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 firebase-admin@12 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
           node ca-concil.mjs

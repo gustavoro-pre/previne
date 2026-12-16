@@ -22,6 +22,26 @@ const perm = await ca.api('GET', 'https://services.contaazul.com/app/me/permissi
 const das = await ca.api('GET', 'https://services.contaazul.com/contaazul-bff/dashboard/v1/financial-accounts');
 const contas = (das.j?.dashboardBankAccounts || []).filter(a => a.numberOfPendingConciliations > 0);
 for (const a of das.j?.dashboardBankAccounts || []) if (a.numberOfPendingConciliations) console.log('conta com pendências:', a.bankAccount?.nmBanco, '| cód. banco:', a.bankAccount?.codBanco, '| tipo:', a.bankAccount?.accountType, '| pendentes:', a.numberOfPendingConciliations, '| automático:', a.automaticBankFeedEnabled);
+if (process.env.MODO === 'lista') {
+  // baixa a lista de pendências (C6 e Inter, 2026 inteiro) e guarda no Drive compartilhado (restrito). Só lê o Conta Azul.
+  const { google } = await import('googleapis'); const { Readable } = await import('node:stream');
+  const sa = JSON.parse(process.env.FIREBASE_SA); const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive'] });
+  const drive = google.drive({ version: 'v3', auth }); const PASTA = '0ACuRCZbhwVvDUk9PVA';
+  for (const [nome, id] of [['c6', 'fa1621d0-8ee0-4120-a024-bc0d72abaae4'], ['inter', '26229bd0-4c57-4291-af71-30167ef169c4']]) {
+    const itens = [];
+    for (let off = 0; off < 5000; off += 100) {
+      const r = await ca.api('POST', `https://services.contaazul.com/goldengate/rest/private/reconciliations/v2/pending-reconciliations?limit=100&offset=${off}&asc=date`, { financialAccountId: id, searchTerm: null, startDate: '01/01/2025', endDate: '31/12/2026' });
+      const l = Array.isArray(r.j) ? r.j : (r.j?.items || r.j?.content || r.j?.data || r.j?.pendingReconciliations || []);
+      if (off === 0) console.log(nome, '| status', r.status, '| forma:', forma(r.j).slice(0, 1500));
+      itens.push(...l); if (l.length < 100) break;
+    }
+    console.log(nome, '| pendências lidas:', itens.length);
+    const nm = `_concil_pendentes_${nome}.json`; const media = { mimeType: 'application/json', body: Readable.from(Buffer.from(JSON.stringify(itens))) };
+    const ex = (await drive.files.list({ q: `name='${nm}' and '${PASTA}' in parents and trashed=false`, corpora: 'drive', driveId: PASTA, includeItemsFromAllDrives: true, supportsAllDrives: true, fields: 'files(id)' })).data.files;
+    const f = ex.length ? await drive.files.update({ fileId: ex[0].id, media, supportsAllDrives: true, fields: 'id' }) : await drive.files.create({ requestBody: { name: nm, parents: [PASTA] }, media, supportsAllDrives: true, fields: 'id' });
+    console.log(nome, '| arquivo no Drive:', f.data.id);
+  }
+}
 if (process.env.MODO === 'olhar5') {
   // tela de pendências da conta C6: troca o período para o ano todo e guarda a lista (só lê)
   const gg = []; ca.p.on('request', r => { const u = r.url(); if (/goldengate|finance-pro-reader/.test(u)) gg.push(r.method() + ' ' + u.replace(/https:\/\/services\.contaazul\.com\//, '') + (r.postData() ? ' corpo=' + r.postData().slice(0, 400) : '')); });
