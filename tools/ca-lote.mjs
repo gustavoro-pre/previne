@@ -45,6 +45,13 @@ for (const x of L) {
   let r; for (let t = 0; t < 4; t++) { r = await caPost(tk, '/v1/financeiro/eventos-financeiros/contas-a-pagar', x.corpo); if (r.status !== 429) break; await espera(4000 * (t + 1)); }
   if (r.status >= 300) { est.itens[x.ref] = { em: agora, situacao: 'erro', erro: 'status ' + r.status + ' ' + String(r.t || '').slice(0, 200) }; erro++; await estRef.set(est); if (erro >= 3) break; continue; }
   est.itens[x.ref] = { em: agora, situacao: 'criada', eventoId: r.j.id || null }; ok++;
+  if (x.baixa) {   // baixa da parcela recém-criada (ex.: INSS compensado: baixa na conta "INSS retido a compensar")
+    const pid = r.j.condicao_pagamento?.parcelas?.[0]?.id || (await caGet(tk, `/v1/financeiro/eventos-financeiros/${r.j.id}/parcelas`)).j?.[0]?.id;
+    const corpoB = { data_pagamento: x.baixa.data_pagamento, conta_financeira: x.baixa.conta_financeira, metodo_pagamento: x.baixa.metodo_pagamento || 'OUTRO', composicao_valor: { valor_bruto: x.corpo.valor }, observacao: x.baixa.observacao || '' };
+    const b = pid ? await caPost(tk, `/v1/financeiro/eventos-financeiros/parcelas/${pid}/baixa`, corpoB) : { status: 0, t: 'parcela não achada' };
+    console.log('[baixa] status', b.status, b.status >= 300 ? String(b.t || '').slice(0, 160) : '');
+    est.itens[x.ref].baixa = b.status < 300 ? 'feita' : 'falhou ' + b.status; est.itens[x.ref].parcelaId = pid || null;
+  }
   const pa = x.corpo.condicao_pagamento.parcelas[0]; (cache[pa.data_vencimento] ||= []).push({ fornecedor: { id: x.corpo.id_fornecedor }, total: x.corpo.valor, descricao: x.corpo.descricao });
   if (ok % 10 === 0) await estRef.set(est);
   await espera(400);
