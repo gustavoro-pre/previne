@@ -15,13 +15,27 @@ ca.p.on('response', async r => {
   const u = r.url(); if (!/services\.contaazul\.com/.test(u) || /\.(js|css|svg|png|woff2?)(\?|$)/.test(u)) return;
   const k = r.request().method() + ' ' + molde(u); let j = null; try { j = await r.json(); } catch {}
   vistos.set(k, (r.status()) + ' ' + (j ? forma(j).slice(0, 700) : '-'));
-  if (j && /concil|extrato|statement|bank|transac|reconcil|movement/i.test(u)) guarda[k.replace(/[./#$[\]]/g, '_').slice(0, 140)] = JSON.stringify(j).slice(0, 900000);
+  if (j && /concil|extrato|statement|bank|transac|reconcil|movement/i.test(u)) guarda[String(Object.keys(guarda).length).padStart(2,'0') + '_' + k.replace(/[./#$[\]]/g, '_').slice(0, 140)] = JSON.stringify(j).slice(0, 900000);
 });
 await ca.p.waitForTimeout(3000);
 const perm = await ca.api('GET', 'https://services.contaazul.com/app/me/permissions'); console.log('permissões do usuário do robô:', JSON.stringify(perm.j));
 const das = await ca.api('GET', 'https://services.contaazul.com/contaazul-bff/dashboard/v1/financial-accounts');
 const contas = (das.j?.dashboardBankAccounts || []).filter(a => a.numberOfPendingConciliations > 0);
 for (const a of das.j?.dashboardBankAccounts || []) if (a.numberOfPendingConciliations) console.log('conta com pendências:', a.bankAccount?.nmBanco, '| cód. banco:', a.bankAccount?.codBanco, '| tipo:', a.bankAccount?.accountType, '| pendentes:', a.numberOfPendingConciliations, '| automático:', a.automaticBankFeedEnabled);
+if (process.env.MODO === 'olhar5') {
+  // tela de pendências da conta C6: troca o período para o ano todo e guarda a lista (só lê)
+  const gg = []; ca.p.on('request', r => { const u = r.url(); if (/goldengate|finance-pro-reader/.test(u)) gg.push(r.method() + ' ' + u.replace(/https:\/\/services\.contaazul\.com\//, '') + (r.postData() ? ' corpo=' + r.postData().slice(0, 400) : '')); });
+  await ca.p.evaluate(() => { location.href = 'https://pro.contaazul.com/#/ca/financeiro/contas/corrente/fa1621d0-8ee0-4120-a024-bc0d72abaae4?tab=PENDING_RECONCILIATIONS'; }); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(12000);
+  try { await ca.p.getByText(/Dezembro de 2026/).first().click({ timeout: 8000 }); await ca.p.waitForTimeout(2500);
+    const ops = await ca.p.evaluate(() => [...document.querySelectorAll('li, [role=option], button, a')].map(x => (x.textContent || '').trim()).filter(t => t && t.length < 40));
+    console.log('opções do período:', [...new Set(ops)].filter(t => /per|todo|mês|ano|dia|hoje|semana|últim|personal/i.test(t)).slice(0, 30).join(' | '));
+    for (const t of [/Todo o período/i, /Todos/i, /Este ano/i, /Ano/i]) { try { await ca.p.getByText(t).first().click({ timeout: 3000 }); console.log('escolheu:', String(t)); break; } catch {} }
+  } catch (e) { console.log('sem seletor de período:', e.message.slice(0, 80)); }
+  await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(12000);
+  const txt = await ca.p.evaluate(() => (document.body.innerText || '').replace(/\s+/g, ' '));
+  console.log('tela tem', (txt.match(/Conciliar/g) || []).length, 'botões Conciliar |', (txt.match(/\d{2}\/\d{2}\/\d{4}/g) || []).length, 'datas');
+  console.log('chamadas goldengate/reader (endereços completos, sem valores):'); for (const g of [...new Set(gg)]) console.log('  ', g.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/"(description|name|value|amount)":"[^"]*"/g, '"$1":"…"').slice(0, 600));
+}
 if (process.env.MODO === 'olhar4') {
   // tela Outras contas: clica no aviso de conciliações pendentes da conta C6 e registra a tela e os endereços (só lê)
   const js = new Set(); ca.p.on('response', r => { const u = r.url(); if (/\.js(\?|$)/.test(u)) js.add(u); });
