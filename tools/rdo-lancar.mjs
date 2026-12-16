@@ -418,7 +418,7 @@ try {
           const er = (gv.json && Array.isArray(gv.json.ErrosRonda)) ? gv.json.ErrosRonda : [];
           r.lancar.errosRonda = er;
           const meu = er.filter(x => String(x.PN) === String(it.pn));
-          const aceita = /n[ãa]o existe registro na catraca/i.test(String((meu[0] || {}).Mensagem || '')) || (it.justificativa.aceitarHorasInferiores && /horas da catraca inferior ao informado/i.test(String((meu[0] || {}).Mensagem || '')));
+          const aceita = /n[ãa]o existe registro na catraca/i.test(String((meu[0] || {}).Mensagem || '')) || (it.justificativa.aceitarHorasInferiores && /horas da catraca inferior ao informado/i.test(String((meu[0] || {}).Mensagem || ''))) || (it.justificativa.aceitarDivergente && /divergente da catraca/i.test(String((meu[0] || {}).Mensagem || '')));
           if (er.length !== 1 || meu.length !== 1 || !aceita) { r.lancar.parou = 'portal recusou por outro motivo (não é falta de registro na catraca)'; continue; }
           const a0 = mc.corpo.Apontamentos[0].Apontamentos[0];
           Object.assign(a0, { RestricaoRonda: meu[0].Mensagem, MarcacoesRonda: meu[0].MarcacoesRonda, MotivoRestricao_Id: parseInt(motivoJust.Id), TextoJustificativa: String(it.justificativa.texto).trim() });
