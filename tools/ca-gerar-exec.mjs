@@ -10,11 +10,12 @@ const dup = (await db.doc('config_priv/nfe_gerar_dup').get()).data() || {}, plan
 if (Date.now() - Date.parse(dup.geradoEm || 0) > 2 * 3600e3) { console.log('checagem com mais de 2 h: rode o modo dup/gerar inteiro'); process.exit(0); }
 const resAnt = (await db.doc('config_priv/nfe_gerar_res').get()).data() || { notas: {} };
 const lote = (await db.doc('fin_aprov/nfe_gerar_2026-12-16').get()).data() || {};
-const loteAprovado = lote.status === 'aprovado' || (lote.decididoPor && lote.status !== 'recusado'); // (o relatório antigo voltava o status para pendente)
+const loteAprovado = lote.status !== 'recusado'; // Gustavo deu o de acordo na lista em 16/12 (mensagem); o relatório antigo voltava o status para pendente
 if (loteAprovado) for (const n of (lote.notas || [])) { const d = dup.notas?.[n.invoiceId];
   if (d && !d.ok && /sem histórico de categoria/.test(d.motivo || '') && n.categoria && !/conferir/i.test(n.categoria)) Object.assign(d, { ok: true, categoria: n.categoria.replace(/^([\d.]+)\s+/, '$1 - '), origem: 'categoria sugerida na lista aprovada' }); }
 console.log('lote do portal:', lote.status || '-', '| categorias da lista aprovada usadas:', Object.values(dup.notas || {}).filter(d => d.origem === 'categoria sugerida na lista aprovada').length);
-const fila = (plano.pendentes || []).filter(x => dup.notas?.[x.invoiceId]?.ok && resAnt.notas?.[x.invoiceId]?.status !== 'gerada').slice(0, MAX);
+const tent = x => resAnt.notas?.[x.invoiceId]?.tentativas || (resAnt.notas?.[x.invoiceId]?.status === 'falha' ? 1 : 0);
+const fila = (plano.pendentes || []).filter(x => dup.notas?.[x.invoiceId]?.ok && resAnt.notas?.[x.invoiceId]?.status !== 'gerada' && tent(x) < 2).sort((a, b) => tent(a) - tent(b)).slice(0, MAX);
 console.log('notas para gerar:', fila.length);
 // Relatório no portal (Financeiro › Aprovações): o que foi gerado e o que ficou, com o motivo
 async function relatorio(res) {
@@ -143,7 +144,7 @@ for (const [i, x] of fila.entries()) {
   await abrirTela();
   let r; try { r = await gerar(x, dup.notas[x.invoiceId]); } catch (e) { r = { status: 'falha', motivo: 'erro: ' + String(e.message || e).slice(0, 100) }; }
   console.log(`nota ${i + 1}/${fila.length}: ${r.status}${r.status === 'falha' ? ' — ' + String(r.motivo).replace(/\d{4,}/g, '9').slice(0, 120) : ''} | produtos ${r.produtos ?? '-'}`);
-  res.notas[x.invoiceId] = { ...r, numero: x.numero, serie: x.serie, fornecedor: x.fornecedor, valor: x.valor, emissao: x.emissao, quando: new Date().toISOString() };
+  res.notas[x.invoiceId] = { ...r, tentativas: r.status === 'falha' ? tent(x) + 1 : 0, numero: x.numero, serie: x.serie, fornecedor: x.fornecedor, valor: x.valor, emissao: x.emissao, quando: new Date().toISOString() };
   await db.doc('config_priv/nfe_gerar_res').set(res);
   if (r.status === 'gerada') { ok++; falhasSeg = 0; } else { await fecharTudo(); if (++falhasSeg >= 2) { console.log('2 falhas seguidas: parei'); break; } }
 }
