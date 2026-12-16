@@ -92,7 +92,8 @@ export async function analisarSemVinculo(db, itens, feitos = {}) {
     }
     if (cand.length === 1) Object.assign(r, { proposta: 'anexar', parcelaId: cand[0].id, lancamento: `${cand[0].descricao || ''} · venc. ${cand[0].data_vencimento} · ${cand[0].status_traduzido || cand[0].status || ''}`, podeExecutar: idsIguais });
     else if (cand.length > 1) Object.assign(r, { proposta: 'decidir', motivo: `${cand.length} lançamentos com o mesmo fornecedor e valor` });
-    else if (agrup.length) Object.assign(r, { proposta: 'decidir', motivo: 'mês já conciliado pelo extrato ("Pago C6"): anexar ao lançamento agrupado', lancamento: agrup.slice(0, 2).map(c => `${c.descricao} · ${c.data_vencimento} · R$ ${c.total}`).join(' | ') });
+    else if (agrup.length === 1) Object.assign(r, { proposta: 'anexar', agrupado: true, parcelaId: agrup[0].id, lancamento: `lançamento agrupado do extrato: ${agrup[0].descricao || ''} · venc. ${agrup[0].data_vencimento} · R$ ${agrup[0].total}`, podeExecutar: idsIguais });
+    else if (agrup.length) Object.assign(r, { proposta: 'decidir', motivo: `mês já conciliado pelo extrato ("Pago C6"), ${agrup.length} lançamentos agrupados possíveis: escolher um`, lancamento: agrup.slice(0, 2).map(c => `${c.descricao} · ${c.data_vencimento} · R$ ${c.total}`).join(' | ') });
     else if (valor == null || !(valor > 0)) Object.assign(r, { proposta: 'decidir', motivo: 'documento sem valor' });
     else if (valor > LIMITE_VALOR) Object.assign(r, { proposta: 'decidir', motivo: 'valor acima de R$ 5.000' });
     else if (!fornId) Object.assign(r, { proposta: 'decidir', motivo: 'fornecedor novo (não está no Conta Azul)' });

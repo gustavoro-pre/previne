@@ -18,15 +18,16 @@ if (sv && MODO === 'propor_sv' && sv.itens.length) {
   const P = k => sv.itens.filter(x => x.proposta === k && !jaDecididos.has(x.extractionId));
   const det = [...G('ANEXAR ao lançamento que já existe (mesmo fornecedor e valor, ou mesmo nº da NF-e)', P('anexar'), x => x.lancamento),
     ...G('CRIAR DESPESA', P('criar'), x => `${x.categoria} · conta ${x.contaNome} · venc. ${x.vencimento.split('-').reverse().join('/')}`),
-    ...G('PARA VOCÊ DECIDIR (o robô não mexe)', P('decidir'), x => x.motivo + (x.lancamento ? ' [' + x.lancamento + ']' : ''))].join('\n');
+    ...G('PARA VOCÊ DECIDIR (o robô não mexe; resolva na tela Importações do Conta Azul)', P('decidir'), x => x.motivo + (x.lancamento ? ' [' + x.lancamento + ']' : '')),
+    ...G('LANÇAMENTO NÃO EXISTE MAIS (o Conta IA ligou a um lançamento apagado: decidir na tela)', (plano.itens || []).filter(x => x.acao === 'anexar' && est.falhas?.[x.extractionId]).map(x => ({ ...x, data: String(x.criadoEm || '').slice(0, 10) })))].join('\n');
   const ids = [...P('anexar'), ...P('criar')].map(x => x.extractionId), h = crypto.createHash('sha1').update(det).digest('hex').slice(0, 16);
-  if (!ids.length) console.log('[sem vínculo] nada novo com ação');
+  if (!ids.length && !P('decidir').length) console.log('[sem vínculo] nada na caixa');
   else if (pend?.hash === h) console.log('[sem vínculo] proposta pendente já está igual');
   else {
     const id = pend?.id || 'contaia_sv_' + agora.slice(0, 16).replace(/[-:T]/g, '');
-    await db.doc('fin_aprov/' + id).set({ dia: agora.slice(0, 10), criadoEm: agora, titulo: `CONTA IA: ${P('anexar').length} para anexar e ${P('criar').length} despesa(s) a criar (documentos sem vínculo)`, det, fornecedor: 'Vários',
-      valor: [...P('anexar'), ...P('criar')].reduce((s, x) => s + (x.valor || 0), 0), venc: '', categoria: '', motivo: 'Lote (várias ações de uma vez) precisa do seu OK.',
-      acao: 'Com o seu OK o robô anexa cada documento ao lançamento indicado ou cria a despesa (fornecedor, categoria e conta indicados) e anexa o documento a ela. Os "para decidir" ficam na caixa. Não paga nada.',
+    await db.doc('fin_aprov/' + id).set({ dia: agora.slice(0, 10), criadoEm: agora, titulo: ids.length ? `CONTA IA: ${P('anexar').length} para anexar e ${P('criar').length} despesa(s) a criar; ${P('decidir').length} para você decidir` : `CONTA IA: ${P('decidir').length} documento(s) da caixa para você decidir (nada a executar)`, det, fornecedor: 'Vários',
+      valor: [...P('anexar'), ...P('criar')].reduce((s, x) => s + (x.valor || 0), 0), venc: '', categoria: '', motivo: ids.length ? 'Lote (várias ações de uma vez) precisa do seu OK.' : 'Só a lista: o robô não achou ação segura para estes.',
+      acao: !ids.length ? 'Nada será executado. Resolva cada um na tela Importações do Conta Azul (ou me diga o que fazer com cada grupo) e marque como aprovado/visto aqui.' : 'Com o seu OK o robô anexa cada documento ao lançamento indicado ou cria a despesa (fornecedor, categoria e conta indicados) e anexa o documento a ela. Os "para decidir" ficam na caixa. Não paga nada.',
       status: 'pendente', hash: h, ids, propostas: Object.fromEntries([...P('anexar'), ...P('criar')].map(x => [x.extractionId, x])), origem: 'robô ca-contaia sv' });
     console.log('[sem vínculo] proposta gravada em fin_aprov/' + id + ':', ids.length, 'itens com ação');
   }
