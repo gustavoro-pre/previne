@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       modo:
-        description: 'olhar (só lê; abre o formulário sem salvar)'
+        description: 'olhar (só lê; abre o formulário sem salvar) | propor (lista as notas para o OK no portal)'
         default: olhar
 permissions:
   contents: read

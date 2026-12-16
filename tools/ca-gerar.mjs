@@ -47,6 +47,8 @@ await ca.p.reload(); await ca.p.waitForLoadState('networkidle').catch(() => {});
 for (const d of daTela) console.log('tela pediu:', d.q, '| notas', d.L.length, '| sem compra', d.L.filter(x => !x.purchaseId).length);
 const ids = new Set(notas.map(x => x.id)); for (const d of daTela) for (const x of d.L) if (!ids.has(x.id)) { ids.add(x.id); notas.push(x); }
 console.log('notas somando as da tela:', notas.length, '| sem compra gerada:', notas.filter(x => !x.purchaseId).length);
+for (const dias of [45, 20, 7]) for (let pg = 0; pg < 10; pg++) { const r = await ca.api('GET', `${SVC}/app/productinvoice/v1/imported?page=${pg}&pageSize=100&modifiedAfter=${Date.now() - dias * 864e5}`); const L = r.j?.data || []; const ids2 = new Set(notas.map(x => x.id)); for (const x of L) if (!ids2.has(x.id)) notas.push(x); const tp = r.j?._metadata?.pagination?.totalPages; if (r.status !== 200 || !L.length || tp == null || pg + 1 >= tp) break; }
+console.log('notas depois das consultas de 45/20/7 dias:', notas.length, '| sem compra gerada:', notas.filter(x => !x.purchaseId).length);
 const pend = notas.filter(x => (!x.purchaseId || x.naTelaComGerar) && x.status !== 'CANCELED');
 for (const x of pend) {
   const chave = String(x.invoiceId || '').replace(/^NFe/, '');
@@ -70,7 +72,7 @@ const ends = await ca.p.evaluate(async () => {
 console.log('módulos lidos:', ends.modulos, '| endereços com compra/nota:', ends.enderecos.length); for (const e of ends.enderecos) console.log('  ', e);
 
 // 3) Abre o "Gerar" de UMA nota de compra (não salva) e registra os campos do formulário
-const alvo = pend.find(x => x.ehCompra);
+const alvo = MODO === 'olhar' ? pend.find(x => x.ehCompra) : null;
 if (alvo) {
   const n = String(alvo.number || '');
   const linha = ca.p.locator('tr, [role=row], li').filter({ hasText: n }).first();
@@ -107,4 +109,23 @@ console.log('chamadas que a tela fez:'); for (const v of vistos) console.log('  
 await db.doc('config_priv/nfe_gerar_plano').set({ geradoEm: new Date().toISOString(), enderecos: ends.enderecos, chamadas: [...vistos],
   pendentes: pend.map(x => ({ invoiceId: x.invoiceId, numero: x.number, serie: x.serie, fornecedor: x.recipient || x.issuerName || '', valor: x.value, emissao: x.emission || null, status: x.status, natOp: x.natOp, cfops: x.cfops, itens: x.itensXml, ehCompra: x.ehCompra })) });
 console.log('plano gravado (config_priv/nfe_gerar_plano). Nada foi salvo no Conta Azul.');
+// MODO=propor: lista para o OK do Gustavo (Financeiro › Aprovações). Categoria sugerida pelo CFOP/fornecedor (ele pode recusar e corrigir).
+if (MODO === 'propor') {
+  const sem = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  const cat = x => { const f = sem(x.recipient || x.issuerName); if (x.cfops.includes('5656') || x.cfops.includes('6656') || /POSTO|COMBUST|PETRO/.test(f)) return '3.2.2.04.019 COMBUSTÍVEIS E LUBRIFICANTES';
+    if (/UNIFORM|CALCAD|EPI|SEGURANCA/.test(f)) return '3.2.2.04.025 UNIFORMES E EQUIP SEGURANÇA'; if (/ELETRIC|ILUMINA|CONDUTOR|CABOS|MATERIAL ELET/.test(f)) return '3.1.1.01.001 MATÉRIA-PRIMA P/ PREST. SERVIÇOS';
+    if (/SUPERMERC|MERCADO|PADARIA|ALIMENT/.test(f)) return '3.2.2.04.024 COPA E COZINHA'; return '3.2.2.04.016 MATERIAL DE USO E CONSUMO (conferir)'; };
+  const lista = pend.filter(x => x.ehCompra).sort((a, b) => (a.emission || 0) - (b.emission || 0));
+  const dt = v => v ? new Date(v).toISOString().slice(0, 10).split('-').reverse().join('/') : '';
+  const brl = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+  const det = [`GERAR COMPRA (${lista.length}) — natureza Uso e consumo, sem "Informar à Receita":`, ...lista.map(x => `• ${dt(x.emission)} · ${x.recipient || x.issuerName || '?'} · NF ${x.serie || ''}-${x.number} · ${brl(x.value)} · ${x.natOp || ''} → ${cat(x)}`),
+    ...(pend.filter(x => !x.ehCompra).length ? ['', 'NÃO É COMPRA (o robô não gera):', ...pend.filter(x => !x.ehCompra).map(x => `• ${dt(x.emission)} · ${x.recipient || '?'} · NF ${x.number} · ${brl(x.value)} · ${x.natOp || ''}`)] : [])].join('\n');
+  const id = 'nfe_gerar_' + new Date().toISOString().slice(0, 10);
+  const ant = (await db.doc('fin_aprov/' + id).get()).data();
+  if (ant && ant.status !== 'pendente') console.log('lista de hoje já foi decidida: não alterei');
+  else { await db.doc('fin_aprov/' + id).set({ dia: id.slice(-10), criadoEm: new Date().toISOString(), titulo: `Notas de compra: gerar ${lista.length} compra(s)`, det, fornecedor: 'Vários', valor: lista.reduce((t, x) => t + (+x.value || 0), 0), venc: '', categoria: '',
+      motivo: 'Gerar compra a partir da NF-e importada precisa do seu OK (lista inteira).', acao: 'Com o seu OK o robô faz o "Gerar" de cada nota: natureza Uso e consumo, confirma os produtos da nota (fica gravada a ligação produto da nota → produto/“Material de Uso e Consumo” no Conta Azul), categoria indicada, sem "Informar à Receita". Vencimento e parcelas como vierem na nota. Se algo na tela fugir do esperado, ele para sem concluir.',
+      status: 'pendente', ids: lista.map(x => x.id), notas: lista.map(x => ({ id: x.id, invoiceId: x.invoiceId, numero: x.number, serie: x.serie, fornecedor: x.recipient || '', valor: x.value, emissao: x.emission || null, categoria: cat(x) })), origem: 'robô ca-gerar' });
+    console.log('lista gravada em fin_aprov/' + id + ':', lista.length, 'notas'); }
+}
 await ca.fechar();
