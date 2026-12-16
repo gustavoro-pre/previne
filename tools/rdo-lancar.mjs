@@ -394,7 +394,10 @@ try {
           if (!det.ok) { daPessoa.push({ Id: x.Id, erro: det.msg }); continue; }
           if ((det.data.Apontamentos || []).some(a => pessoaDe(a) == pessoaId || String(((a.Alocacao || {}).Pessoa || {}).PN) === String(it.pn))) daPessoa.push({ Id: x.Id, RDS: x.NumeroConsolidacao, Status: x.Status });
         }
-        if (daPessoa.length) { r.lancar.parou = 'já existe apontamento dessa pessoa nesse dia na OM'; r.lancar.mesmoDia = daPessoa; continue; }
+        // ignorarReprovadoRds (com ok do Gustavo, 16/12): a linha REPROVADA (status 60) desse RDS fica como está e não barra o relançamento
+        const ignorados = daPessoa.filter(x => it.ignorarReprovadoRds && x.RDS === it.ignorarReprovadoRds && Number(x.Status) === 60);
+        r.lancar.reprovadoIgnorado = ignorados.map(x => x.Id);
+        if (daPessoa.length > ignorados.length) { r.lancar.parou = 'já existe apontamento dessa pessoa nesse dia na OM'; r.lancar.mesmoDia = daPessoa; continue; }
         // linha do mesmo dia na OM ainda sem RDS (de outra pessoa): o portal junta a gravação nova nela; não grava
         const soltas = mesmoDia.filter(x => !x.RDSPai_Id && !x.NumeroConsolidacao);
         if (soltas.length) { r.lancar.parou = 'há linha sem RDS nesse dia na OM (a gravação se juntaria a ela)'; r.lancar.soltas = soltas.map(x => ({ Id: x.Id, Status: x.Status })); continue; }
