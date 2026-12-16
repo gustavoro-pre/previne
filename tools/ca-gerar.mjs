@@ -117,6 +117,8 @@ if (alvo) {
           const linha = bs.find(b => t(b.innerText) === 'Confirmar')?.closest('tr, [class*=row i], li');
           return { aviso: t(aviso?.innerText).slice(0, 300), botoes: bs.map(b => t(b.innerText) + ' <' + b.tagName.toLowerCase() + ' class="' + String(b.className).slice(0, 80) + '" disabled=' + b.disabled + ' aria=' + (b.getAttribute('aria-disabled') || '') + ' type=' + b.type + '>'),
             linha: linha ? linha.outerHTML.replace(/\d{3,}/g, '9').replace(/\s+/g, ' ').slice(0, 1500) : '-' }; });
+        const ins = await ca.p.evaluate(() => [...document.querySelectorAll('input, select, textarea')].filter(e => e.offsetWidth).map(e => { let p = e, txt = ''; for (let k = 0; k < 5 && p && !txt; k++) { p = p.parentElement; txt = (p?.querySelector('label, b, legend')?.innerText || '').trim(); } return (txt || '?').replace(/\s+/g, ' ').slice(0, 40) + ' :: ' + e.outerHTML.replace(/value="[^"]*"/, 'value="…"').replace(/\s+/g, ' ').slice(0, 260); }));
+        for (const x of ins) console.log('  input:', x);
         console.log('  aviso:', info.aviso); for (const b of info.botoes) console.log('  botão:', b); console.log('  linha do produto (html):', info.linha);
         const cfs = ca.p.getByRole('button', { name: /^\s*Confirmar\s*$/ }); const nc = await cfs.count();
         for (let k = 0; k < nc; k++) if (await cfs.nth(k).isVisible().catch(() => false) && await cfs.nth(k).isEnabled().catch(() => false)) { await cfs.nth(k).click().catch(() => {}); cl++; await ca.p.waitForTimeout(3000); }
