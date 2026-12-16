@@ -134,17 +134,22 @@ if (alvo) {
           console.log('  buscar: controles:', ins2.join(' | '));
           const nomeP = (caixa[0] || '').split(' Código')[0].trim();
           const opsVis = () => ca.p.evaluate(() => [...document.querySelectorAll('.ds-select__item, [role=option], .ds-dropdown li, .ds-select__menu li, [class*=select__option i], [class*=dropdown-item i]')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d{5,}/g, '9').slice(0, 90)));
-          const sels = ca.p.locator('.ds-slimbox button.ds-select-toggle'); const ns = await sels.count(); console.log('  buscar: selects', ns);
-          for (let k = 0; k < ns; k++) { const sb = sels.nth(k); if (!await sb.isVisible().catch(() => false)) continue;
-            await sb.click().catch(() => {}); await ca.p.waitForTimeout(2500);
-            const inp = await ca.p.evaluate(() => [...document.querySelectorAll('input')].filter(e => e.offsetWidth && document.activeElement === e).map(e => e.className + ' ph=' + e.placeholder));
-            let o = await opsVis(); console.log(`  buscar: select ${k} aberto | foco: ${inp.join(',') || '-'} | opções ${o.length}:`, o.slice(0, 12).join(' || '));
-            if (k === 2 || k === 3) { const h2 = await ca.p.evaluate(() => { const m = [...document.querySelectorAll('[class*=dropdown i], [class*=menu i], [class*=popper i]')].filter(e => e.offsetWidth && /\d{3,4} - /.test(e.innerText || '')).sort((a, b) => a.querySelectorAll('*').length - b.querySelectorAll('*').length)[0]; return m ? m.outerHTML.replace(/\s+/g, ' ').slice(0, 1200) : '-'; }); console.log('  buscar: html select ' + k + ':', h2); }
-            if (k === 0) { await ca.p.keyboard.type(nomeP.split(' ')[0], { delay: 60 }).catch(() => {}); await ca.p.waitForTimeout(3500); const htm = await ca.p.evaluate(() => { const els = [...document.querySelectorAll('*')].filter(e => e.offsetWidth && e.children.length === 0 && /SKU:/.test(e.innerText || '')); const it = els[0]; if (!it) return '-'; let c = it; for (let k = 0; k < 4 && c.parentElement; k++) c = c.parentElement; return c.outerHTML.replace(/\d{3,}/g, '9').replace(/\s+/g, ' ').slice(0, 2500); }); console.log('  buscar: html do menu:', htm);
-              o = await opsVis(); console.log(`  buscar: digitei "${nomeP.split(' ')[0]}" → opções ${o.length}:`, o.slice(0, 12).join(' || ')); for (const x of rede.splice(0)) console.log('  rede:', x);
-              const alvoO = ca.p.locator('.ds-select__item, [role=option]').filter({ hasText: nomeP }).first();
-              if (await alvoO.isVisible().catch(() => false)) { await alvoO.click().catch(() => {}); await ca.p.waitForTimeout(2500); console.log('  buscar: escolhi o produto de mesmo nome'); for (const x of rede.splice(0)) console.log('  rede:', x); continue; } }
-            await ca.p.keyboard.press('Tab').catch(() => {}); await ca.p.mouse.click(5, 5).catch(() => {}); await ca.p.waitForTimeout(800); }
+          const codP = await ca.p.evaluate(() => { const x = [...document.querySelectorAll('.ds-slimbox')].filter(e => e.offsetWidth)[0]; const m = (x?.innerText || '').replace(/\s+/g, ' ').match(/Código (\S+)/); return m ? m[1] : ''; });
+          const opcoes = () => ca.p.evaluate(() => [...document.querySelectorAll('[data-option-label-content]')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ')));
+          const sels = ca.p.locator('.ds-slimbox button.ds-select-toggle');
+          const escolher = async (k, digitar, filtro, rot) => { const sb = sels.nth(k); if (!await sb.isVisible().catch(() => false)) { console.log('  buscar: ' + rot + ' sem select'); return false; }
+            if (!await sb.isEnabled().catch(() => false)) { console.log('  buscar: ' + rot + ' desabilitado =', (await sb.innerText().catch(() => '')).trim().slice(0, 60)); return false; }
+            await sb.click().catch(() => {}); await ca.p.waitForTimeout(2000); if (digitar) { await ca.p.keyboard.type(digitar, { delay: 50 }).catch(() => {}); await ca.p.waitForTimeout(3000); }
+            const os = await opcoes(); const i = os.findIndex(filtro); console.log(`  buscar: ${rot}: ${os.length} opções | ` + os.slice(0, 8).map(x => x.replace(/\d{5,}/g, '9').slice(0, 70)).join(' || ') + ` | escolhida: ${i}`);
+            if (i < 0) { await ca.p.keyboard.press('Escape').catch(() => {}); return false; }
+            await ca.p.locator('[data-option-label-content]').filter({ visible: true }).nth(i).click().catch(e => console.log('  buscar: clique falhou', e.message.slice(0, 80))); await ca.p.waitForTimeout(2000); return true; };
+          const nU = s => s.toUpperCase().replace(/\s+/g, ' ').trim();
+          await escolher(0, nomeP.split(' ')[0], x => new RegExp('SKU: ' + codP.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$').test(x) && nU(x).includes(nU(nomeP)), 'produto (nome+SKU)')
+            || await escolher(0, nomeP.split(' ')[0], x => nU(x).replace(/SKU:.*$/, '').trim() === nU(nomeP), 'produto (nome)');
+          const est2 = await ca.p.evaluate(() => [...document.querySelectorAll('.ds-slimbox button.ds-select-toggle')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\d{5,}/g, '9').slice(0, 60) + (e.disabled ? '(desab.)' : '')));
+          console.log('  buscar: selects após produto:', est2.join(' | '));
+          for (let k = 1; k < await sels.count(); k++) { const tx = (await sels.nth(k).innerText().catch(() => '')).trim(); if (tx && tx !== 'Selecione') continue;
+            if (est2.length && k === (await sels.count()) - 1) await escolher(k, '1556', x => /^1556/.test(x), 'CFOP'); else await escolher(k, '', x => /^101\b/.test(x), 'select ' + k + ' (CSOSN 101)'); }
           const c3 = await ca.p.evaluate(() => [...document.querySelectorAll('.ds-slimbox')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d{5,}/g, '9').slice(0, 600)));
           console.log('  buscar: depois:', c3[1] || '-');
           const cf1 = ca.p.getByRole('button', { name: /^\s*Confirmar\s*$/ }).first(); if (await cf1.isEnabled().catch(() => false)) { await cf1.click().catch(() => {}); await ca.p.waitForTimeout(3500); const v = await ultima(); console.log('  buscar: confirmei → mensagens:', v.msgs || '-', '| escritas:', escritas.splice(0).join(', ') || '-'); for (const x of rede.splice(0)) console.log('  rede:', x);
