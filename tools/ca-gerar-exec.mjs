@@ -9,6 +9,11 @@ const TELA = 'https://pro.contaazul.com/#/ca/compras/notas-de-compras';
 const dup = (await db.doc('config_priv/nfe_gerar_dup').get()).data() || {}, plano = (await db.doc('config_priv/nfe_gerar_plano').get()).data() || {};
 if (Date.now() - Date.parse(dup.geradoEm || 0) > 2 * 3600e3) { console.log('checagem com mais de 2 h: rode o modo dup/gerar inteiro'); process.exit(0); }
 const resAnt = (await db.doc('config_priv/nfe_gerar_res').get()).data() || { notas: {} };
+const lote = (await db.doc('fin_aprov/nfe_gerar_2026-12-16').get()).data() || {};
+const loteAprovado = lote.status === 'aprovado' || (lote.decididoPor && lote.status !== 'recusado'); // (o relatório antigo voltava o status para pendente)
+if (loteAprovado) for (const n of (lote.notas || [])) { const d = dup.notas?.[n.invoiceId];
+  if (d && !d.ok && /sem histórico de categoria/.test(d.motivo || '') && n.categoria && !/conferir/i.test(n.categoria)) Object.assign(d, { ok: true, categoria: n.categoria.replace(/^([\d.]+)\s+/, '$1 - '), origem: 'categoria sugerida na lista aprovada' }); }
+console.log('lote do portal:', lote.status || '-', '| categorias da lista aprovada usadas:', Object.values(dup.notas || {}).filter(d => d.origem === 'categoria sugerida na lista aprovada').length);
 const fila = (plano.pendentes || []).filter(x => dup.notas?.[x.invoiceId]?.ok && resAnt.notas?.[x.invoiceId]?.status !== 'gerada').slice(0, MAX);
 console.log('notas para gerar:', fila.length);
 // Relatório no portal (Financeiro › Aprovações): o que foi gerado e o que ficou, com o motivo
@@ -22,7 +27,7 @@ async function relatorio(res) {
     `FICARAM DE FORA (${ficou.length}):`, ...ficou.map(x => L(x) + ' → ' + x.motivo)].join('\n');
   const id = 'nfe_gerar_' + new Date().toISOString().slice(0, 10);
   const ant = (await db.doc('fin_aprov/' + id).get()).data() || {};
-  await db.doc('fin_aprov/' + id).set({ ...ant, dia: id.slice(-10), titulo: `Notas de compra: ${ger.length} compra(s) gerada(s), ${ficou.length} ficaram de fora`, det, status: ficou.length ? 'pendente' : 'feito',
+  await db.doc('fin_aprov/' + id).set({ ...ant, dia: id.slice(-10), titulo: `Notas de compra: ${ger.length} compra(s) gerada(s), ${ficou.length} ficaram de fora`, det, status: ant.status === 'recusado' ? 'recusado' : (ant.decididoPor || ['aprovado', 'feito'].includes(ant.status)) ? (ficou.some(x => x.ehCompra) ? 'aprovado' : 'feito') : (ficou.length ? 'pendente' : 'feito'),
     motivo: 'Resultado do Gerar (pedido do Gustavo em 16/12: gerar todas, conferindo duplicidade).', acao: ficou.length ? 'As que ficaram de fora precisam de decisão sua (ou gerar na mão na tela Notas de compra).' : 'Nada a fazer.',
     fornecedor: 'Vários', valor: ger.reduce((t, x) => t + (+x.valor || 0), 0), origem: ant.origem || 'robô ca-gerar', atualizadoEm: new Date().toISOString() });
   console.log('relatório no portal: geradas', ger.length, '| de fora', ficou.length);
@@ -96,7 +101,9 @@ async function produtos() {
     if (!okP && !achou && info.cod) { // código já existe com outro nome: usa o produto cadastrado com esse código (SKU)
       await r.getByRole('button', { name: /^\s*Buscar produto\s*$/ }).click().catch(() => {}); await espera(1500);
       if (await escolher(r.locator('button.ds-select-toggle').first(), info.cod, x => sku(x) === info.cod)) { modo = 'cadastrado pelo código'; await preencher(); okP = await confirmar(); } }
-    const m = await msgs(); if (!okP) return { ok: false, feitos, motivo: 'produto não confirmado (' + modo + ')' + (m ? ': ' + m : '') };
+    const m = await msgs(); if (!okP) { const obr = await r.evaluate(e => [...e.querySelectorAll('*')].filter(x => x.offsetWidth && x.children.length === 0 && /Campo obrigat/i.test(x.innerText || '')).map(x => { let c = x, l = ''; for (let k = 0; k < 5 && c && !l; k++) { c = c.parentElement; l = (c?.querySelector('label')?.innerText || '').trim(); } return l.slice(0, 30); }).join(', '));
+      const conv = await r.evaluate(e => [...e.querySelectorAll('input[type=checkbox]')].map(c => c.checked ? 'x' : 'o').join(''));
+      console.log('    produto: campos obrigatórios vazios:', obr || '-', '| chaves:', conv); return { ok: false, feitos, motivo: 'produto não confirmado (' + modo + ')' + (obr ? ' — falta: ' + obr : '') + (m ? ': ' + m : '') }; }
     feitos++;
   }
   return { ok: false, feitos, motivo: 'produtos demais' };
