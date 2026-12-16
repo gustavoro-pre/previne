@@ -22,6 +22,36 @@ const perm = await ca.api('GET', 'https://services.contaazul.com/app/me/permissi
 const das = await ca.api('GET', 'https://services.contaazul.com/contaazul-bff/dashboard/v1/financial-accounts');
 const contas = (das.j?.dashboardBankAccounts || []).filter(a => a.numberOfPendingConciliations > 0);
 for (const a of das.j?.dashboardBankAccounts || []) if (a.numberOfPendingConciliations) console.log('conta com pendências:', a.bankAccount?.nmBanco, '| cód. banco:', a.bankAccount?.codBanco, '| tipo:', a.bankAccount?.accountType, '| pendentes:', a.numberOfPendingConciliations, '| automático:', a.automaticBankFeedEnabled);
+if (process.env.MODO === 'um') {
+  // concilia UM movimento claro do C6 (sugestão do Conta Azul, valor/data/favorecido iguais, um para um) pela própria tela e registra a chamada usada.
+  const { google } = await import('googleapis');
+  const sa = JSON.parse(process.env.FIREBASE_SA); const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive.readonly'] });
+  const drive = google.drive({ version: 'v3', auth });
+  const plano = (await drive.files.get({ fileId: '1Dnhqnc5-7dwt_kTAANqIb3O4Ow30ggmm', alt: 'media', supportsAllDrives: true }, { responseType: 'json' })).data;
+  const fmt = v => Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const dbr = d => d.split('-').reverse().join('/');
+  const chave = r => dbr(r.data) + '|' + fmt(r.valor);
+  const nChave = {}; for (const r of plano) nChave[chave(r)] = (nChave[chave(r)] || 0) + 1;
+  const alvos = plano.filter(r => r.acao === 'conciliar' && r.via === 'sugestão do Conta Azul' && nChave[chave(r)] === 1);
+  console.log('alvos claros (sugestão, data+valor únicos):', alvos.length);
+  const req = []; ca.p.on('request', r => { const u = r.url(); if (/goldengate|finance-pro|reconcil/i.test(u) && r.method() !== 'GET' && r.method() !== 'HEAD') req.push({ m: r.method(), u, b: r.postData() || '' }); });
+  await ca.p.evaluate(() => { location.href = 'https://pro.contaazul.com/#/ca/financeiro/contas/corrente/fa1621d0-8ee0-4120-a024-bc0d72abaae4?tab=PENDING_RECONCILIATIONS'; }); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(12000);
+  try { await ca.p.getByText(/Dezembro de 2026/).first().click({ timeout: 8000 }); await ca.p.waitForTimeout(2000); await ca.p.getByText(/Todos/i).first().click({ timeout: 4000 }); } catch {}
+  await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(12000);
+  req.length = 0;
+  // acha o bloco de cada movimento: o menor elemento que tem um botão Conciliar e uma data
+  const blocos = await ca.p.evaluate(() => { const bs = [...document.querySelectorAll('button')].filter(b => (b.textContent || '').trim() === 'Conciliar');
+    return bs.map((b, i) => { let e = b; for (let k = 0; k < 12 && e; k++) { e = e.parentElement; if (e && /\d{2}\/\d{2}\/\d{4}/.test(e.innerText || '') && /\d,\d{2}/.test(e.innerText || '')) break; } return { i, t: (e?.innerText || '').replace(/\s+/g, ' ').slice(0, 400) }; }); });
+  console.log('blocos com Conciliar na tela:', blocos.length, '| exemplo de formato:', (blocos[0]?.t || '').replace(/[A-Za-zÀ-ú]{3,}/g, w => /Conciliar|Desvincular|Editar|Arquivar|Recebimento|Pagamento|Despesa|Receita|Buscar|Novo|lançamento/i.test(w) ? w : 'x'));
+  let feito = null;
+  for (const a of alvos) { const ds = dbr(a.data), vs = fmt(a.valor);
+    const hit = blocos.filter(b => b.t.includes(ds) && b.t.includes(vs)); if (hit.length !== 1) continue;
+    await ca.p.locator('button:text-is("Conciliar")').nth(hit[0].i).click({ timeout: 8000 }); feito = a; break; }
+  await ca.p.waitForTimeout(8000);
+  console.log('conciliou pela tela:', feito ? 'sim (1 movimento claro)' : 'não achei alvo visível');
+  for (const r of req) console.log('  chamada:', r.m, r.u.replace(/https:\/\/services\.contaazul\.com\//, '').replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\d{6,}/g, ':n'), '| corpo:', r.b.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/"[^"]*":"[^"]*[A-Za-z]{4,}[^"]*"/g, m => m.split(':')[0] + ':"…"').replace(/\d+\.\d+/g, 'N').slice(0, 700));
+  await db.doc('config_priv/concil_um').set({ em: new Date().toISOString(), feito: feito || null, req });
+}
 if (process.env.MODO === 'lista') {
   // baixa a lista de pendências (C6 e Inter, 2026 inteiro) e guarda no Drive compartilhado (restrito). Só lê o Conta Azul.
   const { google } = await import('googleapis'); const { Readable } = await import('node:stream');

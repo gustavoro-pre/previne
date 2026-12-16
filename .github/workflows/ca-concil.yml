@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       modo:
-        description: 'olhar | olhar2 | olhar3 | olhar4 | olhar5 | lista (só lê)'
+        description: 'olhar | olhar2 | olhar3 | olhar4 | olhar5 | lista (só lê) | um (concilia 1 claro)'
         default: olhar
 permissions:
   contents: read
