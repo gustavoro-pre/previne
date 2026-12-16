@@ -111,8 +111,10 @@ if (alvo) {
         const ops = ca.p.getByRole('button', { name: /^\s*Material de Uso e Consumo\s*$/i }); const n = await ops.count(); let cl = 0;
         const estado = async () => ca.p.evaluate(() => [...document.querySelectorAll('button')].filter(b => /^(Produto encontrado|Buscar produto|Novo produto|Material de Uso e Consumo)$/i.test((b.innerText || '').trim())).map(b => (b.innerText || '').trim().slice(0, 8) + ':' + [b.getAttribute('aria-pressed'), b.getAttribute('aria-selected'), /active|selected|primary|checked/i.test(b.className) ? 'ativo' : ''].filter(Boolean).join('/')).join(', '));
         console.log(`passo ${passo} opções antes:`, await estado());
-        for (let k = 0; k < n; k++) if (await ops.nth(k).isVisible().catch(() => false)) { await ops.nth(k).click().catch(() => {}); cl++; await ca.p.waitForTimeout(1500); }
-        if (cl) { await ca.p.waitForTimeout(2000); const v = await ultima(); console.log(`passo ${passo}: cliquei "Material de Uso e Consumo" ${cl}x | opções depois:`, await estado()); console.log('  campos:', v.campos); console.log('  botões:', v.botoes); console.log('  mensagens:', v.msgs || '-', '| escritas:', escritas.splice(0).join(', ') || '-'); }
+        await ca.p.keyboard.press('Escape').catch(() => {});
+        const cfs = ca.p.getByRole('button', { name: /^\s*Confirmar\s*$/ }); const nc = await cfs.count();
+        for (let k = 0; k < nc; k++) if (await cfs.nth(k).isVisible().catch(() => false) && await cfs.nth(k).isEnabled().catch(() => false)) { await cfs.nth(k).click().catch(() => {}); cl++; await ca.p.waitForTimeout(3000); }
+        if (cl) { await ca.p.waitForTimeout(2000); const dlg = await ca.p.evaluate(() => [...document.querySelectorAll('[role=dialog], [class*=modal i], [class*=popover i]')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d/g, '9').slice(0, 200)).join(' || ')); console.log('  janelas abertas:', dlg || '-'); const v = await ultima(); console.log(`passo ${passo}: cliquei "Confirmar" da linha ${cl}x | opções depois:`, await estado()); console.log('  campos:', v.campos); console.log('  botões:', v.botoes); console.log('  mensagens:', v.msgs || '-', '| escritas:', escritas.splice(0).join(', ') || '-'); }
       }
       const ct = MODO === 'olhar2' ? await visiveis(/^\s*Confirmar todos/i) : null;
       const bt = await visiveis(/^\s*(Continuar|Próximo|Avançar)\s*$/i);
