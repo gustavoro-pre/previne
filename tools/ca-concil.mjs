@@ -20,13 +20,30 @@ ca.p.on('response', async r => {
 await ca.p.waitForTimeout(3000);
 const perm = await ca.api('GET', 'https://services.contaazul.com/app/me/permissions'); console.log('permissões do usuário do robô:', JSON.stringify(perm.j));
 const das = await ca.api('GET', 'https://services.contaazul.com/contaazul-bff/dashboard/v1/financial-accounts');
-for (const a of das.j?.dashboardBankAccounts || []) console.log('conta:', a.bankAccount?.name || a.bankAccount?.description || '?', '| banco:', a.bankAccount?.bank?.name || a.bankAccount?.bankName || '?', '| conciliações pendentes:', a.numberOfPendingConciliations, '| extrato automático:', a.automaticBankFeedEnabled, '| campos:', Object.keys(a.bankAccount || {}).join(','));
+const contas = (das.j?.dashboardBankAccounts || []).filter(a => a.numberOfPendingConciliations > 0);
+for (const a of das.j?.dashboardBankAccounts || []) if (a.numberOfPendingConciliations) console.log('conta com pendências:', a.bankAccount?.nmBanco, '| cód. banco:', a.bankAccount?.codBanco, '| tipo:', a.bankAccount?.accountType, '| pendentes:', a.numberOfPendingConciliations, '| automático:', a.automaticBankFeedEnabled);
+if (process.env.MODO === 'olhar2') {
+  // abre a tela de cada conta com pendência e registra o caminho da conciliação
+  await ca.p.evaluate(() => { location.href = 'https://pro.contaazul.com/#/ca/financeiro/contas?source=Menu%20Principal'; }); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(10000);
+  const hrefs = await ca.p.evaluate(() => [...document.querySelectorAll('a[href], [ng-click], button')].map(a => (a.getAttribute('href') || a.getAttribute('ng-click') || '') + ' | ' + (a.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60)));
+  console.log('tela de contas:'); for (const m of [...new Set(hrefs)].filter(s => /concil|extrato|conta|pend|#\//i.test(s)).slice(0, 60)) console.log('  ', m.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\d{6,}/g, ':n').replace(/R\$ ?[\d.,-]+/g, 'R$'));
+  for (const a of contas) {
+    const b = a.bankAccount || {};
+    for (const h of [`#/ca/financeiro/conciliacao/${b.uuid}`, `#/ca/financeiro/contas/${b.uuid}/conciliacao`, `#/ca/financeiro/conciliacao?conta=${b.id}`, `#/ca/financeiro/contas/${b.id}`, `#/ca/financeiro/contas/${b.uuid}`]) {
+      await ca.p.evaluate(u => { location.href = 'https://pro.contaazul.com/' + u; }, h); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(9000);
+      const txt = await ca.p.evaluate(() => (document.body.innerText || '').replace(/\s+/g, ' '));
+      console.log('\n==', b.codBanco, h.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':uuid').replace(/\d{4,}/g, ':n'), '→', (await ca.p.evaluate(() => location.hash)).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\d{4,}/g, ':n'), '| palavras:', [...new Set(txt.match(/[A-Za-zÀ-ú]{5,}/g) || [])].filter(w => /concil|pendent|sugest|ignorar|buscar|conciliar|transfer|novo/i.test(w)).slice(0, 25).join(' '));
+      const bot = await ca.p.evaluate(() => [...document.querySelectorAll('button, [role=button], a, [role=tab]')].map(x => (x.textContent || '').trim()).filter(t => t && t.length < 40));
+      console.log('  botões:', [...new Set(bot)].filter(t => !/\d{2}\/\d{2}|R\$/.test(t)).slice(-35).join(' | '));
+    }
+  }
+}
 await ca.p.goto('https://pro.contaazul.com/#/ca/dashboard', { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {}); await ca.p.waitForTimeout(8000);
 const lk = await ca.p.evaluate(() => [...document.querySelectorAll('a, button')].map(a => ((a.getAttribute('href') || '') + ' | ' + (a.textContent || '').trim().slice(0, 50))).filter(s => /concil|extrato|financ/i.test(s)));
-console.log('links do painel com concil/extrato/financ:'); for (const m of [...new Set(lk)].slice(0, 30)) console.log('  ', m.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\d{6,}/g, ':n'));
+if (process.env.MODO !== 'olhar2') console.log('links do painel com concil/extrato/financ:'); for (const m of [...new Set(lk)].slice(0, 30)) console.log('  ', m.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\d{6,}/g, ':n'));
 const menu = await ca.p.evaluate(() => [...document.querySelectorAll('a[href*="#/"]')].map(a => (a.getAttribute('href') || '') + ' | ' + (a.textContent || '').trim().slice(0, 40)).filter(s => /financ|extrato|concil|banc|conta/i.test(s)));
-console.log('links do menu (financeiro):'); for (const m of [...new Set(menu)].slice(0, 40)) console.log('  ', m.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id'));
-for (const h of ['#/ca/financeiro/extrato', '#/ca/financeiro/conciliacao', '#/ca/financeiro/conciliacao-bancaria', '#/ca/financeiro/contas-financeiras']) {
+if (process.env.MODO !== 'olhar2') console.log('links do menu (financeiro):'); for (const m of [...new Set(menu)].slice(0, 40)) console.log('  ', m.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id'));
+if (process.env.MODO !== 'olhar2') for (const h of ['#/ca/financeiro/extrato', '#/ca/financeiro/conciliacao', '#/ca/financeiro/conciliacao-bancaria', '#/ca/financeiro/contas-financeiras']) {
   await ca.p.evaluate(u => { location.href = 'https://pro.contaazul.com/' + u; }, h); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(9000);
   const txt = await ca.p.evaluate(() => (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 2000));
   console.log('\n==', h, '| ficou em:', (await ca.p.evaluate(() => location.hash)).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id'), '| palavras da tela:', (txt.match(/[A-Za-zÀ-ú]{5,}/g) || []).filter(w => /concil|extrato|import|pendent|sugest|lançament|ignorar|buscar|conciliar/i.test(w)).slice(0, 25).join(' '));
