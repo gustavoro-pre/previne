@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       modo:
-        description: 'olhar'
+        description: 'olhar | propor'
         default: olhar
 permissions:
   contents: read

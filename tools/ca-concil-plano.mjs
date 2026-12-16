@@ -75,3 +75,40 @@ for (const [nome, cfg] of Object.entries(CONTAS)) {
   console.log('   plano no Drive:', f.data.id);
 }
 await db.doc('config_priv/concil_plano').set({ em: new Date().toISOString(), resumo });
+if (process.env.MODO === 'propor') {
+  // Lista para o Gustavo decidir. Pagamentos a pessoas (nome de funcionário, salário, férias, rescisão, pró-labore) NÃO vão para o portal
+  // (fin_aprov é visto por gestão/gerente): ficam só na planilha restrita do Drive compartilhado.
+  const nomes = (await db.collection('funcionarios').select('nome').get()).docs.map(d => toks(d.data().nome || '')).filter(t => t.length >= 2);
+  const pessoal = r => /SAL[AÁ]RIO|F[EÉ]RIAS|RESCIS|PR[OÓ]-?LABORE|13|D[EÉ]CIMO|ADIANTAMENTO/i.test(sem(r.catSug || '')) || nomes.some(n => { const a = new Set(toks(r.desc)); return n.filter(t => a.has(t)).length >= 2; });
+  const brl = v => (v < 0 ? '-' : '') + 'R$ ' + Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const linhas = [['Conta', 'Data', 'Descrição no banco', 'Valor', 'Categoria sugerida', 'Motivo', 'Decisão do Gustavo']];
+  const det = [], tot = {};
+  for (const nome of Object.keys(CONTAS)) {
+    const L = (await drive.files.get({ fileId: (await drive.files.list({ q: `name='_concil_plano_${nome}.json' and '${PASTA}' in parents and trashed=false`, corpora: 'drive', driveId: PASTA, includeItemsFromAllDrives: true, supportsAllDrives: true, fields: 'files(id)' })).data.files[0].id, alt: 'media', supportsAllDrives: true }, { responseType: 'json' })).data;
+    const D = L.filter(r => r.acao !== 'conciliar');
+    for (const r of D) linhas.push([nome.toUpperCase(), r.data.split('-').reverse().join('/'), r.desc, String(r.valor).replace('.', ','), r.catSug || '', r.motivo || '', '']);
+    const pub = D.filter(r => !pessoal(r) && r.acao === 'decidir'), pes = D.filter(r => pessoal(r) && r.acao === 'decidir');
+    tot[nome] = { decidir: D.filter(r => r.acao === 'decidir').length, fora: D.filter(r => r.acao === 'fora').length, pessoal: pes.length };
+    const porCat = {}; for (const r of pub) (porCat[r.catSug || 'sem sugestão'] ||= []).push(r);
+    det.push(`===== ${nome.toUpperCase()}: ${tot[nome].decidir} movimento(s) para decidir (${pes.length} são pagamentos a pessoas: só na planilha restrita) =====`);
+    for (const [c, rs] of Object.entries(porCat).sort((a, b) => b[1].length - a[1].length)) {
+      det.push(`\n— Categoria sugerida: ${c} (${rs.length})`);
+      for (const r of rs.sort((a, b) => a.data.localeCompare(b.data))) det.push(`${r.data.split('-').reverse().join('/')} · ${brl(r.valor)} · ${String(r.desc || '').slice(0, 70)} · ${r.motivo}`);
+    }
+    det.push('');
+  }
+  const csv = linhas.map(l => l.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(';')).join('\n');
+  const nm = 'Conciliação C6 e Inter - para decidir (restrito)';
+  const ex = (await drive.files.list({ q: `name='${nm}' and '${PASTA}' in parents and trashed=false`, corpora: 'drive', driveId: PASTA, includeItemsFromAllDrives: true, supportsAllDrives: true, fields: 'files(id)' })).data.files;
+  const media = { mimeType: 'text/csv', body: Readable.from(Buffer.from(csv)) };
+  const f = ex.length ? await drive.files.update({ fileId: ex[0].id, media, supportsAllDrives: true, fields: 'id' }) : await drive.files.create({ requestBody: { name: nm, parents: [PASTA], mimeType: 'application/vnd.google-apps.spreadsheet' }, media, supportsAllDrives: true, fields: 'id' });
+  const link = 'https://docs.google.com/spreadsheets/d/' + f.data.id;
+  const agora = new Date().toISOString(); const id = 'concil_' + agora.slice(0, 10);
+  const td = tot.c6.decidir + tot.inter.decidir;
+  await db.doc('fin_aprov/' + id).set({ dia: agora.slice(0, 10), criadoEm: agora, titulo: `Conciliação: ${td} movimento(s) sem lançamento claro (C6 ${tot.c6.decidir}, Inter ${tot.inter.decidir}) para você decidir`,
+    det: det.join('\n'), fornecedor: 'Vários', valor: 0, venc: '', categoria: '', origem: 'robô conciliação',
+    motivo: 'Não casaram com clareza (sem lançamento, favorecido diferente ou mais de uma opção). Pela regra combinada, o robô não cria lançamento.',
+    acao: `Nada será feito sem a sua decisão. Os pagamentos a pessoas (salários, férias, rescisões) não aparecem aqui: estão na planilha restrita do Drive compartilhado (${link}). Diga o que fazer por categoria ou por movimento.`,
+    status: 'pendente', link });
+  console.log('[propor] fin_aprov/' + id, '| C6', JSON.stringify(tot.c6), '| Inter', JSON.stringify(tot.inter), '| planilha restrita', f.data.id);
+}
