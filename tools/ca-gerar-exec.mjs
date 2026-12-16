@@ -69,9 +69,18 @@ async function produtos() {
       const sels = r.locator('button.ds-select-toggle'); const ns = await sels.count();
       for (let k = 1; k < ns; k++) { const b = sels.nth(k); const tx = (await b.innerText().catch(() => '')).trim(); if (tx && tx !== 'Selecione') continue; if (!await b.isEnabled().catch(() => false)) continue;
         if (k === ns - 1) await escolher(b, '1556', x => /^1556/.test(x)); else await escolher(b, '', x => /^101\b/.test(x)); }
-    } else { await r.getByRole('button', { name: /^\s*Novo produto\s*$/ }).click().catch(() => {}); await espera(1500); }
-    await r.getByRole('button', { name: /^\s*Confirmar\s*$/ }).click().catch(() => {}); await espera(3500);
-    const m = await msgs(); if ((await linhas().count()) >= n) return { ok: false, feitos, motivo: 'produto não confirmado' + (achou ? ' (cadastrado)' : ' (novo)') + (m ? ': ' + m : '') };
+    }
+    const preencher = async () => { const sels = r.locator('button.ds-select-toggle'); const ns = await sels.count();
+      for (let k = 1; k < ns; k++) { const b = sels.nth(k); const tx = (await b.innerText().catch(() => '')).trim(); if (tx && tx !== 'Selecione') continue; if (!await b.isEnabled().catch(() => false)) continue;
+        if (k === ns - 1) await escolher(b, '1556', x => /^1556/.test(x)); else await escolher(b, '', x => /^101\b/.test(x)); } };
+    const confirmar = async () => { await r.getByRole('button', { name: /^\s*Confirmar\s*$/ }).click().catch(() => {}); await espera(3500); return (await linhas().count()) < n; };
+    let modo = achou ? 'cadastrado' : 'novo', okP = false;
+    if (!achou) { await r.getByRole('button', { name: /^\s*Novo produto\s*$/ }).click().catch(() => {}); await espera(1500); }
+    okP = await confirmar();
+    if (!okP && !achou && info.cod) { // código já existe com outro nome: usa o produto cadastrado com esse código (SKU)
+      await r.getByRole('button', { name: /^\s*Buscar produto\s*$/ }).click().catch(() => {}); await espera(1500);
+      if (await escolher(r.locator('button.ds-select-toggle').first(), info.cod, x => sku(x) === info.cod)) { modo = 'cadastrado pelo código'; await preencher(); okP = await confirmar(); } }
+    const m = await msgs(); if (!okP) return { ok: false, feitos, motivo: 'produto não confirmado (' + modo + ')' + (m ? ': ' + m : '') };
     feitos++;
   }
   return { ok: false, feitos, motivo: 'produtos demais' };
