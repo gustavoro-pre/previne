@@ -156,7 +156,15 @@ if (alvo) {
           const c3 = await ca.p.evaluate(() => [...document.querySelectorAll('.ds-slimbox')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d{5,}/g, '9').slice(0, 600)));
           console.log('  buscar: depois:', c3[1] || '-');
           const cf1 = ca.p.getByRole('button', { name: /^\s*Confirmar\s*$/ }).first(); if (await cf1.isEnabled().catch(() => false)) { await cf1.click().catch(() => {}); await ca.p.waitForTimeout(3500); const v = await ultima(); console.log('  buscar: confirmei → mensagens:', v.msgs || '-', '| escritas:', escritas.splice(0).join(', ') || '-'); for (const x of rede.splice(0)) console.log('  rede:', x);
-            const c4 = await ca.p.evaluate(() => [...document.querySelectorAll('.ds-slimbox')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d{5,}/g, '9').slice(0, 300))); console.log('  buscar: tela após confirmar:', c4.join(' ## ')); console.log('  buscar: botões:', v.botoes); }
+            const c4 = await ca.p.evaluate(() => [...document.querySelectorAll('.ds-slimbox')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d{5,}/g, '9').slice(0, 300))); console.log('  buscar: tela após confirmar:', c4.join(' ## ')); console.log('  buscar: botões:', v.botoes);
+            console.log('  buscar: códigos (tamanho) nota/escolhido:', codP.length, '/', (c3[1] || '').match(/Código (\S+)/)?.[1]?.length);
+            const ct2 = await ca.p.evaluate(() => { const r = [...document.querySelectorAll('[class*=rollover i], [role=dialog]')].filter(e => e.offsetWidth).sort((a, b) => b.querySelectorAll('*').length - a.querySelectorAll('*').length)[0]; if (!r) return '-';
+              const cl = r.cloneNode(true); return (r.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n+/g, ' ¶ ').replace(/\d{5,}/g, '9').slice(0, 3000); });
+            console.log('  concluir: texto:', ct2);
+            const ctr = await ca.p.evaluate(() => { const r = [...document.querySelectorAll('[class*=rollover i], [role=dialog]')].filter(e => e.offsetWidth).sort((a, b) => b.querySelectorAll('*').length - a.querySelectorAll('*').length)[0] || document.body;
+              return [...r.querySelectorAll('input, button, select, textarea, [role=switch]')].filter(e => e.offsetWidth).map(e => { let p = e, txt = ''; for (let k = 0; k < 4 && p && !txt; k++) { p = p.parentElement; txt = (p?.querySelector('label')?.innerText || '').trim(); } return (txt || '?').replace(/\s+/g, ' ').slice(0, 30) + ' :: ' + e.tagName + (e.type ? '[' + e.type + ']' : '') + ' ' + ((e.type === 'checkbox' || e.type === 'radio') ? (e.checked ? 'X' : 'o') : (e.value || e.innerText || '').trim().replace(/\d{5,}/g, '9').slice(0, 50)) + (e.disabled ? ' (desab.)' : ''); }); });
+            for (const x of ctr) console.log('  concluir: controle:', x);
+            for (const x of rede.splice(0)) console.log('  rede:', x); }
           break;
           const nb = ca.p.getByRole('button', { name: /^\s*Novo produto\s*$/ }).first(); await nb.click().catch(() => {}); await ca.p.waitForTimeout(1500); rede.splice(0);
         }
