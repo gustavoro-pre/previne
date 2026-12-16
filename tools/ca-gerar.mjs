@@ -72,7 +72,7 @@ const ends = await ca.p.evaluate(async () => {
 console.log('módulos lidos:', ends.modulos, '| endereços com compra/nota:', ends.enderecos.length); for (const e of ends.enderecos) console.log('  ', e);
 
 // 3) Abre o "Gerar" de UMA nota de compra (não salva) e registra os campos do formulário
-const alvo = MODO === 'olhar' ? pend.find(x => x.ehCompra) : null;
+const alvo = ['olhar', 'olhar2'].includes(MODO) ? pend.find(x => x.ehCompra) : null;
 if (alvo) {
   const n = String(alvo.number || '');
   const linha = ca.p.locator('tr, [role=row], li').filter({ hasText: n }).first();
@@ -97,11 +97,24 @@ if (alvo) {
         campos: [...document.querySelectorAll('input, select, textarea')].filter(vis).map(e => (e.getAttribute('aria-label') || e.placeholder || e.name || e.type || '').slice(0, 30)).filter(x => !/^[\w-]{12}$/.test(x)) }; });
     await ca.p.getByText(/^\s*Uso e consumo\s*$/).first().click().catch(() => console.log('não achei "Uso e consumo"'));
     for (let passo = 1; passo <= 6; passo++) {
+      if (MODO === 'olhar2') { // autorizado pelo Gustavo (16/12): confirmar os produtos da nota
+        const prod = await ca.p.evaluate(() => { const t = s => (s || '').trim().replace(/\s+/g, ' '); const linhas = [...document.querySelectorAll('tr')].filter(r => /Produto encontrado|Buscar produto|Novo produto|Material de Uso/i.test(r.innerText || ''));
+          return { linhas: linhas.length, encontrados: linhas.filter(r => /Produto encontrado/i.test(r.innerText)).length, opcoes: [...new Set(linhas.flatMap(r => [...r.querySelectorAll('button, [role=button], [role=radio], label, a')].map(e => t(e.innerText)).filter(x => x && x.length < 40 && !/\d{3}/.test(x))))] }; });
+        if (prod.linhas) console.log(`passo ${passo} produtos:`, JSON.stringify(prod));
+        const ct = ca.p.getByRole('button', { name: /Confirmar todos/i }).first();
+        if (await ct.count()) { console.log(`passo ${passo}: "Confirmar todos" habilitado =`, await ct.isEnabled().catch(() => false)); if (await ct.isEnabled().catch(() => false)) { await ct.click().catch(e => console.log('clique Confirmar todos falhou')); await ca.p.waitForTimeout(5000); const f2 = await lerTela(); console.log(`passo ${passo} depois de Confirmar todos, botões:`, f2.botoes.join(' | ')); } }
+      }
       const bt = ca.p.getByRole('button', { name: /^\s*(Continuar|Próximo|Avançar)\s*$/i }).last();
       if (!(await bt.count()) || !(await bt.isEnabled().catch(() => false))) { console.log(`passo ${passo}: sem botão Continuar habilitado`); break; }
       await bt.click().catch(() => {}); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(5000);
       const f = await lerTela(); console.log(`passo ${passo} rótulos:`, f.rotulos.join(' | ')); console.log(`passo ${passo} botões:`, f.botoes.join(' | ')); console.log(`passo ${passo} campos:`, f.campos.join(' | '));
-      if (f.botoes.some(b => /^(Salvar|Gerar compra|Concluir|Finalizar|Gerar)$/i.test(b)) && !f.botoes.some(b => /^(Continuar|Próximo|Avançar)$/i.test(b))) { console.log(`passo ${passo}: última etapa (não salvei)`); break; }
+      if (f.botoes.some(b => /^(Salvar|Gerar compra|Concluir|Finalizar|Gerar)$/i.test(b)) && !f.botoes.some(b => /^(Continuar|Próximo|Avançar)$/i.test(b))) { console.log(`passo ${passo}: última etapa (não salvei)`);
+        if (MODO === 'olhar2') { const v = await ca.p.evaluate(() => { const vis = e => !!(e.offsetWidth || e.offsetHeight); const t = s => (s || '').trim().replace(/\s+/g, ' ');
+            const rot = e => { const id = e.id && document.querySelector(`label[for="${e.id}"]`); return t(id?.innerText || e.getAttribute('aria-label') || e.closest('[class*=field i], [class*=form-group i], div')?.querySelector('label')?.innerText || e.placeholder || e.name || e.type).slice(0, 40); };
+            return { campos: [...document.querySelectorAll('input, select, textarea')].filter(vis).map(e => rot(e) + '=' + (e.type === 'checkbox' || e.type === 'radio' ? (e.checked ? '[x]' : '[ ]') : t(e.value).replace(/\d/g, '9').slice(0, 40))),
+              botoes: [...document.querySelectorAll('button, [role=button], [role=switch]')].filter(vis).map(e => t(e.innerText || e.getAttribute('aria-label')) + (e.disabled ? '(desab.)' : '') + (e.getAttribute('aria-checked') ? '[' + e.getAttribute('aria-checked') + ']' : '')).filter(x => x && x.length < 50) }; });
+          console.log('última etapa campos:', v.campos.join(' | ')); console.log('última etapa botões:', v.botoes.join(' | ')); }
+        break; }
     }
   } else console.log('botão Gerar não encontrado na tela');
 }
