@@ -4,14 +4,30 @@
 // Para na 2ª falha seguida. Log: só contagens e posição (repositório público). Resultado em config_priv/nfe_gerar_res e no lote do portal.
 import admin from 'firebase-admin'; import { caEntrar } from './ca-login.mjs';
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA || '{}')) });
-const db = admin.firestore(), MAX = +(process.env.MAX || 40);
+const db = admin.firestore(), MAX = process.env.MAX === '0' ? 0 : +(process.env.MAX || 40);
 const TELA = 'https://pro.contaazul.com/#/ca/compras/notas-de-compras';
 const dup = (await db.doc('config_priv/nfe_gerar_dup').get()).data() || {}, plano = (await db.doc('config_priv/nfe_gerar_plano').get()).data() || {};
 if (Date.now() - Date.parse(dup.geradoEm || 0) > 2 * 3600e3) { console.log('checagem com mais de 2 h: rode o modo dup/gerar inteiro'); process.exit(0); }
 const resAnt = (await db.doc('config_priv/nfe_gerar_res').get()).data() || { notas: {} };
 const fila = (plano.pendentes || []).filter(x => dup.notas?.[x.invoiceId]?.ok && resAnt.notas?.[x.invoiceId]?.status !== 'gerada').slice(0, MAX);
 console.log('notas para gerar:', fila.length);
-if (!fila.length) process.exit(0);
+// Relatório no portal (Financeiro › Aprovações): o que foi gerado e o que ficou, com o motivo
+async function relatorio(res) {
+  const dt = v => v ? new Date(v).toISOString().slice(0, 10).split('-').reverse().join('/') : '';
+  const brlR = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+  const L = x => `• ${dt(x.emissao)} · ${x.fornecedor || '?'} · NF ${x.serie ?? ''}-${x.numero} · ${brlR(x.valor)}`;
+  const ger = Object.values(res.notas || {}).filter(x => x.status === 'gerada');
+  const ficou = (plano.pendentes || []).filter(x => res.notas?.[x.invoiceId]?.status !== 'gerada').map(x => ({ ...x, motivo: res.notas?.[x.invoiceId]?.status === 'falha' ? 'o robô não conseguiu: ' + res.notas[x.invoiceId].motivo : (dup.notas?.[x.invoiceId]?.motivo || 'não analisada') }));
+  const det = [`GERADAS (${ger.length}) — Uso e consumo, Gerar Financeiro, categoria pelo histórico do fornecedor:`, ...ger.map(x => L(x) + ' → ' + (x.categoria || '')), '',
+    `FICARAM DE FORA (${ficou.length}):`, ...ficou.map(x => L(x) + ' → ' + x.motivo)].join('\n');
+  const id = 'nfe_gerar_' + new Date().toISOString().slice(0, 10);
+  const ant = (await db.doc('fin_aprov/' + id).get()).data() || {};
+  await db.doc('fin_aprov/' + id).set({ ...ant, dia: id.slice(-10), titulo: `Notas de compra: ${ger.length} compra(s) gerada(s), ${ficou.length} ficaram de fora`, det, status: ficou.length ? 'pendente' : 'feito',
+    motivo: 'Resultado do Gerar (pedido do Gustavo em 16/12: gerar todas, conferindo duplicidade).', acao: ficou.length ? 'As que ficaram de fora precisam de decisão sua (ou gerar na mão na tela Notas de compra).' : 'Nada a fazer.',
+    fornecedor: 'Vários', valor: ger.reduce((t, x) => t + (+x.valor || 0), 0), origem: ant.origem || 'robô ca-gerar', atualizadoEm: new Date().toISOString() });
+  console.log('relatório no portal: geradas', ger.length, '| de fora', ficou.length);
+}
+if (!fila.length) { await relatorio(resAnt); process.exit(0); }
 const sem = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
 const brl = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const ca = await caEntrar(); const p = ca.p;
@@ -125,4 +141,5 @@ for (const [i, x] of fila.entries()) {
   if (r.status === 'gerada') { ok++; falhasSeg = 0; } else { await fecharTudo(); if (++falhasSeg >= 2) { console.log('2 falhas seguidas: parei'); break; } }
 }
 console.log('geradas nesta rodada:', ok, 'de', fila.length);
+await relatorio(res);
 await ca.fechar();
