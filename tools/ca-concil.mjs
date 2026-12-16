@@ -43,7 +43,10 @@ if (process.env.MODO === 'um') {
   const blocos = await ca.p.evaluate(() => { const bs = [...document.querySelectorAll('button')].filter(b => (b.textContent || '').trim() === 'Conciliar');
     return bs.map((b, i) => { let e = b; for (let k = 0; k < 12 && e; k++) { e = e.parentElement; if (e && /\d{2}\/\d{2}\/\d{4}/.test(e.innerText || '') && /\d,\d{2}/.test(e.innerText || '')) break; } return { i, t: (e?.innerText || '').replace(/\s+/g, ' ').slice(0, 400) }; }); });
   console.log('blocos com Conciliar na tela:', blocos.length, '| exemplo de formato:', (blocos[0]?.t || '').replace(/[A-Za-zÀ-ú]{3,}/g, w => /Conciliar|Desvincular|Editar|Arquivar|Recebimento|Pagamento|Despesa|Receita|Buscar|Novo|lançamento/i.test(w) ? w : 'x'));
+  const niveis = await ca.p.evaluate(() => { const b = [...document.querySelectorAll('button')].find(b => (b.textContent || '').trim() === 'Conciliar'); const o = []; let e = b; for (let k = 0; k < 10 && e; k++) { e = e.parentElement; o.push(k + ':' + (e.className || '').toString().slice(0, 60) + ' [' + (e.innerText || '').replace(/\s+/g, ' ').slice(0, 160) + ']'); } return o; });
+  for (const n of niveis) console.log('  nível', n.replace(/[A-Za-zÀ-ú]{3,}/g, w => /Conciliar|Desvincular|Editar|Arquivar|Recebimento|Pagamento|Despesa|Receita|Buscar|Novo|lançamento|row|card|grid|item|col|ds|reconcil|pending|statement|match/i.test(w) ? w : 'x').replace(/\d/g, '9'));
   let feito = null;
+  if (process.env.SO_OLHAR) alvos.length = 0;
   for (const a of alvos) { const ds = dbr(a.data), vs = fmt(a.valor);
     const hit = blocos.filter(b => b.t.includes(ds) && b.t.includes(vs)); if (hit.length !== 1) continue;
     await ca.p.locator('button:text-is("Conciliar")').nth(hit[0].i).click({ timeout: 8000 }); feito = a; break; }
