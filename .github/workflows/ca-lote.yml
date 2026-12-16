@@ -1,0 +1,36 @@
+name: "Conta Azul - lote de contas a pagar aprovado (lista em JSON no Drive compartilhado)"
+on:
+  workflow_dispatch:
+    inputs:
+      arq:
+        description: "ID do JSON no Drive compartilhado"
+        required: true
+      nome:
+        description: "nome do lote (estado em config_priv/lote_<nome>)"
+        required: true
+      modo:
+        description: "olhar (só confere duplicidade e conta) | executar (lança)"
+        default: olhar
+permissions:
+  contents: read
+jobs:
+  lancar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: conta-azul
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          CA_CLIENT_ID: ${{ secrets.CA_CLIENT_ID }}
+          CA_CLIENT_SECRET: ${{ secrets.CA_CLIENT_SECRET }}
+          ARQ: ${{ github.event.inputs.arq }}
+          NOME: ${{ github.event.inputs.nome }}
+          MODO: ${{ github.event.inputs.modo }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && node ca-lote.mjs
