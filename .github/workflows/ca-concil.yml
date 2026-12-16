@@ -1,0 +1,31 @@
+name: Conta Azul - conciliação C6
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: 'olhar (só lê)'
+        default: olhar
+permissions:
+  contents: read
+concurrency:
+  group: conta-azul-tela
+  cancel-in-progress: false
+jobs:
+  r:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          CA_USUARIO: ${{ secrets.CA_USUARIO }}
+          CA_SENHA: ${{ secrets.CA_SENHA }}
+          CA_TOTP: ${{ secrets.CA_TOTP }}
+          MODO: ${{ inputs.modo || 'olhar' }}
+        run: |
+          (grep -ls packages.microsoft.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f) || true
+          cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 firebase-admin@12 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          node ca-concil.mjs
