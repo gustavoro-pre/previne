@@ -47,10 +47,10 @@ if (process.env.MODO === 'executar') {
     est.feitos[stId] = { estado: 'enviando', em: new Date().toISOString() }; await db.doc('config_priv/concil_estado').set(est);
     const res = await ca.api('POST', 'https://services.contaazul.com/goldengate/rest/private/reconciliations/v2', corpo);
     const sucesso = res.j?.success?.[0]; const erro = res.j?.errors?.[0];
-    if (res.status < 300 && sucesso && !erro) { ok++; seg = 0; est.feitos[stId] = { estado: 'conciliado', conta: process.env.CONTA || 'c6', reconciliationId: sucesso.reconciliationId || sucesso.id || null, parcelaId: r.parcelaId, em: new Date().toISOString() }; }
+    if (res.status < 300 && sucesso && !erro) { ok++; seg = 0; est.feitos[stId] = { estado: 'conciliado', conta: process.env.CONTA || 'c6', reconciliationId: typeof sucesso === 'string' ? sucesso : (sucesso.reconciliationId || sucesso.id || null), parcelaId: r.parcelaId, em: new Date().toISOString() }; }
     else { err++; seg++; est.feitos[stId] = { estado: 'erro', status: res.status, msg: String(erro?.message || JSON.stringify(res.j)).slice(0, 300), em: new Date().toISOString() }; console.log('erro:', res.status, String(erro?.message || '').slice(0, 160), '| forma:', forma(res.j).slice(0, 300)); }
     await db.doc('config_priv/concil_estado').set(est);
-    if (ok === 1 && err === 0) console.log('resposta (forma):', forma(res.j).slice(0, 400));
+    if (ok === 1 && err === 0) { console.log('resposta (forma):', forma(res.j).slice(0, 400)); const rid = est.feitos[stId].reconciliationId; if (rid) { const q = await ca.api('GET', `https://services.contaazul.com/finance-pro-reader/v1/reconciliation/${rid}/acquittances?page=1&page_size=5`); console.log('conferência: baixas ligadas à conciliação:', q.j?.totalItems, '| valor confere:', (q.j?.items || []).some(b => Math.abs(Math.abs(+(b.value ?? b.valueComposition?.netValue ?? 0)) - Math.abs(r.valor)) < 0.011)); } }
   }
   const cnt = await ca.api('GET', 'https://services.contaazul.com/goldengate/rest/private/reconciliations/pending/count');
   console.log(`[executar ${process.env.CONTA || 'c6'}] alvos ${alvo.size} | conciliados agora ${ok} | erros ${err} | já feitos antes ${jaFeitos} | pulados (mudou na tela) ${pulados} | pendentes agora: ${cnt.j?.[CT.id]}`);
