@@ -85,7 +85,7 @@ if (process.env.MODO === 'propor') {
   const det = [], tot = {};
   for (const nome of Object.keys(CONTAS)) {
     const L = (await drive.files.get({ fileId: (await drive.files.list({ q: `name='_concil_plano_${nome}.json' and '${PASTA}' in parents and trashed=false`, corpora: 'drive', driveId: PASTA, includeItemsFromAllDrives: true, supportsAllDrives: true, fields: 'files(id)' })).data.files[0].id, alt: 'media', supportsAllDrives: true }, { responseType: 'json' })).data;
-    const D = L.filter(r => r.acao !== 'conciliar');
+    const D = L.map(r => r.acao === 'conciliar' ? { ...r, acao: 'decidir', motivo: 'casa por valor, data e favorecido, mas o robô não confirmou o lançamento na busca da tela (conferir)' } : r);
     for (const r of D) linhas.push([nome.toUpperCase(), r.data.split('-').reverse().join('/'), r.desc, String(r.valor).replace('.', ','), r.catSug || '', r.motivo || '', '']);
     const pub = D.filter(r => !pessoal(r) && r.acao === 'decidir'), pes = D.filter(r => pessoal(r) && r.acao === 'decidir');
     tot[nome] = { decidir: D.filter(r => r.acao === 'decidir').length, fora: D.filter(r => r.acao === 'fora').length, pessoal: pes.length };
