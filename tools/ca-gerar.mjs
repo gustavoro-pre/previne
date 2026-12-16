@@ -88,6 +88,19 @@ if (alvo) {
       return { rotulos: [...new Set(lab)], botoes: [...new Set(bts)], campos: [...new Set(ins)] };
     });
     console.log('rótulos:', form.rotulos.join(' | ')); console.log('botões:', form.botoes.join(' | ')); console.log('campos:', form.campos.join(' | '));
+    // Percorre o assistente sem salvar: escolhe "Uso e consumo" e vai clicando Continuar/Próximo; nunca clica Salvar/Gerar/Concluir/Finalizar.
+    const lerTela = () => ca.p.evaluate(() => { const vis = e => !!(e.offsetWidth || e.offsetHeight); const t = s => (s || '').trim().replace(/\s+/g, ' ');
+      return { rotulos: [...new Set([...document.querySelectorAll('label, legend, h1, h2, h3, h4, th, [class*=title i]')].filter(vis).map(e => t(e.innerText)).filter(x => x && x.length < 60 && !/\d{3}/.test(x)))],
+        botoes: [...new Set([...document.querySelectorAll('button, [role=button], [role=tab]')].filter(vis).map(e => t(e.innerText || e.getAttribute('aria-label'))).filter(x => x && x.length < 40 && !/\d{3}/.test(x)))],
+        campos: [...document.querySelectorAll('input, select, textarea')].filter(vis).map(e => (e.getAttribute('aria-label') || e.placeholder || e.name || e.type || '').slice(0, 30)).filter(x => !/^[\w-]{12}$/.test(x)) }; });
+    await ca.p.getByText(/^\s*Uso e consumo\s*$/).first().click().catch(() => console.log('não achei "Uso e consumo"'));
+    for (let passo = 1; passo <= 6; passo++) {
+      const bt = ca.p.getByRole('button', { name: /^\s*(Continuar|Próximo|Avançar)\s*$/i }).last();
+      if (!(await bt.count()) || !(await bt.isEnabled().catch(() => false))) { console.log(`passo ${passo}: sem botão Continuar habilitado`); break; }
+      await bt.click().catch(() => {}); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(5000);
+      const f = await lerTela(); console.log(`passo ${passo} rótulos:`, f.rotulos.join(' | ')); console.log(`passo ${passo} botões:`, f.botoes.join(' | ')); console.log(`passo ${passo} campos:`, f.campos.join(' | '));
+      if (f.botoes.some(b => /^(Salvar|Gerar compra|Concluir|Finalizar|Gerar)$/i.test(b)) && !f.botoes.some(b => /^(Continuar|Próximo|Avançar)$/i.test(b))) { console.log(`passo ${passo}: última etapa (não salvei)`); break; }
+    }
   } else console.log('botão Gerar não encontrado na tela');
 }
 console.log('chamadas que a tela fez:'); for (const v of vistos) console.log('  ', v);
