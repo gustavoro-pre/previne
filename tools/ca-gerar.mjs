@@ -142,9 +142,12 @@ if (alvo) {
             await sb.click().catch(() => {}); await ca.p.waitForTimeout(2000); if (digitar) { await ca.p.keyboard.type(digitar, { delay: 50 }).catch(() => {}); await ca.p.waitForTimeout(3000); }
             const os = await opcoes(); const i = os.findIndex(filtro); console.log(`  buscar: ${rot}: ${os.length} opções | ` + os.slice(0, 8).map(x => x.replace(/\d{5,}/g, '9').slice(0, 70)).join(' || ') + ` | escolhida: ${i}`);
             if (i < 0) { await ca.p.keyboard.press('Escape').catch(() => {}); return false; }
-            await ca.p.locator('[data-option-label-content]').filter({ visible: true }).nth(i).click().catch(e => console.log('  buscar: clique falhou', e.message.slice(0, 80))); await ca.p.waitForTimeout(2000); return true; };
+            const ok = await ca.p.evaluate(i => { const e = [...document.querySelectorAll('[data-option-label-content]')].filter(e => e.offsetWidth)[i]; if (!e) return 'sem elemento'; const alvo = e.closest('li, [role=option], button, a, [class*=item i], [class*=option i]') || e; for (const ev of ['mousedown', 'mouseup', 'click']) alvo.dispatchEvent(new MouseEvent(ev, { bubbles: true, cancelable: true, view: window })); return alvo.tagName + '.' + String(alvo.className).slice(0, 50); }, i);
+            console.log('  buscar: cliquei em', ok, '→', (await sb.innerText().catch(() => '')).trim().replace(/\d{5,}/g, '9').slice(0, 60)); await ca.p.waitForTimeout(1500); return true; };
           const nU = s => s.toUpperCase().replace(/\s+/g, ' ').trim();
-          await escolher(0, nomeP.split(' ')[0], x => new RegExp('SKU: ' + codP.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$').test(x) && nU(x).includes(nU(nomeP)), 'produto (nome+SKU)')
+          const sku = x => (x.match(/SKU: (\S+)$/) || [])[1] || ''; const nomeO = x => nU(x.replace(/SKU:.*$/, ''));
+          await escolher(0, nomeP.split(' ')[0], x => sku(x) === codP && nomeO(x) === nU(nomeP), 'produto (nome+SKU)')
+            || await escolher(0, codP, x => sku(x) === codP, 'produto (SKU)')
             || await escolher(0, nomeP.split(' ')[0], x => nU(x).replace(/SKU:.*$/, '').trim() === nU(nomeP), 'produto (nome)');
           const est2 = await ca.p.evaluate(() => [...document.querySelectorAll('.ds-slimbox button.ds-select-toggle')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\d{5,}/g, '9').slice(0, 60) + (e.disabled ? '(desab.)' : '')));
           console.log('  buscar: selects após produto:', est2.join(' | '));
