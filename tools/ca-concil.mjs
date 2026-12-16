@@ -22,6 +22,16 @@ const perm = await ca.api('GET', 'https://services.contaazul.com/app/me/permissi
 const das = await ca.api('GET', 'https://services.contaazul.com/contaazul-bff/dashboard/v1/financial-accounts');
 const contas = (das.j?.dashboardBankAccounts || []).filter(a => a.numberOfPendingConciliations > 0);
 for (const a of das.j?.dashboardBankAccounts || []) if (a.numberOfPendingConciliations) console.log('conta com pendências:', a.bankAccount?.nmBanco, '| cód. banco:', a.bankAccount?.codBanco, '| tipo:', a.bankAccount?.accountType, '| pendentes:', a.numberOfPendingConciliations, '| automático:', a.automaticBankFeedEnabled);
+if (process.env.MODO === 'olhar3') {
+  // lê os arquivos .js do site e lista os endereços de conciliação que eles usam (nada é chamado além de GET dos arquivos)
+  const js = new Set(); ca.p.on('response', r => { const u = r.url(); if (/contaazul\.com.*\.js(\?|$)/.test(u)) js.add(u); });
+  for (const h of ['#/ca/financeiro/contas?source=Menu%20Principal', '#/ca/financeiro/extrato']) { await ca.p.evaluate(u => { location.href = 'https://pro.contaazul.com/' + u; }, h); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(9000); }
+  const achados = new Set(), rotas = new Set();
+  for (const u of js) { let t = ''; try { t = await (await fetch(u)).text(); } catch { continue; }
+    for (const m of t.matchAll(/["'`]([^"'`\s]{0,80}(?:reconciliation|conciliac|goldengate|bank-feed|statement-entr)[^"'`\s]{0,120})["'`]/gi)) achados.add(m[1]);
+    for (const m of t.matchAll(/["'`](\/?(?:ca\/)?financeiro\/[a-z0-9\-\/:]*concil[a-z0-9\-\/:?=]*)["'`]/gi)) rotas.add(m[1]); }
+  console.log('arquivos js:', js.size); console.log('endereços:'); for (const a of [...achados].slice(0, 150)) console.log('  ', a.slice(0, 220)); console.log('rotas:'); for (const a of rotas) console.log('  ', a);
+}
 if (process.env.MODO === 'olhar2') {
   // abre a tela de cada conta com pendência e registra o caminho da conciliação
   await ca.p.evaluate(() => { location.href = 'https://pro.contaazul.com/#/ca/financeiro/contas?source=Menu%20Principal'; }); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(10000);

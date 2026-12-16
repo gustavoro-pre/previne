@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       modo:
-        description: 'olhar | olhar2 (só lê)'
+        description: 'olhar | olhar2 | olhar3 (só lê)'
         default: olhar
 permissions:
   contents: read
