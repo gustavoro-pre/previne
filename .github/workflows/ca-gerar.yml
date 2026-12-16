@@ -5,6 +5,9 @@ on:
       modo:
         description: 'olhar (só lê) | olhar2 (confirma os produtos e abre a compra, sem salvar) | propor (lista para o OK no portal) | dup (confere duplicidade e categoria/conta pelo histórico, só leitura) | gerar (gera as compras aprovadas)'
         default: olhar
+      max:
+        description: 'gerar: máximo de notas nesta rodada'
+        default: '1'
 permissions:
   contents: read
 concurrency:
@@ -49,3 +52,23 @@ jobs:
         run: |
           cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null
           node ca-gerar-dup.mjs
+  g:
+    needs: dup
+    if: ${{ inputs.modo == 'gerar' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          CA_USUARIO: ${{ secrets.CA_USUARIO }}
+          CA_SENHA: ${{ secrets.CA_SENHA }}
+          CA_TOTP: ${{ secrets.CA_TOTP }}
+          MAX: ${{ inputs.max || '1' }}
+        run: |
+          (grep -ls packages.microsoft.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f) || true
+          cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 firebase-admin@12 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          node ca-gerar-exec.mjs

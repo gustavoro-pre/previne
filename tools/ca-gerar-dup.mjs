@@ -34,8 +34,8 @@ for (const x of (plano.pendentes || [])) {
   let cat = moda(hist.filter(c => c.categorias?.length === 1 && !/IDENTIFICAR/.test(sem(c.categorias[0].nome))).map(c => c.categorias[0].id + '|' + c.categorias[0].nome)), origem = 'histórico do fornecedor';
   let conta = await contaDe(hist.slice().sort((a, b) => (b.data_vencimento || '').localeCompare(a.data_vencimento || '')).map(c => c.id));
   if (COMB(x)) { const cc = moda(postos.map(c => c.categorias[0].id + '|' + c.categorias[0].nome)); if (!cat || !/COMBUST/.test(sem(cat))) { cat = cc; origem = 'combustível (outros postos)'; } if (!conta) conta = await contaDe(postos.slice().sort((a, b) => (b.data_vencimento || '').localeCompare(a.data_vencimento || '')).map(c => c.id)); }
-  if (!cat || !conta) { out[x.invoiceId] = { ...r, ok: false, motivo: !cat ? 'fornecedor sem histórico de categoria' : 'sem conta financeira no histórico' }; continue; }
-  const [catId, catNome] = cat.split('|'), [contaId, contaNome] = conta.split('|');
+  if (!cat) { out[x.invoiceId] = { ...r, ok: false, motivo: 'fornecedor sem histórico de categoria' }; continue; }
+  const [catId, catNome] = cat.split('|'), [contaId, contaNome] = (conta || '|').split('|'); // a tela da compra não pede conta: só informativo
   out[x.invoiceId] = { ...r, ok: true, categoriaId: catId, categoria: catNome, contaId, conta: contaNome, origem }; ok++;
 }
 await db.doc('config_priv/nfe_gerar_dup').set({ geradoEm: new Date().toISOString(), notas: out });
