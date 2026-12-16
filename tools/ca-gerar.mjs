@@ -107,6 +107,13 @@ if (alvo) {
       return v; };
     const escritas = []; ca.p.on('request', r => { if (!['GET', 'OPTIONS'].includes(r.method()) && /services\.contaazul/.test(r.url())) escritas.push(r.method() + ' ' + molde(r.url())); });
     for (let passo = 1; passo <= 6; passo++) {
+      if (MODO === 'olhar2') { // em cada produto da nota, escolhe "Material de Uso e Consumo" (não cadastra produto novo)
+        const ops = ca.p.getByRole('button', { name: /^\s*Material de Uso e Consumo\s*$/i }); const n = await ops.count(); let cl = 0;
+        const estado = async () => ca.p.evaluate(() => [...document.querySelectorAll('button')].filter(b => /^(Produto encontrado|Buscar produto|Novo produto|Material de Uso e Consumo)$/i.test((b.innerText || '').trim())).map(b => (b.innerText || '').trim().slice(0, 8) + ':' + [b.getAttribute('aria-pressed'), b.getAttribute('aria-selected'), /active|selected|primary|checked/i.test(b.className) ? 'ativo' : ''].filter(Boolean).join('/')).join(', '));
+        console.log(`passo ${passo} opções antes:`, await estado());
+        for (let k = 0; k < n; k++) if (await ops.nth(k).isVisible().catch(() => false)) { await ops.nth(k).click().catch(() => {}); cl++; await ca.p.waitForTimeout(1500); }
+        if (cl) { await ca.p.waitForTimeout(2000); const v = await ultima(); console.log(`passo ${passo}: cliquei "Material de Uso e Consumo" ${cl}x | opções depois:`, await estado()); console.log('  campos:', v.campos); console.log('  botões:', v.botoes); console.log('  mensagens:', v.msgs || '-', '| escritas:', escritas.splice(0).join(', ') || '-'); }
+      }
       const ct = MODO === 'olhar2' ? await visiveis(/^\s*Confirmar todos/i) : null;
       const bt = await visiveis(/^\s*(Continuar|Próximo|Avançar)\s*$/i);
       const alvoBt = (ct && await ct.isEnabled().catch(() => false)) ? ct : (bt && await bt.isEnabled().catch(() => false)) ? bt : null;
