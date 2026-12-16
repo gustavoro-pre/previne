@@ -22,6 +22,15 @@ const perm = await ca.api('GET', 'https://services.contaazul.com/app/me/permissi
 const das = await ca.api('GET', 'https://services.contaazul.com/contaazul-bff/dashboard/v1/financial-accounts');
 const contas = (das.j?.dashboardBankAccounts || []).filter(a => a.numberOfPendingConciliations > 0);
 for (const a of das.j?.dashboardBankAccounts || []) if (a.numberOfPendingConciliations) console.log('conta com pendências:', a.bankAccount?.nmBanco, '| cód. banco:', a.bankAccount?.codBanco, '| tipo:', a.bankAccount?.accountType, '| pendentes:', a.numberOfPendingConciliations, '| automático:', a.automaticBankFeedEnabled);
+if (process.env.MODO === 'olhar6') {
+  const js = new Set(); ca.p.on('response', r => { const u = r.url(); if (/\.m?js(\?|$)/.test(u)) js.add(u); });
+  await ca.p.evaluate(() => { location.href = 'https://pro.contaazul.com/#/ca/financeiro/contas/corrente/fa1621d0-8ee0-4120-a024-bc0d72abaae4?tab=PENDING_RECONCILIATIONS'; }); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(15000);
+  const ach = new Map();
+  for (const u of js) { let t = ''; try { t = await (await fetch(u)).text(); } catch { continue; }
+    for (const m of t.matchAll(/(?:reconciliations?|conciliation)\/[A-Za-z0-9_\-\/${}.]{2,100}/g)) { const k = m[0]; if (!ach.has(k)) { const i = m.index; ach.set(k, t.slice(Math.max(0, i - 160), i + 120).replace(/\s+/g, ' ')); } } }
+  console.log('arquivos js:', js.size, '| endereços:', ach.size);
+  for (const [k, ctx] of ach) console.log('  ', k, '  ⟨', ctx.replace(/[A-Za-zÀ-ú]{3,}(?=[^A-Za-zÀ-ú]*$)/, '').slice(0, 300), '⟩');
+}
 if (process.env.MODO === 'um') {
   // concilia UM movimento claro do C6 (sugestão do Conta Azul, valor/data/favorecido iguais, um para um) pela própria tela e registra a chamada usada.
   const { google } = await import('googleapis');
