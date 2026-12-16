@@ -23,11 +23,14 @@ function mesmoNome(desc, nome, doc) {
 const dias = (a, b) => Math.abs((new Date(a.slice(0, 10)) - new Date(b.slice(0, 10))) / 864e5);
 const tk = await caToken(db);
 async function buscar(tipo) {
-  const out = []; for (let p = 1; p < 200; p++) {
-    let r; for (let t = 0; t < 4; t++) { r = await caGet(tk, `/v1/financeiro/eventos-financeiros/contas-a-${tipo}/buscar?pagina=${p}&tamanho_pagina=100&data_vencimento_de=2025-10-01&data_vencimento_ate=2027-02-28`); if (r.status !== 429 && r.status < 500) break; await espera(3000 * (t + 1)); }
-    if (r.status !== 200) { console.log('busca', tipo, 'página', p, ':', r.status); break; }
-    const l = r.j.itens || []; out.push(...l); if (l.length < 100) break;
-  } return out;
+  const out = []; const meses = []; for (let a = 2025, m = 10; a < 2027 || m <= 2; m++) { if (m > 12) { m = 1; a++; } meses.push([a, m]); if (a === 2027 && m === 2) break; }
+  for (const [a, m] of meses) { const de = `${a}-${String(m).padStart(2, '0')}-01`, ate = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
+    for (let p = 1; p < 100; p++) {
+      let r; for (let t = 0; t < 4; t++) { r = await caGet(tk, `/v1/financeiro/eventos-financeiros/contas-a-${tipo}/buscar?pagina=${p}&tamanho_pagina=100&data_vencimento_de=${de}&data_vencimento_ate=${ate}`); if (r.status !== 429 && r.status < 500) break; await espera(3000 * (t + 1)); }
+      if (r.status !== 200) { console.log('busca', tipo, de, 'página', p, ':', r.status, JSON.stringify(r.j).slice(0, 200)); break; }
+      const l = r.j.itens || []; out.push(...l); if (l.length < 100) break;
+    } }
+  return out;
 }
 const pagar = await buscar('pagar'), receber = await buscar('receber');
 const st = {}; for (const x of pagar.concat(receber)) st[x.status] = (st[x.status] || 0) + 1;
