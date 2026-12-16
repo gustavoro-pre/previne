@@ -158,12 +158,24 @@ if (alvo) {
           const cf1 = ca.p.getByRole('button', { name: /^\s*Confirmar\s*$/ }).first(); if (await cf1.isEnabled().catch(() => false)) { await cf1.click().catch(() => {}); await ca.p.waitForTimeout(3500); const v = await ultima(); console.log('  buscar: confirmei → mensagens:', v.msgs || '-', '| escritas:', escritas.splice(0).join(', ') || '-'); for (const x of rede.splice(0)) console.log('  rede:', x);
             const c4 = await ca.p.evaluate(() => [...document.querySelectorAll('.ds-slimbox')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d{5,}/g, '9').slice(0, 300))); console.log('  buscar: tela após confirmar:', c4.join(' ## ')); console.log('  buscar: botões:', v.botoes);
             console.log('  buscar: códigos (tamanho) nota/escolhido:', codP.length, '/', (c3[1] || '').match(/Código (\S+)/)?.[1]?.length);
-            const ct2 = await ca.p.evaluate(() => { const r = [...document.querySelectorAll('[class*=rollover i], [role=dialog]')].filter(e => e.offsetWidth).sort((a, b) => b.querySelectorAll('*').length - a.querySelectorAll('*').length)[0]; if (!r) return '-';
-              const cl = r.cloneNode(true); return (r.innerText || '').replace(/[ \t]+/g, ' ').replace(/\n+/g, ' ¶ ').replace(/\d{5,}/g, '9').slice(0, 3000); });
+            const ct2 = await ca.p.evaluate(() => [...document.querySelectorAll('h1, h2, h3, h4, p, span')].filter(e => e.offsetWidth && /confirmad|conclus|import/i.test(e.innerText || '') && (e.innerText || '').length < 160).map(e => e.innerText.trim()).slice(0, 6).join(' | '));
             console.log('  concluir: texto:', ct2);
             const ctr = await ca.p.evaluate(() => { const r = [...document.querySelectorAll('[class*=rollover i], [role=dialog]')].filter(e => e.offsetWidth).sort((a, b) => b.querySelectorAll('*').length - a.querySelectorAll('*').length)[0] || document.body;
               return [...r.querySelectorAll('input, button, select, textarea, [role=switch]')].filter(e => e.offsetWidth).map(e => { let p = e, txt = ''; for (let k = 0; k < 4 && p && !txt; k++) { p = p.parentElement; txt = (p?.querySelector('label')?.innerText || '').trim(); } return (txt || '?').replace(/\s+/g, ' ').slice(0, 30) + ' :: ' + e.tagName + (e.type ? '[' + e.type + ']' : '') + ' ' + ((e.type === 'checkbox' || e.type === 'radio') ? (e.checked ? 'X' : 'o') : (e.value || e.innerText || '').trim().replace(/\d{5,}/g, '9').slice(0, 50)) + (e.disabled ? ' (desab.)' : ''); }); });
-            for (const x of ctr) console.log('  concluir: controle:', x);
+            for (const x of ctr.filter(x => !/^\? :: BUTTON\[button\] (Gerar|Vincular|)$/.test(x))) console.log('  concluir: controle:', x);
+            // abre a compra (o aviso diz para conferir e salvar): registra o formulário SEM salvar
+            const bc = ca.p.getByRole('button', { name: /^\s*Concluir importação\s*$/ }).last(); escritas.splice(0);
+            if (await bc.isEnabled().catch(() => false)) { await bc.click().catch(() => {}); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(8000);
+              console.log('  compra: url', molde(ca.p.url()).replace(/#.*/, ''), '| hash', (new URL(ca.p.url()).hash || '').replace(/[0-9a-f-]{20,}|\d{4,}/gi, ':id'), '| escritas:', escritas.splice(0).join(', ') || '-');
+              const form = await ca.p.evaluate(() => { const vis = e => !!(e.offsetWidth || e.offsetHeight); const t = s => (s || '').trim().replace(/\s+/g, ' ');
+                const rot = e => { let p = e, x = ''; for (let k = 0; k < 5 && p && !x; k++) { p = p.parentElement; x = t(p?.querySelector('label')?.innerText); } return (x || e.getAttribute('aria-label') || e.placeholder || '?').slice(0, 40); };
+                const seguro = r => /categoria|conta|forma|venc|parcela|condi|situa|natureza|centro|financeiro|receita|competência|data|repeti|pagamento|nota|tipo|frete|desconto/i.test(r);
+                return [...document.querySelectorAll('input, select, textarea, button.ds-select-toggle, [role=switch]')].filter(vis).map(e => { const r = rot(e); const v = (e.type === 'checkbox' || e.type === 'radio') ? (e.checked ? '[x]' : '[ ]') : t(e.value || e.innerText); return r + ' = ' + (seguro(r) ? v.replace(/\d{5,}/g, '9').slice(0, 50) : (v ? '(preenchido)' : '(vazio)')) + (e.disabled ? ' (desab.)' : ''); }); });
+              for (const x of form) console.log('  compra: campo:', x);
+              const bts = await ca.p.evaluate(() => [...new Set([...document.querySelectorAll('button')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ')).filter(x => x && x.length < 40 && !/\d{3,}/.test(x)))].join(' | '));
+              console.log('  compra: botões:', bts);
+              const tit = await ca.p.evaluate(() => [...document.querySelectorAll('h1, h2, h3, h4, legend, .ds-slimbox-header')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ')).filter(x => x && x.length < 50 && !/\d{3,}|LTDA/.test(x)).join(' | '));
+              console.log('  compra: seções:', tit); }
             for (const x of rede.splice(0)) console.log('  rede:', x); }
           break;
           const nb = ca.p.getByRole('button', { name: /^\s*Novo produto\s*$/ }).first(); await nb.click().catch(() => {}); await ca.p.waitForTimeout(1500); rede.splice(0);
