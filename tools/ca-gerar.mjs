@@ -105,7 +105,8 @@ if (alvo) {
           campos: [...raiz.querySelectorAll('input, select, textarea')].filter(vis).map(e => rot(e) + '=' + (e.type === 'checkbox' || e.type === 'radio' ? (e.checked ? '[x]' : '[ ]') : t(e.value).replace(/\d/g, '9').slice(0, 40))).join(' | '),
           botoes: [...new Set([...raiz.querySelectorAll('button, [role=button], [role=switch]')].filter(vis).map(e => t(e.innerText || e.getAttribute('aria-label')) + (e.disabled ? '(desab.)' : '') + (e.getAttribute('aria-checked') ? '[' + e.getAttribute('aria-checked') + ']' : '')).filter(x => x && x.length < 50))].join(' | '), msgs: [...new Set(msgs)].join(' | '), linhasProd: [...raiz.querySelectorAll('tr')].filter(r => /Material de Uso|Produto encontrado|Novo produto/i.test(r.innerText)).length, confirmados: [...raiz.querySelectorAll('tr')].filter(r => /Confirmado|✓|check/i.test(r.innerText + r.className)).length }; });
       return v; };
-    const rede = []; ca.p.on('response', r => { if (/contaazul/.test(r.url()) && !/\.(js|css|png|svg|woff2?)(\?|$)/.test(r.url())) rede.push(r.request().method() + ' ' + r.status() + ' ' + molde(r.url())); });
+    const rede = []; ca.p.on('response', async r => { if (/item\/[^/]+\/exists/.test(r.url())) rede.push('exists → ' + (await r.text().catch(() => '?')).replace(/\d{4,}/g, '9').slice(0, 200)); });
+    ca.p.on('response', r => { if (/contaazul/.test(r.url()) && !/\.(js|css|png|svg|woff2?)(\?|$)/.test(r.url())) rede.push(r.request().method() + ' ' + r.status() + ' ' + molde(r.url())); });
     ca.p.on('console', m => { if (['error', 'warning'].includes(m.type())) rede.push('console.' + m.type() + ': ' + m.text().replace(/\d{3,}/g, '9').slice(0, 300)); });
     ca.p.on('pageerror', e => rede.push('pageerror: ' + String(e.message).slice(0, 300)));
     const escritas = []; ca.p.on('request', r => { if (!['GET', 'OPTIONS'].includes(r.method()) && /services\.contaazul/.test(r.url())) escritas.push(r.method() + ' ' + molde(r.url())); });
@@ -125,6 +126,21 @@ if (alvo) {
         console.log('  aviso:', info.aviso); for (const b of info.botoes) console.log('  botão:', b); console.log('  linha do produto (html):', info.linha);
         const caixa = await ca.p.evaluate(() => [...document.querySelectorAll('.ds-slimbox')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d{4,}/g, '9').slice(0, 600)));
         caixa.forEach((x, i) => console.log('  caixa ' + i + ':', x)); rede.splice(0);
+        if (passo >= 2 && caixa.some(x => /Buscar produto/.test(x))) { // explora "Buscar produto"
+          const bb = ca.p.getByRole('button', { name: /^\s*Buscar produto\s*$/ }).first(); await bb.click().catch(() => {}); await ca.p.waitForTimeout(2500);
+          const c2 = await ca.p.evaluate(() => [...document.querySelectorAll('.ds-slimbox')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d{4,}/g, '9').slice(0, 600)));
+          c2.forEach((x, i) => console.log('  buscar: caixa ' + i + ':', x));
+          const ins2 = await ca.p.evaluate(() => [...document.querySelectorAll('.ds-slimbox input, .ds-slimbox button')].filter(e => e.offsetWidth).map(e => e.tagName + ' ' + (e.placeholder || e.innerText || '').trim().slice(0, 40) + ' ' + String(e.className).slice(0, 60)));
+          console.log('  buscar: controles:', ins2.join(' | '));
+          const nomeP = (caixa[0] || '').split(' Código')[0].trim().split(' ')[0];
+          const campo = ca.p.locator('.ds-slimbox input[type=text]').first();
+          if (await campo.isVisible().catch(() => false)) { await campo.click().catch(() => {}); await campo.fill(nomeP).catch(() => {}); await ca.p.waitForTimeout(3500);
+            const sug = await ca.p.evaluate(() => [...document.querySelectorAll('[role=option], [class*=dropdown i] li, [class*=menu i] li, [class*=autocomplete i] li, [class*=select__item i], [class*=option i]')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d{4,}/g, '9').slice(0, 80)));
+            console.log('  buscar "' + nomeP + '": sugestões', sug.length, '|', sug.slice(0, 10).join(' || '));
+            for (const x of rede.splice(0)) console.log('  rede:', x);
+            await campo.fill('').catch(() => {}); }
+          const nb = ca.p.getByRole('button', { name: /^\s*Novo produto\s*$/ }).first(); await nb.click().catch(() => {}); await ca.p.waitForTimeout(1500); rede.splice(0);
+        }
         const cfs = ca.p.getByRole('button', { name: /^\s*Confirmar\s*$/ }); const nc = await cfs.count();
         for (let k = 0; k < nc; k++) if (await cfs.nth(k).isVisible().catch(() => false) && await cfs.nth(k).isEnabled().catch(() => false)) { await cfs.nth(k).click().catch(() => {}); cl++; await ca.p.waitForTimeout(3000); }
         if (cl) { await ca.p.waitForTimeout(2000); const dlg = await ca.p.evaluate(() => [...document.querySelectorAll('[role=dialog], [class*=modal i], [class*=popover i]')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d/g, '9').slice(0, 200)).join(' || ')); console.log('  janelas abertas:', dlg || '-'); for (const x of rede.splice(0)) console.log('  rede:', x); const v = await ultima(); console.log(`passo ${passo}: cliquei "Confirmar" da linha ${cl}x | opções depois:`, await estado()); console.log('  campos:', v.campos); console.log('  botões:', v.botoes); console.log('  mensagens:', v.msgs || '-', '| escritas:', escritas.splice(0).join(', ') || '-'); }
