@@ -33,6 +33,7 @@ jobs:
           MODO: ${{ inputs.modo || (github.event_name == 'schedule' && 'diario') || 'olhar' }}
           LIMITE: ${{ inputs.limite || '100' }}
         run: |
+          (grep -ls packages.microsoft.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f) || true  # repositório da Microsoft recusado (403) quebrava a instalação do navegador
           cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 firebase-admin@12 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
           node ca-contaia.mjs
   sv:
