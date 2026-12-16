@@ -33,7 +33,14 @@ console.log('campos da nota:', Object.keys(notas[0] || {}).join(','));
 { const r0 = await ca.api('GET', `${SVC}/app/productinvoice/v1/imported?page=1&pageSize=100&modifiedAfter=0`); const L0 = Array.isArray(r0.j) ? r0.j : (r0.j?.data || []); console.log('sem filtro de data: status', r0.status, '| notas', L0.length, '| sem compra gerada', L0.filter(x => !x.purchaseId).length, '| meta', JSON.stringify(r0.j?._metadata || {}).slice(0, 200)); }
 // Na tela: quantos botões "Gerar" aparecem e textos das abas/filtros
 console.log('botões Gerar na tela:', await ca.p.getByText(/^\s*Gerar\s*$/).count(), '| abas/filtros:', [...new Set((await ca.p.locator('[role=tab], button').allInnerTexts().catch(() => [])).map(t => t.trim().replace(/\s+/g, ' ')).filter(t => t && t.length < 30 && !/\d{3}/.test(t)))].join(' | '));
-const pend = notas.filter(x => !x.purchaseId && x.status !== 'CANCELED');
+{ const tipos = {}; for (const x of notas) { const v = x.purchaseId; const k = v === null ? 'null' : typeof v + (typeof v === 'string' ? ':' + (v.length) : typeof v === 'number' ? ':' + (v > 0 ? '>0' : v) : ''); tipos[k] = (tipos[k] || 0) + 1; } console.log('purchaseId (tipo):', JSON.stringify(tipos)); }
+const linhasGerar = await ca.p.evaluate(() => [...document.querySelectorAll('tr, [role=row]')].filter(r => [...r.querySelectorAll('button, a, [role=button]')].some(b => /^\s*Gerar\s*$/.test(b.innerText || ''))).map(r => (r.innerText || '').replace(/\s+/g, ' ')));
+const numsGerar = linhasGerar.map(t => (t.match(/\b(\d{2,9})\b/g) || []));
+console.log('linhas com Gerar:', linhasGerar.length, '| formato:', JSON.stringify(linhasGerar.map(t => t.replace(/[A-Za-zÀ-ú]+/g, 'a').replace(/\d/g, '9').slice(0, 90))));
+const casou = numsGerar.map(ns => notas.filter(x => ns.includes(String(x.number))));
+console.log('linhas com Gerar × lista: achadas', casou.filter(c => c.length).length, '| com purchaseId', casou.filter(c => c.some(x => x.purchaseId)).length);
+for (const [i, c] of casou.entries()) if (c[0]) c[0].naTelaComGerar = true;
+const pend = notas.filter(x => (!x.purchaseId || x.naTelaComGerar) && x.status !== 'CANCELED');
 for (const x of pend) {
   const chave = String(x.invoiceId || '').replace(/^NFe/, '');
   const t = await ca.p.evaluate(async c => { try { const r = await fetch('https://services.contaazul.com/app/invoice/import/purchase/download/' + c + '.xml', { credentials: 'include' }); return r.ok ? r.text() : 'erro ' + r.status; } catch (e) { return 'erro fetch'; } }, chave).catch(() => '');
