@@ -117,6 +117,6 @@ if (process.env.MODO !== 'olhar2') for (const h of ['#/ca/financeiro/extrato', '
   console.log('  botões/links:', [...new Set(bot)].filter(t => !/\d{2}\/\d{2}|R\$/.test(t)).slice(0, 40).join(' | '));
 }
 console.log('\nchamadas vistas:'); for (const [k, v] of vistos) console.log('  ', k, '→', v);
-await db.doc('config_priv/concil_c6_explora').set({ em: new Date().toISOString(), ...guarda });
+await db.doc('config_priv/concil_c6_explora').set({ em: new Date().toISOString(), ...Object.fromEntries(Object.entries(guarda).map(([k, v]) => [k, v.slice(0, 60000)])) }).catch(e => console.log('não guardou as respostas:', e.message.slice(0, 80)));
 console.log('respostas guardadas:', Object.keys(guarda).length);
 await ca.fechar();
