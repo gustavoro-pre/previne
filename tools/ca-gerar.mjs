@@ -111,7 +111,13 @@ if (alvo) {
         const ops = ca.p.getByRole('button', { name: /^\s*Material de Uso e Consumo\s*$/i }); const n = await ops.count(); let cl = 0;
         const estado = async () => ca.p.evaluate(() => [...document.querySelectorAll('button')].filter(b => /^(Produto encontrado|Buscar produto|Novo produto|Material de Uso e Consumo)$/i.test((b.innerText || '').trim())).map(b => (b.innerText || '').trim().slice(0, 8) + ':' + [b.getAttribute('aria-pressed'), b.getAttribute('aria-selected'), /active|selected|primary|checked/i.test(b.className) ? 'ativo' : ''].filter(Boolean).join('/')).join(', '));
         console.log(`passo ${passo} opções antes:`, await estado());
-        await ca.p.keyboard.press('Escape').catch(() => {});
+        const info = await ca.p.evaluate(() => { const t = s => (s || '').trim().replace(/\s+/g, ' ');
+          const bs = [...document.querySelectorAll('button')].filter(b => b.offsetWidth && /^(Confirmar|Confirmar todos|Novo produto|Material de Uso e Consumo)$/i.test(t(b.innerText)));
+          const aviso = [...document.querySelectorAll('p, span, div')].find(e => e.offsetWidth && /^Confira se todos/.test(t(e.innerText)) && e.children.length < 3);
+          const linha = bs.find(b => t(b.innerText) === 'Confirmar')?.closest('tr, [class*=row i], li');
+          return { aviso: t(aviso?.innerText).slice(0, 300), botoes: bs.map(b => t(b.innerText) + ' <' + b.tagName.toLowerCase() + ' class="' + String(b.className).slice(0, 80) + '" disabled=' + b.disabled + ' aria=' + (b.getAttribute('aria-disabled') || '') + ' type=' + b.type + '>'),
+            linha: linha ? linha.outerHTML.replace(/\d{3,}/g, '9').replace(/\s+/g, ' ').slice(0, 1500) : '-' }; });
+        console.log('  aviso:', info.aviso); for (const b of info.botoes) console.log('  botão:', b); console.log('  linha do produto (html):', info.linha);
         const cfs = ca.p.getByRole('button', { name: /^\s*Confirmar\s*$/ }); const nc = await cfs.count();
         for (let k = 0; k < nc; k++) if (await cfs.nth(k).isVisible().catch(() => false) && await cfs.nth(k).isEnabled().catch(() => false)) { await cfs.nth(k).click().catch(() => {}); cl++; await ca.p.waitForTimeout(3000); }
         if (cl) { await ca.p.waitForTimeout(2000); const dlg = await ca.p.evaluate(() => [...document.querySelectorAll('[role=dialog], [class*=modal i], [class*=popover i]')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d/g, '9').slice(0, 200)).join(' || ')); console.log('  janelas abertas:', dlg || '-'); const v = await ultima(); console.log(`passo ${passo}: cliquei "Confirmar" da linha ${cl}x | opções depois:`, await estado()); console.log('  campos:', v.campos); console.log('  botões:', v.botoes); console.log('  mensagens:', v.msgs || '-', '| escritas:', escritas.splice(0).join(', ') || '-'); }
