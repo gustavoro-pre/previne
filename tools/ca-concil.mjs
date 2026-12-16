@@ -39,7 +39,7 @@ if (process.env.MODO === 'executar') {
     for (const fmt of [d => d, d => d.split('-').reverse().join('/')]) {
       const achados = []; let st = 0, fj = null;
       for (let off = 0; off < 2000; off += 100) {
-        const q = new URLSearchParams({ start_date: fmt(iso(x.bankStatement.date, -12)), end_date: fmt(iso(x.bankStatement.date, 12)), financial_account_id: CT.id, exclude_financial_account: 'false', type: tipo, limit: '100', offset: String(off) });
+        const q = new URLSearchParams({ start_date: fmt(iso(x.bankStatement.date, -12)), end_date: fmt(iso(x.bankStatement.date, 12)), financial_account_id: CT.id, type: tipo, limit: '100', offset: String(off) });
         const g = await ca.api('GET', 'https://services.contaazul.com/finance-pro-reader/v1/reconcilable-entries?' + q); st = g.status; fj = fj || g.j;
         const l = Array.isArray(g.j) ? g.j : (g.j?.items || []); achados.push(...l); if (l.length < 100) break; }
       if (st === 200) return { achados, st, fj };
