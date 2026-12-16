@@ -31,17 +31,44 @@ if (process.env.MODO === 'executar') {
   const CT = { c6: { plano: '1Dnhqnc5-7dwt_kTAANqIb3O4Ow30ggmm', id: 'fa1621d0-8ee0-4120-a024-bc0d72abaae4' }, inter: { plano: '1xS5nUuqMVZ8mHYW2uMpwN5s7zN1PhViM', id: '26229bd0-4c57-4291-af71-30167ef169c4' } }[process.env.CONTA || 'c6'];
   const MAX = +(process.env.MAX || 1);
   const plano = (await drive.files.get({ fileId: CT.plano, alt: 'media', supportsAllDrives: true }, { responseType: 'json' })).data;
-  const alvo = new Map(plano.filter(r => r.acao === 'conciliar' && r.via === 'sugestão do Conta Azul').map(r => [r.stId, r]));
+  const VIA = process.env.VIA === 'busca' ? 'busca na API' : 'sugestão do Conta Azul';
+  const alvo = new Map(plano.filter(r => r.acao === 'conciliar' && r.via === VIA).map(r => [r.stId, r]));
+  const iso = (d, k) => new Date(new Date(d.slice(0, 10)).getTime() + k * 864e5).toISOString().slice(0, 10);
+  async function acharEntrada(x, r) { // "Buscar lançamento" da tela: lançamentos em aberto de qualquer conta, ±12 dias
+    const tipo = x.bankStatement.value < 0 ? 'EXPENSE' : 'REVENUE';
+    for (const fmt of [d => d, d => d.split('-').reverse().join('/')]) {
+      const achados = []; let st = 0, fj = null;
+      for (let off = 0; off < 2000; off += 100) {
+        const q = new URLSearchParams({ start_date: fmt(iso(x.bankStatement.date, -12)), end_date: fmt(iso(x.bankStatement.date, 12)), financial_account_id: CT.id, exclude_financial_account: 'false', type: tipo, limit: '100', offset: String(off) });
+        const g = await ca.api('GET', 'https://services.contaazul.com/finance-pro-reader/v1/reconcilable-entries?' + q); st = g.status; fj = fj || g.j;
+        const l = Array.isArray(g.j) ? g.j : (g.j?.items || []); achados.push(...l); if (l.length < 100) break; }
+      if (st === 200) return { achados, st, fj };
+      if (!acharEntrada.avisou) { acharEntrada.avisou = 1; console.log('busca recusada', st, JSON.stringify(fj).slice(0, 200)); }
+    } return { achados: [], st: 0 };
+  }
   const vivos = new Map();
   for (let off = 0; off < 5000; off += 100) { const r = await ca.api('POST', `https://services.contaazul.com/goldengate/rest/private/reconciliations/v2/pending-reconciliations?limit=100&offset=${off}&asc=date`, { financialAccountId: CT.id, searchTerm: null, startDate: '01/01/2025', endDate: '31/12/2026' });
     const l = r.j?.items || []; for (const x of l) vivos.set(x.bankStatement?.id, x); if (l.length < 100) break; }
   const est = (await db.doc('config_priv/concil_estado').get()).data() || { feitos: {} }; est.feitos ||= {};
   let ok = 0, err = 0, seg = 0, pulados = 0, jaFeitos = 0;
   for (const [stId, r] of alvo) {
-    if (ok >= MAX || seg >= 3) break;
+    if ((MAX > 0 && ok >= MAX) || seg >= 3) break;
     if (est.feitos[stId]) { jaFeitos++; continue; }
-    const x = vivos.get(stId); const m = (x?.matches || []).find(mm => mm.installmentId === r.parcelaId);
-    if (!x || !m || Math.abs(Math.abs(x.bankStatement.value) - Math.abs(r.valor)) > 0.01 || (x.matches || []).length !== 1) { pulados++; continue; }
+    const x = vivos.get(stId); let m;
+    if (VIA === 'busca na API') {
+      if (!x || Math.abs(Math.abs(x.bankStatement.value) - Math.abs(r.valor)) > 0.01) { pulados++; continue; }
+      const b = await acharEntrada(x, r);
+      if (!acharEntrada.forma) { acharEntrada.forma = 1; console.log('busca: status', b.st, '| lidos', b.achados.length, '| forma:', forma(b.fj).slice(0, 900)); }
+      const hits = b.achados.filter(e => e.id === r.parcelaId || e.installmentId === r.parcelaId);
+      const e = hits[0]; const vc = e?.valueComposition || {};
+      const limpo = e && e.entryType === 'INSTALLMENT' && Math.abs((+vc.grossValue || 0) - Math.abs(r.valor)) < 0.011 && !(+vc.discount) && !(+vc.interest) && !(+vc.fine) && !(+vc.fee) && !e.partialAcquittanceValue;
+      if (hits.length !== 1 || !limpo) { pulados++; if (pulados <= 3) console.log('pulado: achados', hits.length, '| tipo', e?.entryType, '| composição simples', !!limpo); continue; }
+      if (MAX === 0) { ok++; continue; }
+      m = e;
+    } else {
+      m = (x?.matches || []).find(mm => mm.installmentId === r.parcelaId);
+      if (!x || !m || Math.abs(Math.abs(x.bankStatement.value) - Math.abs(r.valor)) > 0.01 || (x.matches || []).length !== 1) { pulados++; continue; }
+    }
     const corpo = [{ bankStatement: { id: x.bankStatement.id, version: x.bankStatement.version }, matchEntries: [{ id: m.id, version: m.version, type: m.type, entryType: 'INSTALLMENT', valueComposition: m.valueComposition, date: x.bankStatement.date }] }];
     if (ok === 0 && err === 0) console.log('corpo (forma):', forma(corpo));
     est.feitos[stId] = { estado: 'enviando', em: new Date().toISOString() }; await db.doc('config_priv/concil_estado').set(est);
