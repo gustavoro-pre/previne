@@ -24,11 +24,15 @@ const ini = Date.now() - 120 * 864e5, notas = [];
 for (let pg = 1; pg < 30; pg++) {
   const r = await ca.api('GET', `${SVC}/app/productinvoice/v1/imported?page=${pg}&pageSize=100&modifiedAfter=${ini}`);
   if (r.status !== 200) { console.log('lista de notas: status', r.status); break; }
+  if (pg === 1) console.log('metadados da lista:', JSON.stringify(r.j?._metadata || {}).replace(/[\w.-]+@[\w.-]+/g, '…').slice(0, 300));
   if (pg === 1) console.log('resposta da lista (chaves):', Array.isArray(r.j) ? 'lista ' + r.j.length : Object.keys(r.j || {}).map(k => k + (Array.isArray(r.j[k]) ? '[' + r.j[k].length + ']' : '')).join(','));
   const L = Array.isArray(r.j) ? r.j : (r.j?.items || r.j?.content || r.j?.data || r.j?.itens || Object.values(r.j || {}).find(Array.isArray) || []); notas.push(...L); if (L.length < 100) break;
 }
 console.log('notas importadas (120 dias):', notas.length, '| status:', JSON.stringify(conta(notas, x => x.status || '?')), '| com compra gerada:', notas.filter(x => x.purchaseId).length);
 console.log('campos da nota:', Object.keys(notas[0] || {}).join(','));
+{ const r0 = await ca.api('GET', `${SVC}/app/productinvoice/v1/imported?page=1&pageSize=100&modifiedAfter=0`); const L0 = Array.isArray(r0.j) ? r0.j : (r0.j?.data || []); console.log('sem filtro de data: status', r0.status, '| notas', L0.length, '| sem compra gerada', L0.filter(x => !x.purchaseId).length, '| meta', JSON.stringify(r0.j?._metadata || {}).slice(0, 200)); }
+// Na tela: quantos botões "Gerar" aparecem e textos das abas/filtros
+console.log('botões Gerar na tela:', await ca.p.getByText(/^\s*Gerar\s*$/).count(), '| abas/filtros:', [...new Set((await ca.p.locator('[role=tab], button').allInnerTexts().catch(() => [])).map(t => t.trim().replace(/\s+/g, ' ')).filter(t => t && t.length < 30 && !/\d{3}/.test(t)))].join(' | '));
 const pend = notas.filter(x => !x.purchaseId && x.status !== 'CANCELED');
 for (const x of pend) {
   const chave = String(x.invoiceId || '').replace(/^NFe/, '');
