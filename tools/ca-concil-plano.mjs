@@ -1,18 +1,74 @@
-// Conta Azul › plano da conciliação (C6 e Inter). Lê as listas de pendências que ca-concil.mjs (MODO=lista) guardou no Drive restrito.
-// Log público: só nomes de campos e contagens.
-import { google } from 'googleapis';
-const sa = JSON.parse(process.env.FIREBASE_SA); const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive.readonly'] });
-const drive = google.drive({ version: 'v3', auth });
-const tipo = v => Array.isArray(v) ? `lista[${v.length}]` : v === null ? 'nulo' : typeof v;
-const forma = (o, d = 0) => !o || typeof o !== 'object' ? tipo(o) : Array.isArray(o) ? `lista[${o.length}]` + (o[0] && d < 4 ? '<' + forma(o[0], d + 1) + '>' : '') : '{' + Object.entries(o).map(([k, v]) => `${k}:${v && typeof v === 'object' && d < 4 ? forma(v, d + 1) : tipo(v)}`).join(', ') + '}';
-const conta = {}; const inc = (k) => conta[k] = (conta[k] || 0) + 1;
-for (const [nome, arq] of [['c6', '1juKYSKGJCDBuq5KV6l0eXwkZESfhVyvW'], ['inter', '10spXakGNOmnQ0VrBGnPf0XewTlpPMND_']]) {
-  const L = (await drive.files.get({ fileId: arq, alt: 'media', supportsAllDrives: true }, { responseType: 'json' })).data;
-  console.log(`\n== ${nome}: ${L.length} pendências`);
-  const comM = L.find(x => x.matches?.length) || L[0];
-  console.log('forma (item com sugestão):', forma(comM));
-  const c = {}; const add = k => c[k] = (c[k] || 0) + 1;
-  for (const x of L) { add('matchType=' + x.matchType); add('sugestões=' + Math.min(x.matches?.length || 0, 3)); add('tipo=' + (x.bankStatement?.type || x.bankStatement?.operationType || '?')); }
-  console.log(Object.entries(c).sort().map(([k, v]) => `${k}: ${v}`).join(' | '));
-  const ds = L.map(x => x.bankStatement?.date || x.bankStatement?.transactionDate).filter(Boolean).sort(); console.log('período:', ds[0], '→', ds[ds.length - 1]);
+// Conta Azul › plano da conciliação (C6 e Inter). Lê as pendências que ca-concil.mjs (MODO=lista) guardou no Drive restrito
+// e as parcelas em aberto pela API oficial. Regras do Gustavo (16/12): concilia só o que casar com clareza
+// (mesmo valor, data próxima, mesmo favorecido, um para um); o resto vai para a lista de decisão com a categoria sugerida. Não cria lançamento.
+// Log público: só contagens. O plano completo vai para o Drive restrito (_concil_plano_<conta>.json).
+import admin from 'firebase-admin'; import { google } from 'googleapis'; import { Readable } from 'node:stream';
+import { caToken, caGet } from './ca.mjs';
+const sa = JSON.parse(process.env.FIREBASE_SA);
+admin.initializeApp({ credential: admin.credential.cert(sa) }); const db = admin.firestore();
+const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive'] });
+const drive = google.drive({ version: 'v3', auth }); const PASTA = '0ACuRCZbhwVvDUk9PVA';
+const CONTAS = { c6: { arq: '1juKYSKGJCDBuq5KV6l0eXwkZESfhVyvW', id: 'fa1621d0-8ee0-4120-a024-bc0d72abaae4' }, inter: { arq: '10spXakGNOmnQ0VrBGnPf0XewTlpPMND_', id: '26229bd0-4c57-4291-af71-30167ef169c4' } };
+const espera = ms => new Promise(r => setTimeout(r, ms));
+const sem = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+const PARADA = new Set('DA DE DO DOS DAS E LTDA ME MEI EPP SA S/A EIRELI PIX TED DOC ENVIADO RECEBIDO RECEBIDA TRANSF TRANSFERENCIA PAGAMENTO PAGTO PAG BOLETO CONTA COMPRA DEBITO CREDITO TARIFA BANCO BCO INTERNET SISPAG CIA COMERCIO SERVICOS SERVICO LTDA. INSTALACAO MANUTENCAO ELETRICA PREVINE'.split(' '));
+const toks = s => sem(s).replace(/[^A-Z0-9 ]/g, ' ').split(/\s+/).filter(t => t.length >= 3 && !PARADA.has(t) && !/^\d+$/.test(t));
+const dig = s => String(s || '').replace(/\D/g, '');
+function mesmoNome(desc, nome, doc) {
+  const d = dig(doc); if (d.length >= 11 && dig(desc).includes(d)) return true;
+  const a = new Set(toks(desc)), b = toks(nome); if (!b.length) return false;
+  const com = b.filter(t => a.has(t)).length;
+  return com >= 2 || (com >= 1 && b.length === 1);
 }
+const dias = (a, b) => Math.abs((new Date(a.slice(0, 10)) - new Date(b.slice(0, 10))) / 864e5);
+const tk = await caToken(db);
+async function buscar(tipo) {
+  const out = []; for (let p = 1; p < 200; p++) {
+    let r; for (let t = 0; t < 4; t++) { r = await caGet(tk, `/v1/financeiro/eventos-financeiros/contas-a-${tipo}/buscar?pagina=${p}&tamanho_pagina=100&data_vencimento_de=2025-10-01&data_vencimento_ate=2027-02-28`); if (r.status !== 429 && r.status < 500) break; await espera(3000 * (t + 1)); }
+    if (r.status !== 200) { console.log('busca', tipo, 'página', p, ':', r.status); break; }
+    const l = r.j.itens || []; out.push(...l); if (l.length < 100) break;
+  } return out;
+}
+const pagar = await buscar('pagar'), receber = await buscar('receber');
+const st = {}; for (const x of pagar.concat(receber)) st[x.status] = (st[x.status] || 0) + 1;
+console.log('parcelas lidas: a pagar', pagar.length, '| a receber', receber.length, '| status:', JSON.stringify(st));
+console.log('campos da parcela:', Object.keys(pagar[0] || {}).join(','));
+const aberta = x => !/ACQUITTED|QUITADO|PAGO|RECEBIDO|CANCEL|LOST|PERDID/i.test(x.status || '');
+const abertoP = pagar.filter(aberta), abertoR = receber.filter(aberta);
+const resumo = {};
+for (const [nome, cfg] of Object.entries(CONTAS)) {
+  const L = (await drive.files.get({ fileId: cfg.arq, alt: 'media', supportsAllDrives: true }, { responseType: 'json' })).data;
+  const plano = []; const usoParcela = {};
+  for (const x of L) {
+    const s = x.bankStatement || {}; const v = +s.value || 0; const av = Math.abs(v);
+    const r = { stId: s.id, data: s.date?.slice(0, 10), desc: s.description, valor: v, matchType: x.matchType, catSug: x.recommendedCategory?.name || null, catSugId: x.recommendedCategory?.uuid || null, favSug: x.recommendedNegotiator?.name || null };
+    if (nome === 'c6' && Math.abs(av - 56434) < 0.01 && r.data === '2026-11-13') { plano.push({ ...r, acao: 'fora', motivo: 'Pago C6 de 56.434,00 de 13/11: fica de fora (pedido do Gustavo)' }); continue; }
+    if (x.matchType === 'TRANSFER') { plano.push({ ...r, acao: 'decidir', motivo: 'Conta Azul indica transferência entre contas' }); continue; }
+    // 1) sugestão do próprio Conta Azul
+    const sug = (x.matches || []).filter(m => Math.abs((m.valueComposition?.netValue ?? m.valueComposition?.grossValue ?? 0) - av) < 0.011 && dias(m.date, s.date) <= 10 && mesmoNome(s.description, m.negotiatorName, m.negotiatorDocument));
+    // 2) parcelas em aberto da mesma conta (API oficial)
+    const base = v < 0 ? abertoP : abertoR;
+    const cand = base.filter(p => Math.abs((+p.nao_pago || +p.total || 0) - av) < 0.011 && dias(p.data_vencimento, s.date) <= 10 && mesmoNome(s.description, p.fornecedor?.nome || p.cliente?.nome || '', p.fornecedor?.documento || p.cliente?.documento || ''));
+    const ids = new Set([...sug.map(m => m.installmentId), ...cand.map(p => p.id)]);
+    if (ids.size === 1) { const pid = [...ids][0]; const m = sug[0]; const p = cand[0];
+      Object.assign(r, { acao: 'conciliar', parcelaId: pid, via: m ? 'sugestão do Conta Azul' : 'busca na API', lancamento: m ? `${m.note || ''} · ${m.negotiatorName || ''} · ${m.date?.slice(0, 10)}` : `${p.descricao || ''} · ${p.fornecedor?.nome || p.cliente?.nome || ''} · venc. ${p.data_vencimento}`, contaDaParcela: p?.conta_financeira?.id || null });
+      (usoParcela[pid] ||= []).push(r);
+    } else if (ids.size > 1) Object.assign(r, { acao: 'decidir', motivo: `${ids.size} lançamentos possíveis com o mesmo valor e favorecido` });
+    else { const qv = base.filter(p => Math.abs((+p.nao_pago || +p.total || 0) - av) < 0.011 && dias(p.data_vencimento, s.date) <= 10).length;
+      Object.assign(r, { acao: 'decidir', motivo: (x.matches || []).length ? 'sugestão do Conta Azul com valor, data ou favorecido diferente' : qv ? `${qv} lançamento(s) com o mesmo valor, mas favorecido diferente` : 'nenhum lançamento em aberto que case' }); }
+    plano.push(r);
+  }
+  // um para um: a mesma parcela não pode servir a dois movimentos
+  for (const [pid, rs] of Object.entries(usoParcela)) if (rs.length > 1) for (const r of rs) Object.assign(r, { acao: 'decidir', motivo: `mesmo lançamento casa com ${rs.length} movimentos`, parcelaId: undefined });
+  const c = {}; for (const r of plano) c[r.acao + (r.via ? ' (' + r.via + ')' : '')] = (c[r.acao + (r.via ? ' (' + r.via + ')' : '')] || 0) + 1;
+  const m = {}; for (const r of plano.filter(r => r.acao === 'decidir')) m[r.motivo.replace(/^\d+/, 'N')] = (m[r.motivo.replace(/^\d+/, 'N')] || 0) + 1;
+  const ds = plano.map(r => r.data).sort();
+  console.log(`\n== ${nome}: ${plano.length} pendências | período ${ds[0]} → ${ds.at(-1)} |`, JSON.stringify(c)); console.log('   motivos:', JSON.stringify(m));
+  console.log('   conciliar com parcela de outra conta:', plano.filter(r => r.acao === 'conciliar' && r.contaDaParcela && r.contaDaParcela !== cfg.id).length);
+  resumo[nome] = { total: plano.length, de: ds[0], ate: ds.at(-1), ...c };
+  const nm = `_concil_plano_${nome}.json`; const media = { mimeType: 'application/json', body: Readable.from(Buffer.from(JSON.stringify(plano))) };
+  const ex = (await drive.files.list({ q: `name='${nm}' and '${PASTA}' in parents and trashed=false`, corpora: 'drive', driveId: PASTA, includeItemsFromAllDrives: true, supportsAllDrives: true, fields: 'files(id)' })).data.files;
+  const f = ex.length ? await drive.files.update({ fileId: ex[0].id, media, supportsAllDrives: true, fields: 'id' }) : await drive.files.create({ requestBody: { name: nm, parents: [PASTA] }, media, supportsAllDrives: true, fields: 'id' });
+  console.log('   plano no Drive:', f.data.id);
+}
+await db.doc('config_priv/concil_plano').set({ em: new Date().toISOString(), resumo });
