@@ -33,6 +33,7 @@ jobs:
           MODO: ${{ inputs.modo || 'olhar' }}
           CONTA: ${{ inputs.conta || 'c6' }}
           MAX: ${{ inputs.max || '1' }}
+          FUNCS: ${{ inputs.modo == 'olhar6' && 'kpe,TCt,RCt,Spe,N6e,f0' || '' }}
         run: |
           (grep -ls packages.microsoft.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f) || true
           cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null

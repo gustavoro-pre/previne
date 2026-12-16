@@ -63,7 +63,9 @@ if (process.env.MODO === 'olhar6') {
   for (const [u, t] of js) {
     for (const m of t.matchAll(/(?:reconciliations?|conciliation)\/[A-Za-z0-9_\-\/${}.]{2,100}/g)) { const k = m[0]; if (!ach.has(k)) { const i = m.index; ach.set(k, t.slice(Math.max(0, i - 160), i + 120).replace(/\s+/g, ' ')); } } }
   console.log('arquivos js:', js.size, '| endereços:', ach.size);
-  for (const [u, t] of js) { const k = t.indexOf('match.useBankStatementValue?'); if (k < 0) continue; const sn = t.slice(k - 120, k + 260); console.log('TRECHO:', sn.replace(/\s+/g, ' '));
+  if (process.env.FUNCS) for (const [u, t] of js) for (const f of process.env.FUNCS.split(',')) { const i = t.indexOf('function ' + f + '('); if (i >= 0) console.log('DEF', f, ':', t.slice(i, i + 1500).replace(/\s+/g, ' ')); }
+  if (process.env.FUNCS) for (const [u, t] of js) { const i = t.indexOf('reconciliation/v2/search'); const j = t.indexOf('function TCt('); if (j >= 0) console.log('TCT:', t.slice(j, j + 900).replace(/\s+/g, ' ')); }
+  if (!process.env.FUNCS) for (const [u, t] of js) { const k = t.indexOf('match.useBankStatementValue?'); if (k < 0) continue; const sn = t.slice(k - 120, k + 260); console.log('TRECHO:', sn.replace(/\s+/g, ' '));
     const nm = [...sn.slice(100).matchAll(/([\w$]+)\(\w\)/g)].map(x => x[1]); const m = [null, 'Ij', null, ...nm.slice(0, 3)];
     for (const f of [m[3], m[4], m[5]]) { const i = t.indexOf('function ' + f + '('); console.log('DEF', f, ':', t.slice(i, i + 1400).replace(/\s+/g, ' ')); }
     let n = 0; for (const c of t.matchAll(/reconciliationType:/g)) { if (n++ > 8) break; console.log('RT:', t.slice(Math.max(0, c.index - 300), c.index + 700).replace(/\s+/g, ' ')); }
