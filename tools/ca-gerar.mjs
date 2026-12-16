@@ -172,7 +172,12 @@ if (alvo) {
                 const seguro = r => /categoria|conta|forma|venc|parcela|condi|situa|natureza|centro|financeiro|receita|competência|data|repeti|pagamento|nota|tipo|frete|desconto/i.test(r);
                 return [...document.querySelectorAll('input, select, textarea, button.ds-select-toggle, [role=switch]')].filter(vis).map(e => { const r = rot(e); const v = (e.type === 'checkbox' || e.type === 'radio') ? (e.checked ? '[x]' : '[ ]') : t(e.value || e.innerText); return r + ' = ' + (seguro(r) ? v.replace(/\d{5,}/g, '9').slice(0, 50) : (v ? '(preenchido)' : '(vazio)')) + (e.disabled ? ' (desab.)' : ''); }); });
               for (const x of form) console.log('  compra: campo:', x);
-              const bts = await ca.p.evaluate(() => [...new Set([...document.querySelectorAll('button')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ')).filter(x => x && x.length < 40 && !/\d{3,}/.test(x)))].join(' | '));
+              const forn = String(alvo?.fornecedor || alvo?.recipient || alvo?.issuerName || 'ZZZZ').split(/\s+/).filter(t => t.length > 3);
+              const pag = await ca.p.evaluate(f => { const el = [...document.querySelectorAll('*')].filter(e => e.offsetWidth && e.children.length < 40 && /À vista/.test(e.innerText || '') && /Editar parcelas/.test(e.innerText || '')).sort((a, b) => a.querySelectorAll('*').length - b.querySelectorAll('*').length)[0];
+                if (!el) return '-'; let c = el; for (let k = 0; k < 3 && c.parentElement; k++) c = c.parentElement;
+                return (c.innerText || '').split('\n').map(l => l.trim()).filter(l => l && !f.some(t => l.toUpperCase().includes(t.toUpperCase())) && !/LTDA/i.test(l)).map(l => l.replace(/\d{5,}/g, '9')).join(' ¶ ').slice(0, 1500); }, forn);
+              console.log('  compra: pagamento:', pag);
+              const bts = await ca.p.evaluate(() => [...new Set([...document.querySelectorAll('button')].filter(e => e.offsetWidth && !e.classList.contains('ds-select-toggle')).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ')).filter(x => x && x.length < 40 && !/\d{3,}/.test(x)))].join(' | '));
               console.log('  compra: botões:', bts);
               const tit = await ca.p.evaluate(() => [...document.querySelectorAll('h1, h2, h3, h4, legend, .ds-slimbox-header')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ')).filter(x => x && x.length < 50 && !/\d{3,}|LTDA/.test(x)).join(' | '));
               console.log('  compra: seções:', tit); }

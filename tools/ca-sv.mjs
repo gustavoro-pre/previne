@@ -27,7 +27,7 @@ export function resumoDetalhe(b = {}) {
 
 const espera = ms => new Promise(r => setTimeout(r, ms));
 // Busca paginada de contas a pagar; espera e tenta de novo se a API pedir calma (429).
-async function contasAPagar(tk, de, ate, log) {
+export async function contasAPagar(tk, de, ate, log) {
   const out = [];
   for (let p = 1; p < 100; p++) {
     let r; for (let t = 0; t < 4; t++) { r = await caGet(tk, `/v1/financeiro/eventos-financeiros/contas-a-pagar/buscar?pagina=${p}&tamanho_pagina=100&data_vencimento_de=${de}&data_vencimento_ate=${ate}`); if (r.status !== 429 && r.status < 500) break; await espera(3000 * (t + 1)); }
