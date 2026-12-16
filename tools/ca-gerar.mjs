@@ -132,13 +132,22 @@ if (alvo) {
           c2.forEach((x, i) => console.log('  buscar: caixa ' + i + ':', x));
           const ins2 = await ca.p.evaluate(() => [...document.querySelectorAll('.ds-slimbox input, .ds-slimbox button')].filter(e => e.offsetWidth).map(e => e.tagName + ' ' + (e.placeholder || e.innerText || '').trim().slice(0, 40) + ' ' + String(e.className).slice(0, 60)));
           console.log('  buscar: controles:', ins2.join(' | '));
-          const nomeP = (caixa[0] || '').split(' Código')[0].trim().split(' ')[0];
-          const campo = ca.p.locator('.ds-slimbox input[type=text]').first();
-          if (await campo.isVisible().catch(() => false)) { await campo.click().catch(() => {}); await campo.fill(nomeP).catch(() => {}); await ca.p.waitForTimeout(3500);
-            const sug = await ca.p.evaluate(() => [...document.querySelectorAll('[role=option], [class*=dropdown i] li, [class*=menu i] li, [class*=autocomplete i] li, [class*=select__item i], [class*=option i]')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d{4,}/g, '9').slice(0, 80)));
-            console.log('  buscar "' + nomeP + '": sugestões', sug.length, '|', sug.slice(0, 10).join(' || '));
-            for (const x of rede.splice(0)) console.log('  rede:', x);
-            await campo.fill('').catch(() => {}); }
+          const nomeP = (caixa[0] || '').split(' Código')[0].trim();
+          const opsVis = () => ca.p.evaluate(() => [...document.querySelectorAll('.ds-select__item, [role=option], .ds-dropdown li, .ds-select__menu li, [class*=select__option i], [class*=dropdown-item i]')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d{5,}/g, '9').slice(0, 90)));
+          const sels = ca.p.locator('.ds-slimbox button.ds-select-toggle'); const ns = await sels.count(); console.log('  buscar: selects', ns);
+          for (let k = 0; k < ns; k++) { const sb = sels.nth(k); if (!await sb.isVisible().catch(() => false)) continue;
+            await sb.click().catch(() => {}); await ca.p.waitForTimeout(2500);
+            const inp = await ca.p.evaluate(() => [...document.querySelectorAll('input')].filter(e => e.offsetWidth && document.activeElement === e).map(e => e.className + ' ph=' + e.placeholder));
+            let o = await opsVis(); console.log(`  buscar: select ${k} aberto | foco: ${inp.join(',') || '-'} | opções ${o.length}:`, o.slice(0, 12).join(' || '));
+            if (k === 0) { await ca.p.keyboard.type(nomeP.split(' ')[0], { delay: 60 }).catch(() => {}); await ca.p.waitForTimeout(3500); o = await opsVis(); console.log(`  buscar: digitei "${nomeP.split(' ')[0]}" → opções ${o.length}:`, o.slice(0, 12).join(' || ')); for (const x of rede.splice(0)) console.log('  rede:', x);
+              const alvoO = ca.p.locator('.ds-select__item, [role=option]').filter({ hasText: nomeP }).first();
+              if (await alvoO.isVisible().catch(() => false)) { await alvoO.click().catch(() => {}); await ca.p.waitForTimeout(2500); console.log('  buscar: escolhi o produto de mesmo nome'); for (const x of rede.splice(0)) console.log('  rede:', x); continue; } }
+            await ca.p.keyboard.press('Tab').catch(() => {}); await ca.p.mouse.click(5, 5).catch(() => {}); await ca.p.waitForTimeout(800); }
+          const c3 = await ca.p.evaluate(() => [...document.querySelectorAll('.ds-slimbox')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d{5,}/g, '9').slice(0, 600)));
+          console.log('  buscar: depois:', c3[1] || '-');
+          const cf1 = ca.p.getByRole('button', { name: /^\s*Confirmar\s*$/ }).first(); if (await cf1.isEnabled().catch(() => false)) { await cf1.click().catch(() => {}); await ca.p.waitForTimeout(3500); const v = await ultima(); console.log('  buscar: confirmei → mensagens:', v.msgs || '-', '| escritas:', escritas.splice(0).join(', ') || '-'); for (const x of rede.splice(0)) console.log('  rede:', x);
+            const c4 = await ca.p.evaluate(() => [...document.querySelectorAll('.ds-slimbox')].filter(e => e.offsetWidth).map(e => (e.innerText || '').trim().replace(/\s+/g, ' ').replace(/\d{5,}/g, '9').slice(0, 300))); console.log('  buscar: tela após confirmar:', c4.join(' ## ')); console.log('  buscar: botões:', v.botoes); }
+          break;
           const nb = ca.p.getByRole('button', { name: /^\s*Novo produto\s*$/ }).first(); await nb.click().catch(() => {}); await ca.p.waitForTimeout(1500); rede.splice(0);
         }
         const cfs = ca.p.getByRole('button', { name: /^\s*Confirmar\s*$/ }); const nc = await cfs.count();
