@@ -40,7 +40,7 @@ if (process.env.MODO === 'executar') {
       const achados = []; let st = 0, fj = null;
       for (let off = 0; off < 2000; off += 100) {
         const q = new URLSearchParams({ start_date: fmt(iso(x.bankStatement.date, -12)), end_date: fmt(iso(x.bankStatement.date, 12)), financial_account_id: CT.id, type: tipo, limit: '100', offset: String(off) });
-        const g = await ca.api('GET', 'https://services.contaazul.com/finance-pro-reader/v1/reconcilable-entries?' + q); st = g.status; fj = fj || g.j;
+        let g; for (let t = 0; t < 5; t++) { g = await ca.api('GET', 'https://services.contaazul.com/finance-pro-reader/v1/reconcilable-entries?' + q); if (g.status !== 429) break; await ca.p.waitForTimeout(6000 * (t + 1)); } st = g.status; fj = fj || g.j;
         const l = Array.isArray(g.j) ? g.j : (g.j?.items || []); achados.push(...l); if (l.length < 100) break; }
       if (st === 200) return { achados, st, fj };
       if (!acharEntrada.avisou) { acharEntrada.avisou = 1; console.log('busca recusada', st, JSON.stringify(fj).slice(0, 200)); }
@@ -63,6 +63,8 @@ if (process.env.MODO === 'executar') {
       const e = hits[0]; const vc = e?.valueComposition || {};
       const limpo = e && e.entryType === 'INSTALLMENT' && Math.abs((+vc.grossValue || 0) - Math.abs(r.valor)) < 0.011 && !(+vc.discount) && !(+vc.interest) && !(+vc.fine) && !(+vc.fee) && !e.partialAcquittanceValue;
       if (hits.length !== 1 || !limpo) { pulados++; if (pulados <= 3) console.log('pulado: achados', hits.length, '| tipo', e?.entryType, '| composição simples', !!limpo); continue; }
+      (acharEntrada.contas ||= {})[e.financialAccountName === undefined ? '?' : (e.financialAccountName === hits[0].financialAccountName && /C6|Inter/i.test(e.financialAccountName) ? e.financialAccountName.split(' ')[0] : 'outra conta')] = ((acharEntrada.contas || {})[e.financialAccountName] || 0) + 1;
+      await ca.p.waitForTimeout(800);
       if (MAX === 0) { ok++; continue; }
       m = e;
     } else {
@@ -80,6 +82,7 @@ if (process.env.MODO === 'executar') {
     if (ok === 1 && err === 0) { console.log('resposta (forma):', forma(res.j).slice(0, 400)); const rid = est.feitos[stId].reconciliationId; if (rid) { const q = await ca.api('GET', `https://services.contaazul.com/finance-pro-reader/v1/reconciliation/${rid}/acquittances?page=1&page_size=5`); console.log('conferência: baixas ligadas à conciliação:', q.j?.totalItems, '| valor confere:', (q.j?.items || []).some(b => Math.abs(Math.abs(+(b.value ?? b.valueComposition?.netValue ?? 0)) - Math.abs(r.valor)) < 0.011)); } }
   }
   const cnt = await ca.api('GET', 'https://services.contaazul.com/goldengate/rest/private/reconciliations/pending/count');
+  if (acharEntrada.contas) console.log('conta atual dos lançamentos casados:', JSON.stringify(acharEntrada.contas));
   console.log(`[executar ${process.env.CONTA || 'c6'}] alvos ${alvo.size} | conciliados agora ${ok} | erros ${err} | já feitos antes ${jaFeitos} | pulados (mudou na tela) ${pulados} | pendentes agora: ${cnt.j?.[CT.id]}`);
 }
 if (process.env.MODO === 'olhar6') {
