@@ -30,7 +30,8 @@ if (process.env.MODO === 'olhar6') {
   for (const [u, t] of js) {
     for (const m of t.matchAll(/(?:reconciliations?|conciliation)\/[A-Za-z0-9_\-\/${}.]{2,100}/g)) { const k = m[0]; if (!ach.has(k)) { const i = m.index; ach.set(k, t.slice(Math.max(0, i - 160), i + 120).replace(/\s+/g, ' ')); } } }
   console.log('arquivos js:', js.size, '| endereços:', ach.size);
-  for (const [u, t] of js) { const m = t.match(/function (\w+)\((\w)\)\{return \2\.reconciliationType===\w+\?\2\.match\.useBankStatementValue\?(\w+)\(\2\):\[[^\]]*\]\.includes\(\2\.match\.entryType\)\?(\w+)\(\2\):(\w+)\(\2\)/); if (!m) continue;
+  for (const [u, t] of js) { const k = t.indexOf('match.useBankStatementValue?'); if (k < 0) continue; const sn = t.slice(k - 120, k + 260); console.log('TRECHO:', sn.replace(/\s+/g, ' '));
+    const nm = [...sn.slice(100).matchAll(/([\w$]+)\(\w\)/g)].map(x => x[1]); const m = [null, 'Ij', null, ...nm.slice(0, 3)];
     for (const f of [m[3], m[4], m[5]]) { const i = t.indexOf('function ' + f + '('); console.log('DEF', f, ':', t.slice(i, i + 1400).replace(/\s+/g, ' ')); }
     let n = 0; for (const c of t.matchAll(/reconciliationType:/g)) { if (n++ > 8) break; console.log('RT:', t.slice(Math.max(0, c.index - 300), c.index + 700).replace(/\s+/g, ' ')); }
     const i2 = t.indexOf(m[1] + '('); for (const c of [...t.matchAll(new RegExp('[^\\w]' + m[1] + '\\(', 'g'))].slice(0, 4)) console.log('USO', m[1], ':', t.slice(Math.max(0, c.index - 900), c.index + 300).replace(/\s+/g, ' '));
