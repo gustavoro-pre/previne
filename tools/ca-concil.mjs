@@ -22,6 +22,39 @@ const perm = await ca.api('GET', 'https://services.contaazul.com/app/me/permissi
 const das = await ca.api('GET', 'https://services.contaazul.com/contaazul-bff/dashboard/v1/financial-accounts');
 const contas = (das.j?.dashboardBankAccounts || []).filter(a => a.numberOfPendingConciliations > 0);
 for (const a of das.j?.dashboardBankAccounts || []) if (a.numberOfPendingConciliations) console.log('conta com pendências:', a.bankAccount?.nmBanco, '| cód. banco:', a.bankAccount?.codBanco, '| tipo:', a.bankAccount?.accountType, '| pendentes:', a.numberOfPendingConciliations, '| automático:', a.automaticBankFeedEnabled);
+if (process.env.MODO === 'executar') {
+  // concilia só os movimentos "conciliar (sugestão do Conta Azul)" do plano (valor, data ±10 dias e favorecido iguais; um para um).
+  // Antes de cada um, relê a pendência: tem de continuar pendente, com a mesma sugestão e o mesmo valor. Um por vez; 3 erros seguidos = para.
+  const { google } = await import('googleapis');
+  const sa = JSON.parse(process.env.FIREBASE_SA); const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive.readonly'] });
+  const drive = google.drive({ version: 'v3', auth });
+  const CT = { c6: { plano: '1Dnhqnc5-7dwt_kTAANqIb3O4Ow30ggmm', id: 'fa1621d0-8ee0-4120-a024-bc0d72abaae4' }, inter: { plano: '1xS5nUuqMVZ8mHYW2uMpwN5s7zN1PhViM', id: '26229bd0-4c57-4291-af71-30167ef169c4' } }[process.env.CONTA || 'c6'];
+  const MAX = +(process.env.MAX || 1);
+  const plano = (await drive.files.get({ fileId: CT.plano, alt: 'media', supportsAllDrives: true }, { responseType: 'json' })).data;
+  const alvo = new Map(plano.filter(r => r.acao === 'conciliar' && r.via === 'sugestão do Conta Azul').map(r => [r.stId, r]));
+  const vivos = new Map();
+  for (let off = 0; off < 5000; off += 100) { const r = await ca.api('POST', `https://services.contaazul.com/goldengate/rest/private/reconciliations/v2/pending-reconciliations?limit=100&offset=${off}&asc=date`, { financialAccountId: CT.id, searchTerm: null, startDate: '01/01/2025', endDate: '31/12/2026' });
+    const l = r.j?.items || []; for (const x of l) vivos.set(x.bankStatement?.id, x); if (l.length < 100) break; }
+  const est = (await db.doc('config_priv/concil_estado').get()).data() || { feitos: {} }; est.feitos ||= {};
+  let ok = 0, err = 0, seg = 0, pulados = 0, jaFeitos = 0;
+  for (const [stId, r] of alvo) {
+    if (ok >= MAX || seg >= 3) break;
+    if (est.feitos[stId]) { jaFeitos++; continue; }
+    const x = vivos.get(stId); const m = (x?.matches || []).find(mm => mm.installmentId === r.parcelaId);
+    if (!x || !m || Math.abs(Math.abs(x.bankStatement.value) - Math.abs(r.valor)) > 0.01 || (x.matches || []).length !== 1) { pulados++; continue; }
+    const corpo = [{ bankStatement: { id: x.bankStatement.id, version: x.bankStatement.version }, matchEntries: [{ id: m.id, version: m.version, type: m.type, entryType: 'INSTALLMENT', valueComposition: m.valueComposition, date: x.bankStatement.date }] }];
+    if (ok === 0 && err === 0) console.log('corpo (forma):', forma(corpo));
+    est.feitos[stId] = { estado: 'enviando', em: new Date().toISOString() }; await db.doc('config_priv/concil_estado').set(est);
+    const res = await ca.api('POST', 'https://services.contaazul.com/goldengate/rest/private/reconciliations/v2', corpo);
+    const sucesso = res.j?.success?.[0]; const erro = res.j?.errors?.[0];
+    if (res.status < 300 && sucesso && !erro) { ok++; seg = 0; est.feitos[stId] = { estado: 'conciliado', conta: process.env.CONTA || 'c6', reconciliationId: sucesso.reconciliationId || sucesso.id || null, parcelaId: r.parcelaId, em: new Date().toISOString() }; }
+    else { err++; seg++; est.feitos[stId] = { estado: 'erro', status: res.status, msg: String(erro?.message || JSON.stringify(res.j)).slice(0, 300), em: new Date().toISOString() }; console.log('erro:', res.status, String(erro?.message || '').slice(0, 160), '| forma:', forma(res.j).slice(0, 300)); }
+    await db.doc('config_priv/concil_estado').set(est);
+    if (ok === 1 && err === 0) console.log('resposta (forma):', forma(res.j).slice(0, 400));
+  }
+  const cnt = await ca.api('GET', 'https://services.contaazul.com/goldengate/rest/private/reconciliations/pending/count');
+  console.log(`[executar ${process.env.CONTA || 'c6'}] alvos ${alvo.size} | conciliados agora ${ok} | erros ${err} | já feitos antes ${jaFeitos} | pulados (mudou na tela) ${pulados} | pendentes agora: ${cnt.j?.[CT.id]}`);
+}
 if (process.env.MODO === 'olhar6') {
   const js = new Map(); ca.p.on('response', async r => { const u = r.url(); const ct = r.headers()['content-type'] || ''; if (/\.m?js(\?|$)/.test(u) || /javascript/.test(ct)) { try { js.set(u, await r.text()); } catch {} } });
   await ca.p.reload({ waitUntil: 'networkidle' }).catch(() => {}); await ca.p.waitForTimeout(5000);
