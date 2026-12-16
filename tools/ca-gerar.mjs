@@ -21,12 +21,12 @@ console.log('tela:', ca.onde(), '| hash:', (await ca.p.evaluate(() => location.h
 
 // 1) Notas importadas dos últimos 120 dias
 const ini = Date.now() - 120 * 864e5, notas = [];
-for (let pg = 1; pg < 30; pg++) {
+for (let pg = 0; pg < 30; pg++) { // páginas começam em 0
   const r = await ca.api('GET', `${SVC}/app/productinvoice/v1/imported?page=${pg}&pageSize=100&modifiedAfter=${ini}`);
   if (r.status !== 200) { console.log('lista de notas: status', r.status); break; }
-  if (pg === 1) console.log('metadados da lista:', JSON.stringify(r.j?._metadata || {}).replace(/[\w.-]+@[\w.-]+/g, '…').slice(0, 300));
-  if (pg === 1) console.log('resposta da lista (chaves):', Array.isArray(r.j) ? 'lista ' + r.j.length : Object.keys(r.j || {}).map(k => k + (Array.isArray(r.j[k]) ? '[' + r.j[k].length + ']' : '')).join(','));
-  const L = Array.isArray(r.j) ? r.j : (r.j?.items || r.j?.content || r.j?.data || r.j?.itens || Object.values(r.j || {}).find(Array.isArray) || []); notas.push(...L); if (L.length < 100) break;
+  if (pg === 0) console.log('metadados da lista:', JSON.stringify(r.j?._metadata || {}).replace(/[\w.-]+@[\w.-]+/g, '…').slice(0, 300));
+  if (pg === 0) console.log('resposta da lista (chaves):', Array.isArray(r.j) ? 'lista ' + r.j.length : Object.keys(r.j || {}).map(k => k + (Array.isArray(r.j[k]) ? '[' + r.j[k].length + ']' : '')).join(','));
+  const L = Array.isArray(r.j) ? r.j : (r.j?.items || r.j?.content || r.j?.data || r.j?.itens || Object.values(r.j || {}).find(Array.isArray) || []); notas.push(...L); const tp = r.j?._metadata?.pagination?.totalPages; if (!L.length || (tp != null ? pg + 1 >= tp : L.length < 100)) break;
 }
 console.log('notas importadas (120 dias):', notas.length, '| status:', JSON.stringify(conta(notas, x => x.status || '?')), '| com compra gerada:', notas.filter(x => x.purchaseId).length);
 console.log('campos da nota:', Object.keys(notas[0] || {}).join(','));
