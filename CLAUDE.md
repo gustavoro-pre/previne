@@ -254,3 +254,12 @@ Pedidos novos de 27/11 22h10:
   (consulta/editor; funcionário por matrícula não abre), abre sempre a revisão vigente do código, avisa "folha obsoleta" quando rev < vigente e avisa quando rev > vigente (não aprovada);
   revisões antigas só para editor/admin/gestão. Regra nova em firestore.rules (`docArqAtual`: consulta lê só o arquivo vigente ou o pendente) — publicada no console pelo Gustavo em 13/12.
   doc.js esconde o download de revisões antigas para quem só consulta. Checklists FOR-SST refeitos em paisagem sem "impeditivo" (zip novo vem do Claude Duet; a versão retrato nunca foi importada).
+
+## Feito em 16/12 (noite) — conciliação bancária C6 e Inter pelo robô
+- Tela: Outras contas › conta › aba PENDING_RECONCILIATIONS. API interna: lista POST goldengate/rest/private/reconciliations/v2/pending-reconciliations;
+  conciliar POST goldengate/rest/private/reconciliations/v2 com [{bankStatement:{id,version}, matchEntries:[{id,version,type,entryType:'INSTALLMENT',valueComposition,date}]}];
+  busca de lançamentos GET finance-pro-reader/v1/reconcilable-entries; desfazer DELETE goldengate/rest/private/reconciliations/{id}.
+- `ca-concil.yml` (tools/ca-concil.mjs; modo lista → Drive restrito _concil_pendentes_<conta>.json; modo executar, conta c6|inter, via sugestao|busca, max) e
+  `ca-concil-plano.yml` (tools/ca-concil-plano.mjs; plano + modo propor → fin_aprov/concil_<data> sem pagamentos a pessoas + planilha restrita no Drive compartilhado).
+  Estado em config_priv/concil_estado. Só concilia valor igual, data ±10 dias, mesmo favorecido, um para um. Não cria lançamento.
+- 16/12: C6 165 conciliados (935 → 770 pendentes), Inter 5 (665 → 661). O resto aguarda decisão do Gustavo.
