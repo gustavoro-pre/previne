@@ -18,6 +18,12 @@ ca.p.on('response', async r => {
   if (j && /concil|extrato|statement|bank|transac|reconcil|movement/i.test(u)) guarda[k.replace(/[./#$[\]]/g, '_').slice(0, 140)] = JSON.stringify(j).slice(0, 900000);
 });
 await ca.p.waitForTimeout(3000);
+const perm = await ca.api('GET', 'https://services.contaazul.com/app/me/permissions'); console.log('permissões do usuário do robô:', JSON.stringify(perm.j));
+const das = await ca.api('GET', 'https://services.contaazul.com/contaazul-bff/dashboard/v1/financial-accounts');
+for (const a of das.j?.dashboardBankAccounts || []) console.log('conta:', a.bankAccount?.name || a.bankAccount?.description || '?', '| banco:', a.bankAccount?.bank?.name || a.bankAccount?.bankName || '?', '| conciliações pendentes:', a.numberOfPendingConciliations, '| extrato automático:', a.automaticBankFeedEnabled, '| campos:', Object.keys(a.bankAccount || {}).join(','));
+await ca.p.goto('https://pro.contaazul.com/#/ca/dashboard', { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {}); await ca.p.waitForTimeout(8000);
+const lk = await ca.p.evaluate(() => [...document.querySelectorAll('a, button')].map(a => ((a.getAttribute('href') || '') + ' | ' + (a.textContent || '').trim().slice(0, 50))).filter(s => /concil|extrato|financ/i.test(s)));
+console.log('links do painel com concil/extrato/financ:'); for (const m of [...new Set(lk)].slice(0, 30)) console.log('  ', m.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\d{6,}/g, ':n'));
 const menu = await ca.p.evaluate(() => [...document.querySelectorAll('a[href*="#/"]')].map(a => (a.getAttribute('href') || '') + ' | ' + (a.textContent || '').trim().slice(0, 40)).filter(s => /financ|extrato|concil|banc|conta/i.test(s)));
 console.log('links do menu (financeiro):'); for (const m of [...new Set(menu)].slice(0, 40)) console.log('  ', m.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id'));
 for (const h of ['#/ca/financeiro/extrato', '#/ca/financeiro/conciliacao', '#/ca/financeiro/conciliacao-bancaria', '#/ca/financeiro/contas-financeiras']) {
