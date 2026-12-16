@@ -40,6 +40,13 @@ console.log('linhas com Gerar:', linhasGerar.length, '| formato:', JSON.stringif
 const casou = numsGerar.map(ns => notas.filter(x => ns.includes(String(x.number))));
 console.log('linhas com Gerar × lista: achadas', casou.filter(c => c.length).length, '| com purchaseId', casou.filter(c => c.some(x => x.purchaseId)).length);
 for (const [i, c] of casou.entries()) if (c[0]) c[0].naTelaComGerar = true;
+// Recarrega a tela capturando a lista que ELA recebe (as 9 com "Gerar" não vêm na consulta do robô)
+const daTela = [];
+ca.p.on('response', async r => { const u = r.url(); if (/productinvoice\/v\d\/imported\?/.test(u)) { try { const j = await r.json(); const L = Array.isArray(j) ? j : (j.data || []); daTela.push({ q: molde(u) + ' ' + [...new URL(u).searchParams].map(([k, v]) => k + '=' + (k === 'modifiedAfter' ? (isNaN(+v) ? v : new Date(+v).toISOString().slice(0, 10)) : v)).join('&'), L }); } catch {} } });
+await ca.p.reload(); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(9000);
+for (const d of daTela) console.log('tela pediu:', d.q, '| notas', d.L.length, '| sem compra', d.L.filter(x => !x.purchaseId).length);
+const ids = new Set(notas.map(x => x.id)); for (const d of daTela) for (const x of d.L) if (!ids.has(x.id)) { ids.add(x.id); notas.push(x); }
+console.log('notas somando as da tela:', notas.length, '| sem compra gerada:', notas.filter(x => !x.purchaseId).length);
 const pend = notas.filter(x => (!x.purchaseId || x.naTelaComGerar) && x.status !== 'CANCELED');
 for (const x of pend) {
   const chave = String(x.invoiceId || '').replace(/^NFe/, '');
