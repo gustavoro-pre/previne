@@ -22,6 +22,28 @@ const perm = await ca.api('GET', 'https://services.contaazul.com/app/me/permissi
 const das = await ca.api('GET', 'https://services.contaazul.com/contaazul-bff/dashboard/v1/financial-accounts');
 const contas = (das.j?.dashboardBankAccounts || []).filter(a => a.numberOfPendingConciliations > 0);
 for (const a of das.j?.dashboardBankAccounts || []) if (a.numberOfPendingConciliations) console.log('conta com pendências:', a.bankAccount?.nmBanco, '| cód. banco:', a.bankAccount?.codBanco, '| tipo:', a.bankAccount?.accountType, '| pendentes:', a.numberOfPendingConciliations, '| automático:', a.automaticBankFeedEnabled);
+if (process.env.MODO === 'olhar4') {
+  // tela Outras contas: clica no aviso de conciliações pendentes da conta C6 e registra a tela e os endereços (só lê)
+  const js = new Set(); ca.p.on('response', r => { const u = r.url(); if (/\.js(\?|$)/.test(u)) js.add(u); });
+  await ca.p.evaluate(() => { location.href = 'https://pro.contaazul.com/#/ca/financeiro/contas?source=Menu%20Principal'; }); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(12000);
+  const linhas = await ca.p.evaluate(() => [...document.querySelectorAll('tr, [class*=row], [class*=card], li')].map(e => (e.innerText || '').replace(/\s+/g, ' ').trim()).filter(t => /C6|Inter/.test(t) && t.length < 300));
+  console.log('linhas com C6/Inter:'); for (const l of [...new Set(linhas)].slice(0, 12)) console.log('  ', l.replace(/R\$ ?-?[\d.,]+/g, 'R$'));
+  const badges = await ca.p.evaluate(() => [...document.querySelectorAll('[class*=reconciliation], [class*=badge]')].map(e => e.className + ' | ' + (e.innerText || '').trim().slice(0, 60)));
+  console.log('avisos:', [...new Set(badges)].slice(0, 20).join(' || '));
+  const alvo = ca.p.locator('[class*=reconciliation-badge], [class*=ReconciliationBadge]').first();
+  let clicou = false;
+  try { const row = ca.p.locator('tr:has-text("C6"), [class*=row]:has-text("C6")').first(); const b = row.locator('[class*=reconciliation], [class*=badge], a:has-text("concilia"), button:has-text("concilia")').first(); await b.click({ timeout: 8000 }); clicou = 'aviso da linha C6'; } catch {}
+  if (!clicou) try { await ca.p.getByText(/C6 - Conta Corrente/).first().click({ timeout: 8000 }); clicou = 'nome da conta'; } catch {}
+  await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(12000);
+  const txt = await ca.p.evaluate(() => (document.body.innerText || '').replace(/\s+/g, ' '));
+  console.log('clicou:', clicou, '| ficou em:', (await ca.p.evaluate(() => location.hash)).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, ':id').replace(/\d{4,}/g, ':n'));
+  console.log('palavras:', [...new Set(txt.match(/[A-Za-zÀ-ú]{5,}/g) || [])].filter(w => /concil|pendent|sugest|ignorar|buscar|conciliar|transfer|lança|encontr|vincul/i.test(w)).slice(0, 40).join(' '));
+  const bot = await ca.p.evaluate(() => [...document.querySelectorAll('button, [role=button], a, [role=tab]')].map(x => (x.textContent || '').trim()).filter(t => t && t.length < 40));
+  console.log('botões:', [...new Set(bot)].filter(t => !/\d{2}\/\d{2}|R\$/.test(t)).slice(-45).join(' | '));
+  const ach = new Set(); for (const u of js) { if (!/contaazul|cloudfront|ca-/.test(u)) continue; let t = ''; try { t = await (await fetch(u)).text(); } catch { continue; }
+    for (const m of t.matchAll(/["'`]([^"'`\s]{0,60}(?:goldengate|reconciliations?\/|bank-feed|bankfeed|statement-entr|bank-transaction)[^"'`\s]{0,140})["'`]/gi)) ach.add(m[1]); }
+  console.log('arquivos js:', js.size, '| endereços nos js:'); for (const a of [...ach].slice(0, 120)) console.log('  ', a.slice(0, 220));
+}
 if (process.env.MODO === 'olhar3') {
   // lê os arquivos .js do site e lista os endereços de conciliação que eles usam (nada é chamado além de GET dos arquivos)
   const js = new Set(); ca.p.on('response', r => { const u = r.url(); if (/contaazul\.com.*\.js(\?|$)/.test(u)) js.add(u); });
