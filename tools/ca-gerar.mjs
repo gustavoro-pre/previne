@@ -99,18 +99,21 @@ if (alvo) {
     const visiveis = async re => { const L = ca.p.getByRole('button', { name: re }); const n = await L.count(); for (let k = n - 1; k >= 0; k--) if (await L.nth(k).isVisible().catch(() => false)) return L.nth(k); return null; };
     const ultima = async () => { const v = await ca.p.evaluate(() => { const vis = e => !!(e.offsetWidth || e.offsetHeight); const t = s => (s || '').trim().replace(/\s+/g, ' ');
         const rot = e => { const id = e.id && document.querySelector(`label[for="${e.id}"]`); return t(id?.innerText || e.getAttribute('aria-label') || e.closest('[class*=field i], [class*=form-group i], [class*=control i]')?.querySelector('label')?.innerText || e.placeholder || e.name || e.type).slice(0, 40); };
-        const raiz = [...document.querySelectorAll('[class*=rollover i], [role=dialog], [class*=modal i]')].filter(vis).pop() || document.body;
+        const raiz = [...document.querySelectorAll('[class*=rollover i], [role=dialog], [class*=modal i]')].filter(e => vis(e) && e.querySelectorAll('input, button').length > 3).sort((a, b) => b.querySelectorAll('*').length - a.querySelectorAll('*').length)[0] || document.body;
+        const msgs = [...document.querySelectorAll('[class*=error i], [class*=toast i], [class*=alert i], [class*=feedback i], [role=alert], [class*=message i], [class*=invalid i]')].filter(vis).map(e => t(e.innerText)).filter(x => x && x.length < 200).map(x => x.replace(/\d/g, '9'));
         return { rotulos: [...new Set([...raiz.querySelectorAll('label, legend, h1, h2, h3, h4, th, [class*=title i]')].filter(vis).map(e => t(e.innerText)).filter(x => x && x.length < 60 && !/\d{4}/.test(x)))].join(' | '),
           campos: [...raiz.querySelectorAll('input, select, textarea')].filter(vis).map(e => rot(e) + '=' + (e.type === 'checkbox' || e.type === 'radio' ? (e.checked ? '[x]' : '[ ]') : t(e.value).replace(/\d/g, '9').slice(0, 40))).join(' | '),
-          botoes: [...new Set([...raiz.querySelectorAll('button, [role=button], [role=switch]')].filter(vis).map(e => t(e.innerText || e.getAttribute('aria-label')) + (e.disabled ? '(desab.)' : '') + (e.getAttribute('aria-checked') ? '[' + e.getAttribute('aria-checked') + ']' : '')).filter(x => x && x.length < 50))].join(' | ') }; });
+          botoes: [...new Set([...raiz.querySelectorAll('button, [role=button], [role=switch]')].filter(vis).map(e => t(e.innerText || e.getAttribute('aria-label')) + (e.disabled ? '(desab.)' : '') + (e.getAttribute('aria-checked') ? '[' + e.getAttribute('aria-checked') + ']' : '')).filter(x => x && x.length < 50))].join(' | '), msgs: [...new Set(msgs)].join(' | '), linhasProd: [...raiz.querySelectorAll('tr')].filter(r => /Material de Uso|Produto encontrado|Novo produto/i.test(r.innerText)).length, confirmados: [...raiz.querySelectorAll('tr')].filter(r => /Confirmado|✓|check/i.test(r.innerText + r.className)).length }; });
       return v; };
+    const escritas = []; ca.p.on('request', r => { if (!['GET', 'OPTIONS'].includes(r.method()) && /services\.contaazul/.test(r.url())) escritas.push(r.method() + ' ' + molde(r.url())); });
     for (let passo = 1; passo <= 6; passo++) {
       const ct = MODO === 'olhar2' ? await visiveis(/^\s*Confirmar todos/i) : null;
       const bt = await visiveis(/^\s*(Continuar|Próximo|Avançar)\s*$/i);
       const alvoBt = (ct && await ct.isEnabled().catch(() => false)) ? ct : (bt && await bt.isEnabled().catch(() => false)) ? bt : null;
       if (!alvoBt) { const v = await ultima(); console.log(`passo ${passo}: parei (sem Continuar/Confirmar todos). rótulos:`, v.rotulos); console.log('  campos:', v.campos); console.log('  botões:', v.botoes); break; }
       const nome = (await alvoBt.innerText().catch(() => '')).trim(); await alvoBt.click().catch(() => {}); await ca.p.waitForLoadState('networkidle').catch(() => {}); await ca.p.waitForTimeout(6000);
-      const v = await ultima(); console.log(`passo ${passo} (cliquei "${nome}") rótulos:`, v.rotulos); console.log('  campos:', v.campos); console.log('  botões:', v.botoes);
+      const v = await ultima(); console.log(`passo ${passo} (cliquei "${nome}") rótulos:`, v.rotulos); console.log('  campos:', v.campos); console.log('  botões:', v.botoes); console.log('  mensagens:', v.msgs || '-', '| linhas de produto:', v.linhasProd, '| confirmadas:', v.confirmados, '| escritas:', escritas.splice(0).join(', ') || '-');
+      if (passo >= 3 && /Confirmar todos/.test(nome)) break;
     }
   } else console.log('botão Gerar não encontrado na tela');
 }
