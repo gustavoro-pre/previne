@@ -72,6 +72,8 @@ const contrato = li => { const t = nk([li?.unidade, li?.area, li?.subarea].join(
   if (ra?.montagem && agora - Date.parse(ra.montagem.em) < 8 * 3600e3) { const m = ra.montagem;
     L.push(`- Robô (simulação, nada gravado): pendentes dos últimos 7 dias ${m.pendentes} (com HE ${m.comHE}, sem HE ${m.semHE}) · rascunhos de de acordo ${m.rascunhos} (no Drive restrito, não enviados)`);
     Object.entries(m.motivos || {}).forEach(([k, v]) => L.push(`    · ${k}: ${v}`));
+    if (!m.lista) { L.push('    · SEM a lista de ativos com OM no portal (med_lista vazia): o robô não tem quem apontar'); avisos.push('Portal RDO: falta a lista de funcionários com OM do mês'); }
+    if (!m.roletaNaJanela) { L.push('    · SEM roleta dos últimos 7 dias no portal: o robô não tem os horários'); avisos.push('Portal RDO: roleta dos últimos 7 dias não chegou'); }
     if (m.semContrato) L.push(`    · ${m.semContrato} pessoa(s) da lista sem contrato identificado pela unidade`); }
   if (ra?.ultima && ra.ultima.dia === hoje) { for (const [mt, s] of Object.entries(ra.ultima.sim || {})) L.push(`- Simulação ${mt}: ${s.calculados ?? 0} de ${s.itens} calculados pelo portal${s.comRestricaoCatraca ? `, ${s.comRestricaoCatraca} com restrição de catraca` : ''}${s.semResultado ? ' · SEM RESULTADO' : ''}${s.erros && Object.keys(s.erros).length ? ' · erros: ' + Object.entries(s.erros).map(([k, v]) => k + ' ' + v).join(', ') : ''}`);
     L.push(`- Manhãs seguidas sem erro: ${ra.manhasOkSeguidas || 0} de 3 (lançar continua DESLIGADO até você liberar)`); if (!ra.ultima.ok) avisos.push('Simulação do Portal RDO com erro'); }

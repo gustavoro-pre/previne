@@ -33,7 +33,7 @@ if (MODO === 'montar') {
   const meses = [...new Set(dias.map(d => d.slice(0, 7)))];
   const MM = {}; for (const m of meses) (await db.collection('med_mes').where('mes', '==', m).get()).forEach(d => MM[d.id] = d.data());
   { let r = 0, m = 0; for (const o of Object.values(MM)) for (const [dd, x] of Object.entries(o.dias || {})) if (dias.includes(o.mes + '-' + dd)) { if (x.rol) r++; if (x.med) m++; }
-    console.log('[diag] med_mes docs', Object.keys(MM).length, '· pessoa-dia na janela: roleta', r, '· medição', m); }
+    console.log('[diag] med_mes docs', Object.keys(MM).length, '· pessoa-dia na janela: roleta', r, '· medição', m); var ROL_JANELA = r; }
   const cfg = Object.assign({ almocoMin: 60 }, (await db.doc('med_cfg/geral').get()).data() || {});
   const regras = JSON.parse((await lerRestrito('rdo-regras.json').catch(() => null)) || '{}'); // opcional: { escalaPadrao: { "4200": "...", "4300": "..." } }
   const hm = s => { const m = /^(\d{1,2}):(\d{2})/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
@@ -70,7 +70,7 @@ if (MODO === 'montar') {
   for (const m of MATS) { lotes[m].sort((a, b) => b.data.localeCompare(a.data)); usados[m] = { pendentes: lotes[m].length, noLote: Math.min(MAX, lotes[m].length), dMenos1: lotes[m].filter(x => x.data === dias[0]).length };
     await salvarRestrito(`lote-rdo-auto-${m}.json`, JSON.stringify({ enxuto: true, janelaDias: 365, geradoEm: new Date().toISOString(), itens: lotes[m].slice(0, MAX) }, null, 1)); }
   await salvarRestrito(`rdo-rascunhos-de-acordo-${hojeBR}.json`, JSON.stringify({ geradoEm: new Date().toISOString(), aviso: 'Rascunhos. Nada foi enviado.', itens: rasc }, null, 1));
-  const montagem = { em: new Date().toISOString(), dia: dias[0], lista: ls ? ls.id : null, ...c, lotes: usados };
+  const montagem = { em: new Date().toISOString(), dia: dias[0], lista: ls ? ls.id : null, roletaNaJanela: ROL_JANELA, ...c, lotes: usados };
   await ref.set({ montagem }, { merge: true });
   console.log(`[montar] lista ${ls ? ls.id : '-'} · pessoas ativas ${c.pessoas} · sem contrato ${c.semContrato} · 4100 ${c.contrato4100} · pendentes ${c.pendentes} · com HE ${c.comHE} · sem HE ${c.semHE} · rascunhos ${c.rascunhos} · com RHiD ${c.comRhid} · lote 4200 ${usados[4200].noLote}/${usados[4200].pendentes} · lote 4300 ${usados[4300].noLote}/${usados[4300].pendentes}`);
 }
