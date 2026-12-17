@@ -6,7 +6,7 @@ on:
         description: "Ler de novo todos os arquivos (sim/não)"
         default: "não"
   schedule:
-    - cron: '32 9 * * 1-5'
+    - cron: '45 7 * * *'   # 04h45 (Brasília), todo dia
 permissions:
   contents: read
 concurrency:
@@ -30,3 +30,12 @@ jobs:
           npm init -y >/dev/null
           npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
           node medicao-drive.mjs
+      - name: Registrar a rodada (resumo das 6h)
+        if: ${{ always() }}
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          ROBO: medicao-drive
+          STATUS: ${{ job.status }}
+          RUN: ${{ github.run_id }}
+          EVENTO: ${{ github.event_name }}
+        run: cd tools && ( [ -d node_modules/firebase-admin ] || npm install firebase-admin@12 --no-audit --no-fund >/dev/null ) && node rodada.mjs

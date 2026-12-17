@@ -1,0 +1,47 @@
+name: "Resumo diário (e-mail das 6h)"
+# 05h50 (Brasília): lê o Conta Azul (fila conta-azul), espera até 06h00 e manda UM e-mail da sistemas@ para o destinatário do arquivo restrito no Drive.
+# Sem os Secrets SISTEMAS_SMTP_USUARIO / SISTEMAS_SMTP_SENHA não envia (grava a prévia no Drive restrito).
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "teste (envia já, assunto [TESTE]) | previa (não envia) | diario"
+        default: teste
+  schedule:
+    - cron: '50 8 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: resumo-diario
+  cancel-in-progress: false
+jobs:
+  ca:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: conta-azul
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          CA_CLIENT_ID: ${{ secrets.CA_CLIENT_ID }}
+          CA_CLIENT_SECRET: ${{ secrets.CA_CLIENT_SECRET }}
+        run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null && node resumo-ca.mjs
+  enviar:
+    needs: ca
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          SISTEMAS_SMTP_USUARIO: ${{ secrets.SISTEMAS_SMTP_USUARIO }}
+          SISTEMAS_SMTP_SENHA: ${{ secrets.SISTEMAS_SMTP_SENHA }}
+          MODO: ${{ inputs.modo || 'diario' }}
+        run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 nodemailer@6 exceljs@4.4.0 --no-audit --no-fund >/dev/null && node resumo-diario.mjs

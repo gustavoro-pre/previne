@@ -1,0 +1,73 @@
+name: "Portal RDO: lote do dia (só simulação)"
+# 05h03 (Brasília). Monta o lote do dia anterior + pendentes dos últimos 7 dias (4200 e 4300) e SÓ SIMULA no portal (não grava nada).
+# Dias com restrição viram rascunho de de acordo no Drive restrito (nunca enviado). Resultado vai para o resumo das 6h (config/rdo_auto).
+on:
+  workflow_dispatch:
+    inputs:
+      max:
+        description: "itens por contrato"
+        default: "60"
+  schedule:
+    - cron: '3 8 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: rdo-auto
+  cancel-in-progress: false
+jobs:
+  montar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: montar
+          MAX: ${{ inputs.max || '60' }}
+        run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && node rdo-dia.mjs
+  simular:
+    needs: montar
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        mat: ['4200', '4300']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Simular (só calcula; nada é gravado no portal)
+        env:
+          MATRICULA: ${{ matrix.mat }}
+          MODO: simular
+          LOTE: lote-rdo-auto-${{ matrix.mat }}.json
+          RDO_4200_USUARIO: ${{ secrets.RDO_4200_USUARIO }}
+          RDO_4200_SENHA: ${{ secrets.RDO_4200_SENHA }}
+          RDO_4300_USUARIO: ${{ secrets.RDO_4300_USUARIO }}
+          RDO_4300_SENHA: ${{ secrets.RDO_4300_SENHA }}
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: |
+          export RESULTADO="sim-auto-${MATRICULA}-$(TZ=America/Sao_Paulo date +%F).json"
+          cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 googleapis@144 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          NODE_OPTIONS=--max-old-space-size=6144 node rdo-lancar.mjs
+  resumo:
+    needs: [montar, simular]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: resumo
+          SIM_STATUS: ${{ needs.simular.result }}
+          ROBO: rdo-auto
+          STATUS: ${{ toJSON(needs) }}
+          RUN: ${{ github.run_id }}
+          EVENTO: ${{ github.event_name }}
+        run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && node rdo-dia.mjs; node rodada.mjs

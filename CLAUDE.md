@@ -267,3 +267,17 @@ Pedidos novos de 27/11 22h10:
   lista → plano → executar (sugestão + busca) + lista nova → propor. Lista de decisão única em fin_aprov/concil_pendentes (resumo da rodada no topo; status volta a pendente só se a lista mudar);
   a planilha restrita guarda a coluna "Decisão do Gustavo" entre as rodadas. Contagens em config/concil_ultima. O "Pago C6" de 56.434,00 de 13/11 continua de fora.
 - 17/12: 13º 2ª parcela 2026 lançado pelo ca-lote (189 líquidos, R$ 149.979,53, C6, venc. 18/12, em aberto; 22 favorecidos cadastrados pelo CPF). ca-lote aceita {dup, itens} e item com pessoa {cpf, nome}.
+
+## Feito em 17/12 (noite) — rodadas das 5h e resumo diário das 6h (aprovado pelo Gustavo)
+- Horários (Brasília): roleta-drive 04h40 e medicao-drive 04h45 (todo dia), ca-contaia 05h01 e 13h41, rdo-auto 05h03, ca-concil 05h06 e 13h46, resumo-diario 05h50 (espera até 06h00).
+- Cada robô grava a rodada em config/rodadas.<robô> (tools/rodada.mjs: em, status ok/falhou/cancelado, contagens).
+- resumo-diario.yml: job ca (fila conta-azul, tools/resumo-ca.mjs → config_priv/resumo_ca: NFS-e do mês e a receber da ArcelorMittal) + tools/resumo-diario.mjs:
+  um e-mail da sistemas@ (Secrets SISTEMAS_SMTP_USUARIO / SISTEMAS_SMTP_SENHA, Zoho 465; o Gustavo cria) para o destinatário de _resumo_email.json ou _concil_email.json
+  (Drive compartilhado, restrito). Blocos: rodadas (aviso se falhou/não rodou), notas fiscais, Portal RDO, faturamento 4200/4300/4100 por OM e funcionário (xlsx anexo),
+  atestados (config/rhid_documentos; "sem dados" até existir), conciliação, RHiD (config/rhid_pendentes). Sem Secrets: não envia (prévia resumo-diario-<data>.txt no Drive restrito).
+  O e-mail separado da conciliação saiu (concil-email.mjs apagado). Só esse resumo sai sem ok prévio.
+- rdo-auto.yml + tools/rdo-dia.mjs: monta o lote de D-1 + pendentes de 7 dias (med_lista ativos com OM, roleta, RHiD em med_mes; sem HE = 540 min + almoço,
+  com HE = horário da catraca) → lote-rdo-auto-<mat>.json; restrições → rdo-rascunhos-de-acordo-<data>.json (nunca enviado); rdo-lancar simular (escala 'auto' =
+  a do último apontamento da pessoa na OM; RESULTADO = nome fixo sim-auto-<mat>-<data>.json); config/rdo_auto (historico, manhasOkSeguidas). lancar=false: SÓ SIMULA;
+  ligar o lançamento só depois de 3 manhãs sem erro E novo ok do Gustavo.
+

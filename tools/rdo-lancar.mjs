@@ -279,7 +279,14 @@ try {
       const chk = await api('POST', `api/documentos/${docId}/Alocacoes/CheckPN`, { PN: String(it.pn) }); r.restricoesCadastro = chk.ok ? chk.data : chk.msg;
       // 4) escala
       const esc = await api('GET', `api/Escalas/Centro/${D.Centro_Id}/fornecedor/${D.Fornecedor_Id}`, { removerBloqueadoApontamentos: true });
-      const e = esc.ok ? (esc.data || []).find(x => (x.CodigoEscala || '').trim().toUpperCase() === String(it.escala).trim().toUpperCase()) : null;
+      let e = esc.ok ? (esc.data || []).find(x => (x.CodigoEscala || '').trim().toUpperCase() === String(it.escala).trim().toUpperCase()) : null;
+      // escala "auto" (lote montado pelo robô): a do último apontamento da pessoa nesta OM; sem nenhum, a escalaPadrao do item (se houver)
+      if (!e && esc.ok && String(it.escala || '').toLowerCase() === 'auto') {
+        const linhas = ((r.rdsLista && r.rdsLista.RDSs) || []).filter(x => x.Id && String(x.DataApontamento).slice(0, 10) < it.data).sort((a, b) => String(b.DataApontamento).localeCompare(String(a.DataApontamento))).slice(0, 25);
+        for (const x of linhas) { const det = await api('GET', `api/documentos/${docId}/RDSs/${x.Id}`); const ap = det.ok ? (det.data.Apontamentos || []).find(a => a.Pessoa_Id == pessoaId && a.Escala_Id) : null;
+          if (ap) { e = (esc.data || []).find(z => z.Id == ap.Escala_Id) || null; if (e) { r.escalaAuto = { de: String(x.DataApontamento).slice(0, 10), codigo: e.CodigoEscala }; break; } } }
+        if (!e && it.escalaPadrao) { e = (esc.data || []).find(x => (x.CodigoEscala || '').trim().toUpperCase() === String(it.escalaPadrao).trim().toUpperCase()) || null; if (e) r.escalaAuto = { padrao: e.CodigoEscala }; }
+      }
       r.escalasDisponiveis = esc.ok ? (esc.data || []).map(x => x.CodigoEscala) : esc.msg;
       if (!e) { r.erro = 'escala não encontrada: ' + it.escala; continue; }
       // 5) cálculo do portal (não grava)
@@ -482,7 +489,9 @@ finally {
     if (r.lancar && r.lancar.centro) delete r.lancar.centro;
   }
   const STEM = String(process.env.LOTE || 'lote-rdo.json').replace(/\.json$/, '').replace(/[^\w.-]/g, '');
-  try { await salvarRestrito(`resultado-${MODO}-${MAT}-${/^\d+$/.test(INDICE) ? STEM + '-i' + INDICE + '-' : ''}${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.json`, JSON.stringify(resultado, null, 1)); console.log('resultado gravado no arquivo restrito'); }
+  const NOME_RES = /^[\w.-]+\.json$/.test(process.env.RESULTADO || '') ? process.env.RESULTADO : null; // nome fixo (rotina automática)
+  if (NOME_RES) { try { await salvarRestrito(NOME_RES, JSON.stringify(resultado, null, 1)); console.log('resultado gravado no arquivo restrito'); } catch (e) { console.log('falha ao gravar no Drive:', String(e.message || e).split('\n')[0].slice(0, 160)); } }
+  else try { await salvarRestrito(`resultado-${MODO}-${MAT}-${/^\d+$/.test(INDICE) ? STEM + '-i' + INDICE + '-' : ''}${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.json`, JSON.stringify(resultado, null, 1)); console.log('resultado gravado no arquivo restrito'); }
   catch (e) { console.log('falha ao gravar no Drive:', String(e.message || e).split('\n')[0].slice(0, 160)); }
   await b.close();
 }

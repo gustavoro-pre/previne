@@ -1,6 +1,7 @@
 name: Conta Azul - conciliação bancária
-# Automático (pedido do Gustavo 17/12: "Tudo que entrar pra conciliar"): 07h46 e 13h46 (Brasília), logo depois do CONTA IA.
-# lista (tela) → plano (API) → executar (tela, só o que casa com clareza) + lista nova → proposta da lista de decisão (API) → e-mail do resumo (só na rodada da manhã).
+# Automático (pedido do Gustavo 17/12: "Tudo que entrar pra conciliar"): 05h06 e 13h46 (Brasília), logo depois do CONTA IA.
+# lista (tela) → plano (API) → executar (tela, só o que casa com clareza) + lista nova → proposta da lista de decisão (API) → registro da rodada.
+# O e-mail separado saiu: a conciliação vai no resumo diário das 6h (resumo-diario.yml).
 on:
   workflow_dispatch:
     inputs:
@@ -16,11 +17,8 @@ on:
       max:
         description: 'máximo por conta e via (vazio = todos; 0 = só confere)'
         default: ''
-      email:
-        description: 'nao | teste | sim (e-mail do resumo; automático só na rodada da manhã)'
-        default: nao
   schedule:
-    - cron: '46 10 * * *'
+    - cron: '6 8 * * *'    # 05h06 (Brasília)
     - cron: '46 16 * * *'
 permissions:
   contents: read
@@ -115,22 +113,19 @@ jobs:
         run: |
           cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
           node ca-concil-plano.mjs
-  email:
-    needs: propor
-    if: always() && needs.propor.result == 'success' && (github.event.schedule == '46 10 * * *' || inputs.email == 'sim' || inputs.email == 'teste')
+  registrar:
+    needs: [lista, plano, executar, propor]
+    if: ${{ always() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
+        with: { node-version: '20' }
       - env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
-          ZOHO_SMTP_USUARIO: ${{ secrets.ZOHO_SMTP_USUARIO }}
-          ZOHO_SMTP_SENHA: ${{ secrets.ZOHO_SMTP_SENHA }}
-          ZOHO_SMTP_HOST: ${{ secrets.ZOHO_SMTP_HOST }}
-          MODO: ${{ inputs.email == 'teste' && 'teste' || 'diario' }}
-        run: |
-          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 nodemailer@6 googleapis@144 --no-audit --no-fund >/dev/null
-          node concil-email.mjs
+          ROBO: ca-concil
+          STATUS: ${{ toJSON(needs) }}
+          RUN: ${{ github.run_id }}
+          EVENTO: ${{ github.event_name }}
+        run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null && node rodada.mjs
