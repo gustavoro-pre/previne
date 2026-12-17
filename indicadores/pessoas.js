@@ -4,8 +4,8 @@
 const podeFolha = () => ((window.__FB || {}).perfil || {}).verSalarios === true; /* salários: só quem tem a permissão 'Vê salários' */
 Object.assign(V, { pt: 'geral', pes: '', fq: '', fa: '', ff: '', fs: 'ativos', fv: '', comp: '' });
 const PB = () => $('#pes-body') || $('#ind-body');
-/* turno e atestados do RHiD (rh_ponto): mesma regra de leitura dos documentos do RH */
-const podePonto = () => { const p = (window.__FB || {}).perfil || {}, m = (p.modulos || {}).admissao || ''; return ['admin', 'gestao', 'gerente'].includes(p.papel) || ['rh', 'consulta'].includes(m) || (m === '' && p.papel === 'rh'); };
+/* turno e atestados do RHiD (rh_ponto): dado de saúde, só RH, gestão e gerente (decisão do Gustavo, 17/12) */
+const podePonto = () => { const p = (window.__FB || {}).perfil || {}, m = (p.modulos || {}).admissao || ''; return ['admin', 'gestao', 'gerente'].includes(p.papel) || m === 'rh' || (m === '' && p.papel === 'rh'); };
 const soDig = s => str(s).replace(/\D/g, '');
 const fmtCpf = s => { const d = soDig(s); return d.length === 11 ? d.slice(0, 3) + '.' + d.slice(3, 6) + '.' + d.slice(6, 9) + '-' + d.slice(9) : (str(s) || '—'); };
 const cpfMask = s => { const d = soDig(s); return d.length === 11 ? '***.' + d.slice(3, 6) + '.' + d.slice(6, 9) + '-**' : '—'; };
