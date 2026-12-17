@@ -226,6 +226,8 @@ service cloud.firestore {
     match /cc_arq/{id} { allow read, write: if folhaOk();
       match /p/{i} { allow read, write: if folhaOk(); } }
     match /rh_docs/{id} { allow read: if admi(['rh', 'consulta']) || tem(['admin', 'gestao', 'gerente']); allow write: if admi(['rh']); }
+    // turno atual e dias de atestado por mês, vindos do RHiD (dado de saúde): só RH, gestão e gerente leem; só o robô grava (conta de serviço)
+    match /rh_ponto/{id} { allow read: if admi(['rh', 'consulta']) || tem(['admin', 'gestao', 'gerente']); allow write: if false; }
 
     // documentação: quem consulta não vê nem baixa documentos restritos
     // código e revisão aprovados dos modelos gerados pelo portal (OS, ficha de EPI…): todos da equipe leem

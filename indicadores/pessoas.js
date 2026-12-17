@@ -4,6 +4,8 @@
 const podeFolha = () => ((window.__FB || {}).perfil || {}).verSalarios === true; /* salários: só quem tem a permissão 'Vê salários' */
 Object.assign(V, { pt: 'geral', pes: '', fq: '', fa: '', ff: '', fs: 'ativos', fv: '', comp: '' });
 const PB = () => $('#pes-body') || $('#ind-body');
+/* turno e atestados do RHiD (rh_ponto): mesma regra de leitura dos documentos do RH */
+const podePonto = () => { const p = (window.__FB || {}).perfil || {}, m = (p.modulos || {}).admissao || ''; return ['admin', 'gestao', 'gerente'].includes(p.papel) || ['rh', 'consulta'].includes(m) || (m === '' && p.papel === 'rh'); };
 const soDig = s => str(s).replace(/\D/g, '');
 const fmtCpf = s => { const d = soDig(s); return d.length === 11 ? d.slice(0, 3) + '.' + d.slice(3, 6) + '.' + d.slice(6, 9) + '-' + d.slice(9) : (str(s) || '—'); };
 const cpfMask = s => { const d = soDig(s); return d.length === 11 ? '***.' + d.slice(3, 6) + '.' + d.slice(6, 9) + '-**' : '—'; };
@@ -41,11 +43,11 @@ const tabela = (cab, linhas, alinhaDir) => linhas.length ? `<div class="tbwrap" 
 
 /* ---------- hub da aba Pessoas ---------- */
 function tPesHub() {
-  const pf = podeFolha(); const subs = [['geral', 'Visão geral'], ['func', 'Funcionários']].concat(pf ? [['sal', 'Salários'], ['folha', 'Folha e horas']] : []);
+  const pf = podeFolha(); const subs = [['geral', 'Visão geral'], ['func', 'Funcionários']].concat(podePonto() ? [['ponto', 'Turnos e atestados']] : [], pf ? [['sal', 'Salários'], ['folha', 'Folha e horas']] : []);
   if (!subs.some(s => s[0] === V.pt)) V.pt = 'geral';
   $('#ind-body').innerHTML = `<div class="seg" id="pes-seg" style="background:#e9ecf1">${subs.map(([k, t]) => `<button data-pt="${k}" class="${V.pt === k && !V.pes ? 'on' : ''}">${t}</button>`).join('')}</div><div id="pes-body"></div>`;
   if (V.pes) return vida(V.pes);
-  ({ geral: tPes, func: tFunc, sal: tSal, folha: tFolha })[V.pt]();
+  ({ geral: tPes, func: tFunc, ponto: tPonto, sal: tSal, folha: tFolha })[V.pt]();
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-pt]'); if (!b) return; V.pt = b.dataset.pt; V.pes = ''; tPesHub(); window.scrollTo(0, 0); });
 
@@ -110,6 +112,7 @@ function vida(fid) {
     <div class="card"><b style="font-size:19px">${esc(f.nome)}</b><div style="margin:4px 0 10px">${subsDe(f).map(s => `<span class="badge b-info" style="margin:2px">${esc(subNome(s))}</span>`).join('')}</div>
       <dl class="kv">${kv.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v || '—')}</dd>`).join('')}</dl></div>
     <h3>Resumo 360°</h3><div class="card" id="vi-360">${resumo360(f)}</div>
+    ${podePonto() ? '<h3>Turno e atestados (RHiD)</h3><div class="card" id="vi-pt"><p class="note">Carregando…</p></div>' : ''}
     <h3>Documentos</h3>
     <div class="card"><p class="ct">Documentos de segurança gerados pelo portal</p><p class="note" style="margin:0 0 8px">Saem na hora com os dados atuais do cadastro, no modelo aprovado.</p>
       <div class="actions" style="justify-content:flex-start;flex-wrap:wrap;gap:8px"><button class="btn primary sm" id="vi-dos" type="button">Dossiê de mobilização (PDF)</button><button class="btn ghost sm" data-gdoc="os">Ordem de Serviço (PDF)</button><button class="btn ghost sm" data-gdoc="ficha">Ficha de EPI (PDF)</button><button class="btn ghost sm" data-gdoc="termo">Termo de EPI (PDF)</button>${certs.length ? `<button class="btn ghost sm" data-gcert="${esc(certs.join(','))}">Certificados (${certs.length}) (PDF)</button>` : ''}${D.ext.filter(x => x.funcionarioId === fid && x.arquivoId).map(x => `<button class="btn ghost sm" data-arq="${esc(x.arquivoId)}">${esc(x.tipo)} (externo)</button>`).join('')}</div></div>
@@ -124,7 +127,7 @@ function vida(fid) {
   PB().querySelectorAll('[data-gdoc]').forEach(b => b.onclick = () => gerarDoc(b, '#gerar-func=' + fid + '.' + b.dataset.gdoc, 'previne-func-doc', ({ os: 'OS - ', ficha: 'Ficha EPI - ', termo: 'Termo EPI - ' }[b.dataset.gdoc]) + f.nome + '.pdf'));
   PB().querySelectorAll('[data-gcert]').forEach(b => b.onclick = () => gerarDoc(b, '#gerar-cert=' + b.dataset.gcert, 'previne-cert', 'Certificados - ' + f.nome + '.pdf'));
   { const bd = document.getElementById('vi-dos'); if (bd) bd.onclick = () => dossie(bd, f, certs); }
-  rhBox(f); if (pf && window.ccBox) ccBox(f); resumo360Extra(f);
+  rhBox(f); pontoBox(f); if (pf && window.ccBox) ccBox(f); resumo360Extra(f);
 }
 /* ---------- resumo 360°: o que a pessoa precisa ter em dia, o que está com ela e o que aconteceu ---------- */
 function resumo360(f) {
@@ -181,6 +184,37 @@ async function rhBox(f) {
     ${pess ? `<p class="note" style="margin:8px 0 2px"><b>Pessoais e RH</b></p><div class="tbwrap" style="margin:0"><table class="tb">${cab}<tbody>${pess}</tbody></table></div>` : ''}
     ${seg ? `<p class="note" style="margin:12px 0 2px"><b>Segurança e saúde (ASO, OS, ficha de EPI, certificados)</b></p><div class="tbwrap" style="margin:0"><table class="tb">${cab}<tbody>${seg}</tbody></table></div>` : ''}
     <p class="note" style="margin-top:6px">Os arquivos ficam no Drive do RH: o link abre para quem tem acesso à pasta. Lista atualizada em ${fmtD(str(d.em).slice(0, 10))}.</p>`;
+}
+
+/* ---------- turno e atestados (RHiD): gravados pelo robô do RHiD (repositório privado) em rh_ponto/{funcionarioId} ----------
+   { turno: { nome, jornada, desde }, atestados: { 'AAAA-MM': dias }, em }. Só leitura aqui. Sem CID nem motivo. */
+const mesesAte = n => { const L = [], d = new Date(); d.setDate(1); for (let i = 0; i < n; i++) { L.unshift(d.toISOString().slice(0, 7)); d.setMonth(d.getMonth() - 1); } return L; };
+const mesCurto = m => ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][+m.slice(5, 7) - 1] + '/' + m.slice(2, 4);
+const turnoTxt = t => t ? [t.nome, t.jornada && t.jornada !== t.nome ? t.jornada : ''].filter(Boolean).join(' · ') : '—';
+const somaAt = (a, M) => M.reduce((s, m) => s + num((a || {})[m]), 0);
+async function pontoBox(f) {
+  const box = $('#vi-pt'); if (!box) return; let d = null;
+  try { const s = await db.doc('rh_ponto/' + f.id).get(); d = s.exists ? s.data() : null; } catch (e) { box.innerHTML = '<p class="note">Seu usuário não tem acesso ao turno e aos atestados.</p>'; return; }
+  if (!$('#vi-pt')) return;
+  if (!d) { box.innerHTML = '<p class="note">Ainda sem dados do RHiD para este funcionário.</p>'; return; }
+  const M = mesesAte(12), a = d.atestados || {}, t = d.turno;
+  box.innerHTML = `<dl class="kv"><dt>Turno atual</dt><dd>${esc(turnoTxt(t))}${t && t.desde ? ' · desde ' + fmtD(t.desde) : ''}</dd><dt>Dias de atestado (12 meses)</dt><dd>${num(somaAt(a, M))}</dd></dl>
+    <div class="tbwrap" style="margin:8px 0 0"><table class="tb"><thead><tr>${M.map(m => `<th class="n">${mesCurto(m)}</th>`).join('')}</tr></thead><tbody><tr>${M.map(m => `<td class="n">${num(a[m]) || '·'}</td>`).join('')}</tr></tbody></table></div>
+    <p class="note" style="margin-top:6px">Vem do RHiD (justificativas do tipo Atestado Médico). Atualizado em ${fmtD(str(d.em).slice(0, 10))} ${str(d.em).slice(11, 16)}.</p>`;
+}
+async function tPonto() {
+  PB().innerHTML = '<p class="note">Carregando turnos e atestados…</p>'; let R = {};
+  try { const q = await db.collection('rh_ponto').get(); q.docs.forEach(x => R[x.id] = x.data()); } catch (e) { PB().innerHTML = '<div class="empty">Seu usuário não tem acesso ao turno e aos atestados.</div>'; return; }
+  if (V.pt !== 'ponto' || V.pes) return;
+  const M = mesesAte(6), M12 = mesesAte(12);
+  const L = daArea(D.func.filter(f => f.ativo !== false && !NAO_ADM.includes(f.situacao))).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt'));
+  const comDado = L.filter(f => R[f.id]), ems = Object.values(R).map(x => str(x.em)).sort(), em = ems[ems.length - 1] || '';
+  const tot = m => comDado.reduce((s, f) => s + num(((R[f.id] || {}).atestados || {})[m]), 0);
+  const turnos = {}; comDado.forEach(f => { const k = turnoTxt(R[f.id].turno); turnos[k] = (turnos[k] || 0) + 1; });
+  PB().innerHTML = `<div class="kpis">${kpi('Com dados do RHiD', comDado.length, '', 'de ' + L.length + ' ativos')}${kpi('Dias de atestado no mês', tot(M[M.length - 1]), '', mesCurto(M[M.length - 1]))}${kpi('Dias de atestado em 12 meses', M12.reduce((s, m) => s + tot(m), 0), '', 'soma de todos')}</div>
+    <p class="note" style="margin:8px 0">Turno atual e dias com justificativa de Atestado Médico no RHiD, por mês. Toque no nome para ver a pessoa. ${em ? 'Atualizado em ' + fmtD(em.slice(0, 10)) + ' ' + em.slice(11, 16) + '.' : ''}</p>
+    <div class="card" style="padding:6px 10px">${tabela(['Funcionário', 'Turno atual'].concat(M.map(mesCurto), ['12 meses']), L.map(f => { const x = R[f.id] || {}, a = x.atestados || {}; return { pessoa: f.id, c: [esc(f.nome), esc(turnoTxt(x.turno))].concat(M.map(m => num(a[m]) || '·'), [num(somaAt(a, M12)) || '·']) }; }), M.map((_, i) => i + 2).concat([M.length + 2]))}</div>
+    <h3>Pessoas por turno</h3><div class="card" style="padding:6px 10px">${tabela(['Turno', 'Pessoas'], Object.entries(turnos).sort((a, b) => b[1] - a[1]).map(([k, n]) => [esc(k), n]), [1])}</div>`;
 }
 
 /* ---------- folha: importação do extrato mensal e indicadores ---------- */
