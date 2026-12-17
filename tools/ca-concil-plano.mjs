@@ -2,13 +2,17 @@
 // e as parcelas em aberto pela API oficial. Regras do Gustavo (16/12): concilia só o que casar com clareza
 // (mesmo valor, data próxima, mesmo favorecido, um para um); o resto vai para a lista de decisão com a categoria sugerida. Não cria lançamento.
 // Log público: só contagens. O plano completo vai para o Drive restrito (_concil_plano_<conta>.json).
-import admin from 'firebase-admin'; import { google } from 'googleapis'; import { Readable } from 'node:stream';
+import admin from 'firebase-admin'; import { google } from 'googleapis'; import { Readable } from 'node:stream'; import crypto from 'node:crypto';
 import { caToken, caGet } from './ca.mjs';
 const sa = JSON.parse(process.env.FIREBASE_SA);
 admin.initializeApp({ credential: admin.credential.cert(sa) }); const db = admin.firestore();
 const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive'] });
 const drive = google.drive({ version: 'v3', auth }); const PASTA = '0ACuRCZbhwVvDUk9PVA';
-const CONTAS = { c6: { arq: '1juKYSKGJCDBuq5KV6l0eXwkZESfhVyvW', id: 'fa1621d0-8ee0-4120-a024-bc0d72abaae4' }, inter: { arq: '10spXakGNOmnQ0VrBGnPf0XewTlpPMND_', id: '26229bd0-4c57-4291-af71-30167ef169c4' } };
+const acharArq = async nm => (await drive.files.list({ q: `name='${nm}' and '${PASTA}' in parents and trashed=false`, corpora: 'drive', driveId: PASTA, includeItemsFromAllDrives: true, supportsAllDrives: true, fields: 'files(id)' })).data.files[0]?.id || null;
+// contas com conciliação pendente: índice gravado por ca-concil.mjs (MODO=lista)
+const IDX = (await drive.files.get({ fileId: await acharArq('_concil_contas.json'), alt: 'media', supportsAllDrives: true }, { responseType: 'json' })).data;
+const CONTAS = Object.fromEntries(await Promise.all(IDX.map(async c => [c.slug, { arq: await acharArq(`_concil_pendentes_${c.slug}.json`), id: c.id, nome: c.nome }])));
+const rotulo = k => k === 'c6' ? 'C6' : k === 'inter' ? 'Inter' : (CONTAS[k]?.nome || k);
 const espera = ms => new Promise(r => setTimeout(r, ms));
 const sem = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 const PARADA = new Set('DA DE DO DOS DAS E LTDA ME MEI EPP SA S/A EIRELI PIX TED DOC ENVIADO RECEBIDO RECEBIDA TRANSF TRANSFERENCIA PAGAMENTO PAGTO PAG BOLETO CONTA COMPRA DEBITO CREDITO TARIFA BANCO BCO INTERNET SISPAG CIA COMERCIO SERVICOS SERVICO LTDA. INSTALACAO MANUTENCAO ELETRICA PREVINE'.split(' '));
@@ -82,15 +86,21 @@ if (process.env.MODO === 'propor') {
   const pessoal = r => /SAL[AÁ]RIO|F[EÉ]RIAS|RESCIS|PR[OÓ]-?LABORE|13|D[EÉ]CIMO|ADIANTAMENTO/i.test(sem(r.catSug || '')) || nomes.some(n => { const a = new Set(toks(r.desc)); return n.filter(t => a.has(t)).length >= 2; });
   const brl = v => (v < 0 ? '-' : '') + 'R$ ' + Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const linhas = [['Conta', 'Data', 'Descrição no banco', 'Valor', 'Categoria sugerida', 'Motivo', 'Decisão do Gustavo']];
+  // guarda o que o Gustavo já escreveu na coluna "Decisão do Gustavo" (a planilha é refeita a cada rodada)
+  const nm = 'Conciliação C6 e Inter - para decidir (restrito)', idPl = await acharArq(nm), dec = {};
+  if (idPl) { try { const t = (await drive.files.export({ fileId: idPl, mimeType: 'text/csv' }, { responseType: 'text' })).data;
+    const linhaCsv = l => { const o = []; let c = '', q = false; for (let i = 0; i < l.length; i++) { const ch = l[i]; if (q) { if (ch === '"' && l[i + 1] === '"') { c += '"'; i++; } else if (ch === '"') q = false; else c += ch; } else if (ch === '"') q = true; else if (ch === ',') { o.push(c); c = ''; } else c += ch; } o.push(c); return o; };
+    for (const l of String(t).split(/\r?\n/).slice(1)) { const x = linhaCsv(l); if (x[6]) dec[x.slice(0, 4).join('|')] = x[6]; } } catch (e) { console.log('não li as decisões anteriores:', e.message.slice(0, 80)); } }
+  console.log('decisões já escritas na planilha:', Object.keys(dec).length);
   const det = [], tot = {};
   for (const nome of Object.keys(CONTAS)) {
     const L = (await drive.files.get({ fileId: (await drive.files.list({ q: `name='_concil_plano_${nome}.json' and '${PASTA}' in parents and trashed=false`, corpora: 'drive', driveId: PASTA, includeItemsFromAllDrives: true, supportsAllDrives: true, fields: 'files(id)' })).data.files[0].id, alt: 'media', supportsAllDrives: true }, { responseType: 'json' })).data;
     const D = L.map(r => r.acao === 'conciliar' ? { ...r, acao: 'decidir', motivo: 'casa por valor, data e favorecido, mas o robô não confirmou o lançamento na busca da tela (conferir)' } : r);
-    for (const r of D) linhas.push([nome.toUpperCase(), r.data.split('-').reverse().join('/'), r.desc, String(r.valor).replace('.', ','), r.catSug || '', r.motivo || '', '']);
+    for (const r of D) { const l = [rotulo(nome).toUpperCase(), r.data.split('-').reverse().join('/'), r.desc, String(r.valor).replace('.', ',')]; linhas.push([...l, r.catSug || '', r.motivo || '', dec[l.join('|')] || '']); }
     const pub = D.filter(r => !pessoal(r) && r.acao === 'decidir'), pes = D.filter(r => pessoal(r) && r.acao === 'decidir');
     tot[nome] = { decidir: D.filter(r => r.acao === 'decidir').length, fora: D.filter(r => r.acao === 'fora').length, pessoal: pes.length };
     const porCat = {}; for (const r of pub) (porCat[r.catSug || 'sem sugestão'] ||= []).push(r);
-    det.push(`===== ${nome.toUpperCase()}: ${tot[nome].decidir} movimento(s) para decidir (${pes.length} são pagamentos a pessoas: só na planilha restrita) =====`);
+    det.push(`===== ${rotulo(nome).toUpperCase()}: ${tot[nome].decidir} movimento(s) para decidir (${pes.length} são pagamentos a pessoas: só na planilha restrita) =====`);
     for (const [c, rs] of Object.entries(porCat).sort((a, b) => b[1].length - a[1].length)) {
       det.push(`\n— Categoria sugerida: ${c} (${rs.length})`);
       for (const r of rs.sort((a, b) => a.data.localeCompare(b.data))) det.push(`${r.data.split('-').reverse().join('/')} · ${brl(r.valor)} · ${String(r.desc || '').slice(0, 70)} · ${r.motivo}`);
@@ -98,17 +108,27 @@ if (process.env.MODO === 'propor') {
     det.push('');
   }
   const csv = linhas.map(l => l.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(';')).join('\n');
-  const nm = 'Conciliação C6 e Inter - para decidir (restrito)';
-  const ex = (await drive.files.list({ q: `name='${nm}' and '${PASTA}' in parents and trashed=false`, corpora: 'drive', driveId: PASTA, includeItemsFromAllDrives: true, supportsAllDrives: true, fields: 'files(id)' })).data.files;
   const media = { mimeType: 'text/csv', body: Readable.from(Buffer.from(csv)) };
-  const f = ex.length ? await drive.files.update({ fileId: ex[0].id, media, supportsAllDrives: true, fields: 'id' }) : await drive.files.create({ requestBody: { name: nm, parents: [PASTA], mimeType: 'application/vnd.google-apps.spreadsheet' }, media, supportsAllDrives: true, fields: 'id' });
+  const f = idPl ? await drive.files.update({ fileId: idPl, media, supportsAllDrives: true, fields: 'id' }) : await drive.files.create({ requestBody: { name: nm, parents: [PASTA], mimeType: 'application/vnd.google-apps.spreadsheet' }, media, supportsAllDrives: true, fields: 'id' });
   const link = 'https://docs.google.com/spreadsheets/d/' + f.data.id;
-  const agora = new Date().toISOString(); const id = 'concil_' + agora.slice(0, 10);
-  const td = tot.c6.decidir + tot.inter.decidir;
-  await db.doc('fin_aprov/' + id).set({ dia: agora.slice(0, 10), criadoEm: agora, titulo: `Conciliação: ${td} movimento(s) sem lançamento claro (C6 ${tot.c6.decidir}, Inter ${tot.inter.decidir}) para você decidir`,
-    det: det.join('\n'), fornecedor: 'Vários', valor: 0, venc: '', categoria: '', origem: 'robô conciliação',
-    motivo: 'Não casaram com clareza (sem lançamento, favorecido diferente ou mais de uma opção). Pela regra combinada, o robô não cria lançamento.',
-    acao: `Nada será feito sem a sua decisão. Os pagamentos a pessoas (salários, férias, rescisões) não aparecem aqui: estão na planilha restrita do Drive compartilhado (${link}). Diga o que fazer por categoria ou por movimento.`,
-    status: 'pendente', link });
-  console.log('[propor] fin_aprov/' + id, '| C6', JSON.stringify(tot.c6), '| Inter', JSON.stringify(tot.inter), '| planilha restrita', f.data.id);
+  const agora = new Date().toISOString(), id = 'concil_pendentes';
+  const td = Object.values(tot).reduce((a, t) => a + t.decidir, 0), porConta = Object.entries(tot).map(([k, t]) => `${rotulo(k)} ${t.decidir}`).join(', ');
+  // resumo da última rodada automática (ca-concil.mjs MODO=executar)
+  const rod = (await db.doc('config_priv/concil_rodada').get()).data();
+  const hora = rod ? new Date(rod.em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+  const cab = rod ? `Última rodada (${hora}): ` + Object.entries(rod.contas || {}).map(([k, t]) => `${rotulo(k)}: ${t.conciliados} conciliado(s)${t.erros ? `, ${t.erros} erro(s)` : ''}, ${t.pendentes ?? '?'} pendente(s)`).join(' · ') : '';
+  const corpoDet = det.join('\n'), h = crypto.createHash('sha1').update(corpoDet).digest('hex').slice(0, 16);
+  const ant = (await db.doc('fin_aprov/' + id).get()).data();
+  const mudou = !ant || ant.hash !== h;
+  await db.doc('fin_aprov/' + id).set({ ...(ant || {}), dia: agora.slice(0, 10), criadoEm: mudou ? agora : (ant.criadoEm || agora), atualizadoEm: agora,
+    titulo: `Conciliação: ${td} movimento(s) sem lançamento claro (${porConta}) para você decidir`,
+    det: (cab ? cab + '\n\n' : '') + corpoDet, hash: h, fornecedor: 'Vários', valor: 0, venc: '', categoria: '', origem: 'robô conciliação',
+    motivo: 'Não casaram com clareza (sem lançamento, favorecido diferente ou mais de uma opção). Pela regra combinada, o robô não cria lançamento. O robô concilia sozinho às 07h41 e 13h41 o que casa com clareza.',
+    acao: `Nada será feito sem a sua decisão. Os pagamentos a pessoas (salários, férias, rescisões) não aparecem aqui: estão na planilha restrita do Drive compartilhado (${link}), que guarda a coluna "Decisão do Gustavo" entre as rodadas. Diga o que fazer por categoria ou por movimento.`,
+    status: mudou || !ant?.status ? (td ? 'pendente' : 'feito') : ant.status, link });
+  // a lista avulsa de 16/12 foi substituída por esta, que é atualizada a cada rodada
+  const velho = db.doc('fin_aprov/concil_2026-12-16'); const v = (await velho.get()).data();
+  if (v && v.status === 'pendente') await velho.set({ ...v, status: 'feito', obs: 'Substituída pela lista "Conciliação" atualizada a cada rodada (fin_aprov/concil_pendentes).' });
+  await db.doc('config/concil_ultima').set({ em: agora, decidir: td, porConta: Object.fromEntries(Object.entries(tot).map(([k, t]) => [rotulo(k), t.decidir])), rodada: rod ? Object.fromEntries(Object.entries(rod.contas || {}).map(([k, t]) => [rotulo(k), { conciliados: t.conciliados, erros: t.erros, pendentes: t.pendentes ?? null }])) : null });
+  console.log('[propor] fin_aprov/' + id, '|', JSON.stringify(tot), '| mudou:', mudou, '| planilha restrita atualizada');
 }

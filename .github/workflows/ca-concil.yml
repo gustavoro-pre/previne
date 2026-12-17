@@ -1,28 +1,34 @@
-name: Conta Azul - conciliação C6
+name: Conta Azul - conciliação bancária
+# Automático (pedido do Gustavo 17/12: "Tudo que entrar pra conciliar"): 07h46 e 13h46 (Brasília), logo depois do CONTA IA.
+# lista (tela) → plano (API) → executar (tela, só o que casa com clareza) + lista nova → proposta da lista de decisão (API).
 on:
   workflow_dispatch:
     inputs:
       modo:
-        description: 'olhar… | lista (só lê) | executar (concilia os claros)'
-        default: olhar
+        description: 'diario (tudo) | lista (só lê) | executar'
+        default: diario
       conta:
-        description: 'c6 | inter'
-        default: c6
-      max:
-        description: 'quantos conciliar nesta rodada (0 = só confere)'
-        default: '1'
+        description: 'todas | c6 | inter | <conta>'
+        default: todas
       via:
-        description: 'sugestao | busca'
-        default: sugestao
+        description: 'ambas | sugestao | busca'
+        default: ambas
+      max:
+        description: 'máximo por conta e via (vazio = todos; 0 = só confere)'
+        default: ''
+  schedule:
+    - cron: '46 10 * * *'
+    - cron: '46 16 * * *'
 permissions:
   contents: read
-concurrency:
-  group: conta-azul-tela
-  cancel-in-progress: false
 jobs:
-  r:
+  lista:
+    if: github.event_name == 'schedule' || inputs.modo == 'diario' || inputs.modo == 'lista'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
+    concurrency:
+      group: conta-azul-tela
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,12 +39,76 @@ jobs:
           CA_USUARIO: ${{ secrets.CA_USUARIO }}
           CA_SENHA: ${{ secrets.CA_SENHA }}
           CA_TOTP: ${{ secrets.CA_TOTP }}
-          MODO: ${{ inputs.modo || 'olhar' }}
-          CONTA: ${{ inputs.conta || 'c6' }}
-          MAX: ${{ inputs.max || '1' }}
-          VIA: ${{ inputs.via || 'sugestao' }}
-          FUNCS: ${{ inputs.modo == 'olhar6' && 'kpe,TCt,RCt,Spe,N6e,f0' || '' }}
+          MODO: lista
         run: |
           (grep -ls packages.microsoft.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f) || true
           cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
           node ca-concil.mjs
+  plano:
+    needs: lista
+    if: github.event_name == 'schedule' || inputs.modo == 'diario'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: conta-azul
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          CA_CLIENT_ID: ${{ secrets.CA_CLIENT_ID }}
+          CA_CLIENT_SECRET: ${{ secrets.CA_CLIENT_SECRET }}
+          MODO: olhar
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
+          node ca-concil-plano.mjs
+  executar:
+    needs: [lista, plano]
+    if: always() && (github.event_name == 'schedule' || inputs.modo == 'diario' || inputs.modo == 'executar') && needs.lista.result != 'failure' && needs.plano.result != 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: conta-azul-tela
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          CA_USUARIO: ${{ secrets.CA_USUARIO }}
+          CA_SENHA: ${{ secrets.CA_SENHA }}
+          CA_TOTP: ${{ secrets.CA_TOTP }}
+          MODO: executar
+          CONTA: ${{ inputs.conta || 'todas' }}
+          VIA: ${{ inputs.via || 'ambas' }}
+          MAX: ${{ inputs.max }}
+        run: |
+          (grep -ls packages.microsoft.com /etc/apt/sources.list.d/* | xargs -r sudo rm -f) || true
+          cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          node ca-concil.mjs
+  propor:
+    needs: executar
+    if: always() && (github.event_name == 'schedule' || inputs.modo == 'diario') && needs.executar.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: conta-azul
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          CA_CLIENT_ID: ${{ secrets.CA_CLIENT_ID }}
+          CA_CLIENT_SECRET: ${{ secrets.CA_CLIENT_SECRET }}
+          MODO: propor
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
+          node ca-concil-plano.mjs
