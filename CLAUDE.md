@@ -263,3 +263,7 @@ Pedidos novos de 27/11 22h10:
   `ca-concil-plano.yml` (tools/ca-concil-plano.mjs; plano + modo propor → fin_aprov/concil_<data> sem pagamentos a pessoas + planilha restrita no Drive compartilhado).
   Estado em config_priv/concil_estado. Só concilia valor igual, data ±10 dias, mesmo favorecido, um para um. Não cria lançamento.
 - 16/12: C6 165 conciliados (935 → 770 pendentes), Inter 5 (665 → 661). O resto aguarda decisão do Gustavo.
+- 17/12 (pedido do Gustavo: "Tudo que entrar pra conciliar"): `ca-concil.yml` agendado 07h46 e 13h46 (Brasília), todas as contas com pendência:
+  lista → plano → executar (sugestão + busca) + lista nova → propor. Lista de decisão única em fin_aprov/concil_pendentes (resumo da rodada no topo; status volta a pendente só se a lista mudar);
+  a planilha restrita guarda a coluna "Decisão do Gustavo" entre as rodadas. Contagens em config/concil_ultima. O "Pago C6" de 56.434,00 de 13/11 continua de fora.
+- 17/12: 13º 2ª parcela 2026 lançado pelo ca-lote (189 líquidos, R$ 149.979,53, C6, venc. 18/12, em aberto; 22 favorecidos cadastrados pelo CPF). ca-lote aceita {dup, itens} e item com pessoa {cpf, nome}.
