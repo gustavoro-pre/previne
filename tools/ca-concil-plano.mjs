@@ -122,7 +122,7 @@ if (process.env.MODO === 'propor') {
   const mudou = !ant || ant.hash !== h;
   await db.doc('fin_aprov/' + id).set({ ...(ant || {}), dia: agora.slice(0, 10), criadoEm: mudou ? agora : (ant.criadoEm || agora), atualizadoEm: agora,
     titulo: `Conciliação: ${td} movimento(s) sem lançamento claro (${porConta}) para você decidir`,
-    det: (cab ? cab + '\n\n' : '') + corpoDet, hash: h, fornecedor: 'Vários', valor: 0, venc: '', categoria: '', origem: 'robô conciliação',
+    det: (cab ? cab + '\n\n' : '') + corpoDet, hash: h, pessoal: Object.fromEntries(Object.entries(tot).map(([k, t]) => [rotulo(k), t.pessoal])), fornecedor: 'Vários', valor: 0, venc: '', categoria: '', origem: 'robô conciliação',
     motivo: 'Não casaram com clareza (sem lançamento, favorecido diferente ou mais de uma opção). Pela regra combinada, o robô não cria lançamento. O robô concilia sozinho às 07h41 e 13h41 o que casa com clareza.',
     acao: `Nada será feito sem a sua decisão. Os pagamentos a pessoas (salários, férias, rescisões) não aparecem aqui: estão na planilha restrita do Drive compartilhado (${link}), que guarda a coluna "Decisão do Gustavo" entre as rodadas. Diga o que fazer por categoria ou por movimento.`,
     status: mudou || !ant?.status ? (td ? 'pendente' : 'feito') : ant.status, link });
