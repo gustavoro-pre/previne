@@ -325,7 +325,9 @@ try {
         if (!calc.ok) { r.sondar.parou = 'cálculo falhou'; continue; }
         const listar = async () => { const x = await api('GET', `api/documentos/${docId}/RDSs`, { PageNumber: 1, PageSize: 500 }); if (!x.ok) throw new Error('lista de RDS: ' + x.msg); return (x.data && x.data.RDSs) || []; };
         const antes = await listar();
-        if (antes.some(x => String(x.DataApontamento || '').slice(0, 10) === it.data)) { r.sondar.parou = 'já existe apontamento nesse dia na OM'; continue; }
+        // só barra se houver linha sem RDS nesse dia (a gravação se juntaria a ela); linhas que já têm RDS não se juntam
+        const soltasDia = antes.filter(x => String(x.DataApontamento || '').slice(0, 10) === it.data && !x.RDSPai_Id && !x.NumeroConsolidacao);
+        if (soltasDia.length) { r.sondar.parou = 'há linha sem RDS nesse dia na OM'; continue; }
         const mc = await montarCentro();
         if (!mc.corpo) { r.sondar.parou = 'não consegui montar o pedido'; continue; }
         const gv = await p.evaluate(params => new Promise(res => {
