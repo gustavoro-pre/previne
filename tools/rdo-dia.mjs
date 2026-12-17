@@ -22,7 +22,9 @@ const ref = db.doc('config/rdo_auto');
 if (MODO === 'montar') {
   const nk = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
   // lista de ativos com OM: a do mês mais recente
-  const ls = (await db.collection('med_lista').get()).docs.filter(d => d.id <= hojeBR.slice(0, 7)).sort((a, b) => b.id.localeCompare(a.id))[0];
+  const todasL = (await db.collection('med_lista').get()).docs;
+  console.log('[diag] med_lista:', todasL.map(d => d.id.replace(/[^\d-]/g, '') + '=' + Object.keys(d.data().pessoas || d.data().p || {}).length).join(' '));
+  const ls = todasL.filter(d => (d.data().mes || d.id) <= hojeBR.slice(0, 7) && Object.keys(d.data().pessoas || {}).length).sort((a, b) => String(b.data().mes || b.id).localeCompare(String(a.data().mes || a.id)))[0];
   const L = ls ? (ls.data().pessoas || {}) : {};
   const contrato = li => { const t = nk([li.unidade, li.area, li.subarea].join(' ')); return /TREFIL/.test(t) ? '4300' : /RESEND/.test(t) ? '4200' : /BARRA|\bBM\b/.test(t) ? '4100' : ''; };
   const locDe = c => c === '4200' ? 'RES' : c ? 'BM' : '';
@@ -30,6 +32,8 @@ if (MODO === 'montar') {
   const dias = Array.from({ length: 7 }, (_, k) => diaMenos(k + 1)); // D-1 primeiro
   const meses = [...new Set(dias.map(d => d.slice(0, 7)))];
   const MM = {}; for (const m of meses) (await db.collection('med_mes').where('mes', '==', m).get()).forEach(d => MM[d.id] = d.data());
+  { let r = 0, m = 0; for (const o of Object.values(MM)) for (const [dd, x] of Object.entries(o.dias || {})) if (dias.includes(o.mes + '-' + dd)) { if (x.rol) r++; if (x.med) m++; }
+    console.log('[diag] med_mes docs', Object.keys(MM).length, '· pessoa-dia na janela: roleta', r, '· medição', m); }
   const cfg = Object.assign({ almocoMin: 60 }, (await db.doc('med_cfg/geral').get()).data() || {});
   const regras = JSON.parse((await lerRestrito('rdo-regras.json').catch(() => null)) || '{}'); // opcional: { escalaPadrao: { "4200": "...", "4300": "..." } }
   const hm = s => { const m = /^(\d{1,2}):(\d{2})/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };

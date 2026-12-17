@@ -34,7 +34,7 @@ bloco('Rodadas da madrugada', lRod);
 { const L = []; const est = (await ler('config_priv/contaia_estado')) || {}; const ult = (await ler('config_priv/resumo_ult')) || {};
   const feitos = Object.keys(est.feitos || {}).length, sv = Object.keys(est.svFeitos || {}).length;
   cont.contaiaFeitos = feitos; cont.svFeitos = sv;
-  L.push(`- CONTA IA (documentos anexados aos lançamentos pelo robô): ${ult.contaiaFeitos != null ? Math.max(0, feitos - ult.contaiaFeitos) + ' desde o último resumo' : 'primeira contagem'} (total ${feitos})${est.falhas ? ` · ${est.falhas} falha(s) seguida(s)` : ''}`);
+  L.push(`- CONTA IA (documentos anexados aos lançamentos pelo robô): ${ult.contaiaFeitos != null ? Math.max(0, feitos - ult.contaiaFeitos) + ' desde o último resumo' : 'primeira contagem'} (total ${feitos})${(typeof est.falhas === 'number' ? est.falhas : Object.keys(est.falhas || {}).length) ? ` · ${typeof est.falhas === 'number' ? est.falhas : Object.keys(est.falhas).length} documento(s) com falha` : ''}`);
   if (ult.svFeitos != null && sv - ult.svFeitos > 0) L.push(`- Sem vínculo anexados/criados: ${sv - ult.svFeitos}`);
   const nf = (await ler('config_priv/nfe_gerar_res')) || {}; const rec = Object.values(nf.notas || {}).filter(n => agora - Date.parse(n.quando || 0) < 26 * 3600e3);
   L.push(`- NF-e de compra geradas pelo robô (24 h): ${rec.filter(n => n.status === 'gerada').length}${rec.some(n => n.status === 'falha') ? ` · com erro: ${rec.filter(n => n.status === 'falha').length}` : ''}`);
@@ -43,8 +43,11 @@ bloco('Rodadas da madrugada', lRod);
   const ca = await ler('config_priv/resumo_ca');
   if (!ca || agora - Date.parse(ca.em) > 6 * 3600e3) { L.push('- NFS-e do mês à ArcelorMittal: sem dados (a leitura do Conta Azul não rodou hoje)'); avisos.push('Leitura do Conta Azul para o resumo não rodou'); }
   else {
-    L.push(ca.nfse ? `- NFS-e de ${br(ca.mes + '-01').slice(3)} emitidas à ArcelorMittal: ${ca.nfse.arcelor} nota(s), ${brl(ca.nfse.valorArcelor)}${Object.keys(ca.nfse.status || {}).length ? ' (' + Object.entries(ca.nfse.status).map(([k, n]) => k + ' ' + n).join(', ') + ')' : ''}` : '- NFS-e do mês: sem dados (API de notas de serviço não respondeu)');
-    if (ca.receber) L.push(`- A receber da ArcelorMittal com vencimento no mês: ${ca.receber.arcelor} parcela(s), ${brl(ca.receber.valor)} · recebido ${brl(ca.receber.recebido)} · em aberto ${brl(ca.receber.emAberto)}`);
+    L.push(ca.nfse ? `- NFS-e emitidas pelo próprio Conta Azul à ArcelorMittal no mês: ${ca.nfse.arcelor} nota(s), ${brl(ca.nfse.valorArcelor)}${Object.keys(ca.nfse.status || {}).length ? ' (' + Object.entries(ca.nfse.status).map(([k, n]) => k + ' ' + n).join(', ') + ')' : ''}` : '- NFS-e emitidas pelo Conta Azul: a API não respondeu');
+    if (ca.receber) { const r = ca.receber;
+      L.push(`- NFS à ArcelorMittal lançadas no Conta Azul com competência no mês: ${r.arcelor}${r.nfs?.length ? ' (NFS ' + r.nfs.join(', ') + ')' : ''} · ${brl(r.valor)} · recebido ${brl(r.recebido)} · em aberto ${brl(r.emAberto)}`);
+      Object.entries(r.porUnidade || {}).forEach(([k, v]) => L.push(`    · ${k}: ${brl(v)}`));
+      if (r.vencido?.n) L.push(`- ArcelorMittal vencido e não recebido (12 meses): ${r.vencido.n} parcela(s), ${brl(r.vencido.valor)}`); }
     ca.erros.forEach(e => L.push('- erro: ' + e)); }
   bloco('Notas fiscais', L); }
 
@@ -62,7 +65,9 @@ const contrato = li => { const t = nk([li?.unidade, li?.area, li?.subarea].join(
   L.push(`- Lançado no portal em ${br(ontem)}: ${n} pessoa(s) · com HE ${comHE} · sem HE ${semHE}${rep ? ` · ${rep} com reprovação` : ''}`);
   L.push(comRh ? `- Medido ≥ RHiD: ${Math.round(100 * geRh / comRh)}% (${geRh} de ${comRh})` : '- Medido ≥ RHiD: sem dados do RHiD (o ponto ainda não entra automático)');
   if (comRol) L.push(`- Medido ≥ roleta: ${Math.round(100 * geRol / comRol)}% (${geRol} de ${comRol})`);
-  L.push(`- Dados do portalRDO lidos do Drive em ${hBR(mi?.ultima)} (só entra o que foi exportado para o Drive)`);
+  let ultDia = ''; for (const p of MM) for (const [dd, x] of Object.entries(p.dias || {})) if (x.med && mes + '-' + dd > ultDia) ultDia = mes + '-' + dd;
+  L.push(`- Dados do portalRDO lidos do Drive em ${hBR(mi?.ultima)}; último dia com medição em ${br(mes + '-01').slice(3)}: ${ultDia ? br(ultDia) : 'nenhum'} (só entra o que foi exportado para o Drive)`);
+  if (!ultDia || ultDia < ontem) avisos.push(`Medição do portalRDO desatualizada (último dia: ${ultDia ? br(ultDia) : 'nenhum no mês'})`);
   const ra = await ler('config/rdo_auto');
   if (ra?.montagem && agora - Date.parse(ra.montagem.em) < 8 * 3600e3) { const m = ra.montagem;
     L.push(`- Robô (simulação, nada gravado): pendentes dos últimos 7 dias ${m.pendentes} (com HE ${m.comHE}, sem HE ${m.semHE}) · rascunhos de de acordo ${m.rascunhos} (no Drive restrito, não enviados)`);

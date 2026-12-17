@@ -10,9 +10,9 @@ const nome = x => [x?.cliente?.nome, x?.tomador?.nome, x?.tomador?.razao_social,
 if (tk) {
   // NFS-e: o caminho da API foi tentado nas formas conhecidas; guarda qual respondeu
   for (const base of ['/v1/notas-fiscais-servico', '/v1/notas-fiscais-servico/buscar', '/v1/notas-fiscais/servico']) {
-    const itens = []; let ok = false;
-    for (let p = 1; p <= 20; p++) {
-      const r = await caGet(tk, `${base}?pagina=${p}&tamanho_pagina=100&data_competencia_de=${de}&data_competencia_ate=${ate}&data_emissao_de=${de}&data_emissao_ate=${ate}`);
+    const itens = []; let ok = false; // a API aceita no máximo 15 dias por consulta
+    for (const [a, b] of [[de, hoje.slice(0, 8) + '15'], [hoje.slice(0, 8) + '16', ate]]) for (let p = 1; p <= 20; p++) {
+      const r = await caGet(tk, `${base}?pagina=${p}&tamanho_pagina=100&data_competencia_de=${a}&data_competencia_ate=${b}`);
       if (r.status !== 200) break; ok = true; const l = r.j.itens || r.j.items || r.j.data || (Array.isArray(r.j) ? r.j : []); itens.push(...l); if (l.length < 100) break;
     }
     if (!ok) continue;
@@ -23,13 +23,17 @@ if (tk) {
     break;
   }
   if (!out.nfse) out.erros.push('NFS-e: a API não respondeu em nenhum caminho conhecido');
-  // contas a receber da ArcelorMittal com vencimento no mês (o que foi faturado e quando entra)
-  const rec = [];
-  for (let p = 1; p <= 30; p++) { const r = await caGet(tk, `/v1/financeiro/eventos-financeiros/contas-a-receber/buscar?pagina=${p}&tamanho_pagina=100&data_vencimento_de=${de}&data_vencimento_ate=${ate}`);
-    if (r.status !== 200) { out.erros.push('contas a receber: ' + r.status); break; } const l = r.j.itens || []; rec.push(...l); if (l.length < 100) break; }
-  const am = rec.filter(x => AM.test(nome(x) + ' ' + JSON.stringify(x.cliente || '')));
-  out.receber = { total: rec.length, arcelor: am.length, valor: +am.reduce((s, x) => s + (+x.total || +x.valor || 0), 0).toFixed(2), recebido: +am.reduce((s, x) => s + (+x.pago || 0), 0).toFixed(2),
-    emAberto: +am.reduce((s, x) => s + (+x.nao_pago || 0), 0).toFixed(2) };
+  // contas a receber da ArcelorMittal: as NFS lançadas com competência no mês (o faturamento entra no Conta Azul como "NFS nnnn") e o vencido em aberto (12 meses)
+  const buscar = async q => { const rec = []; for (let p = 1; p <= 40; p++) { const r = await caGet(tk, `/v1/financeiro/eventos-financeiros/contas-a-receber/buscar?pagina=${p}&tamanho_pagina=100&${q}`);
+    if (r.status !== 200) { out.erros.push('contas a receber: ' + r.status); break; } const l = r.j.itens || []; rec.push(...l); if (l.length < 100) break; } return rec.filter(x => AM.test(nome(x))); };
+  const soma = (l, k) => +l.reduce((s, x) => s + (+x[k] || 0), 0).toFixed(2);
+  const ini12 = new Date(Date.parse(hoje + 'T12:00:00Z') - 364 * 864e5).toISOString().slice(0, 10);
+  const mesL = await buscar(`data_vencimento_de=${new Date(Date.parse(de + 'T12:00:00Z') - 90 * 864e5).toISOString().slice(0, 10)}&data_vencimento_ate=${new Date(Date.parse(ate + 'T12:00:00Z') + 180 * 864e5).toISOString().slice(0, 10)}&data_competencia_de=${de}&data_competencia_ate=${ate}`);
+  const venc = (await buscar(`data_vencimento_de=${ini12}&data_vencimento_ate=${hoje}`)).filter(x => +x.nao_pago > 0 && x.data_vencimento < hoje);
+  const porUn = l => l.reduce((o, x) => { const k = /RESEND/i.test(nome(x)) ? '4200 Resende' : /TREFIL/i.test(nome(x)) ? '4300 Trefilaria' : /BARRA/i.test(nome(x)) ? '4100 Barra Mansa' : 'outra'; o[k] = +((o[k] || 0) + (+x.total || 0)).toFixed(2); return o; }, {});
+  out.receber = { arcelor: mesL.length, valor: soma(mesL, 'total'), recebido: soma(mesL, 'pago'), emAberto: soma(mesL, 'nao_pago'), porUnidade: porUn(mesL),
+    nfs: mesL.map(x => (/NFS\s*(\d+)/i.exec(x.descricao || '') || [])[1]).filter(Boolean),
+    vencido: { n: venc.length, valor: soma(venc, 'nao_pago') } };
 }
 await db.doc('config_priv/resumo_ca').set(out);
 console.log(`[resumo-ca] NFS-e ${out.nfse ? out.nfse.total + ' (ArcelorMittal ' + out.nfse.arcelor + ')' : 'sem dados'} · a receber ArcelorMittal ${out.receber ? out.receber.arcelor : '-'} · erros ${out.erros.length}`);
