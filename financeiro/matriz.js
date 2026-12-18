@@ -61,8 +61,10 @@
   }
 
   function subTabs() {
-    const n = (DOC.erros || []).length, d = (DOC.erros || []).reduce((a, e) => a + (e.dias || []).length, 0);
-    return `<div class="seg" style="margin-bottom:12px"><button type="button" data-sub="mat" class="${F.sub === 'mat' ? 'on' : ''}">Matriz</button><button type="button" data-sub="err" class="${F.sub === 'err' ? 'on' : ''}">Erros para lançar${d ? ' (' + d + ' dias)' : ''}</button></div>`;
+    const d = (DOC.erros || []).reduce((a, e) => a + (e.dias || []).length, 0);
+    const nh = ((DOC.he || {}).itens || []).length, nf = (DOC.fora || []).length;
+    const T = [['mat', 'Matriz'], ['err', 'Erros para lançar' + (d ? ' (' + d + ' dias)' : '')], ['he', 'Conferência de HE' + (nh ? ' (' + nh + ')' : '')], ['fora', 'Tempo fora da roleta' + (nf ? ' (' + nf + ')' : '')]];
+    return `<div class="seg" style="margin-bottom:12px;flex-wrap:wrap">${T.map(([k, t]) => `<button type="button" data-sub="${k}" class="${F.sub === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
   }
   function ligaSub() { EL.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { F.sub = b.dataset.sub; render(); }); }
 
@@ -89,8 +91,46 @@
     const bu = EL.querySelector('#rmBusca'); bu.oninput = () => { F.busca = bu.value; clearTimeout(bu._t); bu._t = setTimeout(() => { render(); const n = EL.querySelector('#rmBusca'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
   }
 
+  function filtroBarra() {
+    return `<div class="filters"><div class="chips" style="margin:0">${[['', 'Todos'], ['4200', '4200 Siderurgia'], ['4300', '4300 Trefilaria']].map(([v, t]) => `<button type="button" class="chip ${F.login === v ? 'on' : ''}" data-lg="${v}">${t}</button>`).join('')}</div>
+        <input id="rmBusca" placeholder="Buscar nome ou OM" value="${esc(F.busca)}" style="width:auto;flex:1;min-width:160px;padding:7px 10px"></div>`;
+  }
+  function ligaFiltro() {
+    ligaSub(); EL.querySelectorAll('[data-lg]').forEach(x => x.onclick = () => { F.login = x.dataset.lg; render(); });
+    const bu = EL.querySelector('#rmBusca'); if (bu) bu.oninput = () => { F.busca = bu.value; clearTimeout(bu._t); bu._t = setTimeout(() => { render(); const n = EL.querySelector('#rmBusca'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
+  }
+  const passa = e => { const b = F.busca.trim().toLowerCase(); return (!F.login || e.login === F.login) && (!b || ((e.nome || '') + ' ' + (e.om || '') + ' ' + (e.rds || '')).toLowerCase().includes(b)); };
+
+  /* Conferência de HE: pela regra (sábado, domingo, feriado e o que passa da jornada = HE; domingo e feriado = HE3) x o que o portal gravou */
+  function renderHE() {
+    const H = DOC.he || {}; const I = (H.itens || []).filter(passa); const G = H.grupos || [];
+    let corpo = '';
+    for (const g of G) { const L = I.filter(e => e.g === g.g); if (!L.length) continue;
+      const falta = L.reduce((a, e) => a + (e.falta3 || 0), 0);
+      corpo += `<h3>${esc(g.titulo)} · ${L.length} ${L.length === 1 ? 'linha' : 'linhas'}${falta ? ' · ' + falta + ' min a menos em HE3' : ''}</h3><div class="tbwrap"><table class="tb"><thead><tr><th>Funcionário</th><th>Dia</th><th>OM</th><th>Escala e horário</th><th class="n">HN</th><th class="n">HE1</th><th class="n">HE2</th><th class="n">HE3</th><th>Pela regra</th><th>O que diverge</th><th>RDS</th></tr></thead><tbody>` +
+        L.map(e => `<tr><td>${esc(e.nome)}<br><span class="t2">${esc(e.login)}</span></td><td>${esc(e.dia)}</td><td><span class="code">${esc(e.om)}</span></td><td>${esc(e.escala)}<br><span class="t2">${esc(e.ini)}–${esc(e.fim)}</span></td><td class="n">${e.HN}</td><td class="n">${e.HE1}</td><td class="n">${e.HE2}</td><td class="n">${e.HE3}</td><td>${esc(e.regra)}</td><td>${esc(e.motivo)}<br><span class="t2">${esc(e.fazer)}</span></td><td><span class="code">${esc(e.rds)}</span><br><span class="t2">status ${esc(e.status)}</span></td></tr>`).join('') + '</tbody></table></div>';
+    }
+    const c = H.comp || {};
+    EL.innerHTML = `<div class="card"><div class="ct">Conferência de horas extras</div><p class="cs" style="margin-top:6px">Cada linha lançada foi refeita pela regra: sábado, domingo e feriado são hora extra, domingo e feriado em HE3, e na PREVINEADM o que passa de 540 min no dia útil é HE. Aparece aqui só o que o portal gravou diferente. ${H.linhas || 0} linhas conferidas${H.naoConf ? ', ' + H.naoConf + ' sem horário na cópia (não conferidas)' : ''}.</p>
+      ${c.dias ? `<p class="cs" style="margin-top:6px">Fora da lista: ${c.dias} dias úteis na escala 07x17hcomp passaram de 540 min (${Math.round(c.min / 60)} h no total) e o portal pôs tudo como hora normal. Isso foi decidido em 16/12 ("deixar como está").</p>` : ''}</div>
+      ${subTabs()}${filtroBarra()}${corpo || '<div class="empty">Nenhuma divergência com esse filtro.</div>'}`;
+    ligaFiltro();
+  }
+
+  /* Tempo fora da roleta: saídas pela portaria no meio do expediente (refeitório não conta), para decidir desconto */
+  function renderFora() {
+    const L = (DOC.fora || []).filter(passa);
+    const tab = L.length ? `<div class="tbwrap"><table class="tb"><thead><tr><th>Funcionário</th><th>Matrícula</th><th>OM</th><th>Dia</th><th>Saída e volta</th><th class="n">Min fora</th><th>Tirado do lançamento?</th><th class="n">Min pagos no RHiD</th></tr></thead><tbody>` +
+      L.map(e => `<tr><td>${esc(e.nome)}</td><td class="n">${esc(e.cod || '')}<br><span class="t2">${esc(e.login)}</span></td><td><span class="code">${esc(e.om)}</span></td><td>${esc(e.dia)}</td><td>${esc((e.saidas || []).join(', '))}</td><td class="n">${e.min}</td><td>${esc(e.tirado || '')}</td><td class="n">${e.pago == null ? '–' : e.pago}</td></tr>`).join('') + '</tbody></table></div>'
+      : `<div class="empty">${DOC.fora ? 'Ninguém com saída no meio do expediente com esse filtro.' : 'Ainda sem dados: esta lista usa todas as passagens da roleta de cada dia, que o robô ainda não guarda junto com a matriz.'}</div>`;
+    EL.innerHTML = `<div class="card"><div class="ct">Tempo fora da roleta</div><p class="cs" style="margin-top:6px">Dias em que o funcionário saiu pela portaria no meio do expediente e ficou fora. Refeitório não conta como saída. Serve para decidir desconto.${DOC.foraFonte ? ' ' + esc(DOC.foraFonte) + '.' : ''}</p></div>${subTabs()}${filtroBarra()}${tab}`;
+    ligaFiltro();
+  }
+
   function render() {
     if (F.sub === 'err') return renderErros();
+    if (F.sub === 'he') return renderHE();
+    if (F.sub === 'fora') return renderFora();
     const mes = DOC.mes, N = ndias(mes), dias = Array.from({ length: N }, (_, i) => i + 1), fer = DOC.feriados || {};
     const L = filtradas();
     const T = { s: 0, r: 0, esp: 0, falta: 0, menor: 0 }; const TD = {};
