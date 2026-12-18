@@ -411,7 +411,7 @@ try {
         r.lancar.complementa = comp.map(x => x.RDS);
         for (const x of comp) daPessoa.splice(daPessoa.indexOf(x), 1);
         // ignorarReprovadoRds (com ok do Gustavo, 16/12): a linha REPROVADA (status 60) desse RDS fica como está e não barra o relançamento
-        const ignorados = daPessoa.filter(x => it.ignorarReprovadoRds && x.RDS === it.ignorarReprovadoRds && Number(x.Status) === 60);
+        const ignorados = daPessoa.filter(x => Number(x.Status) === 60 && ((it.ignorarReprovadoRds && x.RDS === it.ignorarReprovadoRds) || (it.ignorarReprovadoId && Number(x.Id) === Number(it.ignorarReprovadoId))));
         r.lancar.reprovadoIgnorado = ignorados.map(x => x.Id);
         if (daPessoa.length > ignorados.length) { r.lancar.parou = 'já existe apontamento dessa pessoa nesse dia na OM'; r.lancar.mesmoDia = daPessoa; continue; }
         // linha do mesmo dia na OM ainda sem RDS (de outra pessoa): o portal junta a gravação nova nela; não grava
