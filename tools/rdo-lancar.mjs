@@ -168,7 +168,9 @@ try {
         c.rds = row.NumeroConsolidacao === it.rds;
         // naoAprovado: também aceita RDS enviado e ainda não aprovado (status 20 ou 25), por decisão do usuário; aprovado/faturado nunca
         c.reprovado = row.Status == 60 || (it.naoAprovado === true && [20, 25].includes(Number(row.Status)));
-        c.soUmaPessoa = aps.length >= 1 && aps.every(a => pnDe(a) === String(it.pn));
+        // pns (com ok do Gustavo, 18/12): linha reprovada com mais de uma pessoa; só apaga se as pessoas forem exatamente essas
+        if (it.pns) { const quer = [...new Set(it.pns.map(String))].sort(), tem = [...new Set(aps.map(pnDe))].sort(); c.pessoasConferem = aps.length >= 1 && JSON.stringify(quer) === JSON.stringify(tem); }
+        else c.soUmaPessoa = aps.length >= 1 && aps.every(a => pnDe(a) === String(it.pn));
         c.rdsSoComEssaLinha = row.RDSPai_Id == null || todas.filter(x => x.RDSPai_Id === row.RDSPai_Id).length === 1;
         }
         const falhou = Object.entries(c).filter(([, v]) => !v).map(([k]) => k);
