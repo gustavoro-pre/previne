@@ -42,15 +42,15 @@ jobs:
       - name: Ler a catraca no portal (sondar, nada é gravado)
         run: |
           cd tools
-          for m in 4200 4300; do MATRICULA=$m MODO=sondar LOTE=lote-rdo-dsond.json RESULTADO=res-dsond-$m.json node rdo-lancar.mjs || echo "sondar $m falhou"; done
+          for m in 4200 4300; do MATRICULA=$m MODO=sondar LOTE=lote-rdo-dsond.json RESULTADO=res-dsond-$m.json node rdo-lancar.mjs || { sleep 60; MATRICULA=$m MODO=sondar LOTE=lote-rdo-dsond.json RESULTADO=res-dsond-$m.json node rdo-lancar.mjs; } || echo "sondar $m falhou"; done
       - name: Ler o ponto no RHiD (só leitura)
-        run: cd tools && (LOTE=lote-rhid-diario.json RESULTADO=res-rhid-diario.json node rhid-folha.mjs || echo "RHiD falhou")
+        run: cd tools && (LOTE=lote-rhid-diario.json RESULTADO=res-rhid-diario.json node rhid-folha.mjs || { sleep 60; LOTE=lote-rhid-diario.json RESULTADO=res-rhid-diario.json node rhid-folha.mjs; } || echo "RHiD falhou")
       - name: Montar os turnos
         run: cd tools && MODO=montar node rdo-diario.mjs
       - name: Simular no portal (só calcula)
         run: |
           cd tools
-          for m in 4200 4300; do MATRICULA=$m MODO=simular LOTE=lote-rdo-dsim.json RESULTADO=res-dsim-$m.json node rdo-lancar.mjs || echo "simular $m falhou"; done
+          for m in 4200 4300; do MATRICULA=$m MODO=simular LOTE=lote-rdo-dsim.json RESULTADO=res-dsim-$m.json node rdo-lancar.mjs || { sleep 60; MATRICULA=$m MODO=simular LOTE=lote-rdo-dsim.json RESULTADO=res-dsim-$m.json node rdo-lancar.mjs; } || echo "simular $m falhou"; done
       - name: Decidir o que lançar
         run: cd tools && MODO=decidir node rdo-diario.mjs
       - name: Lançar e enviar (um por vez)
@@ -61,7 +61,7 @@ jobs:
           for m in 4200 4300; do
             n=$n42; [ $m = 4300 ] && n=$n43
             for ((i=0; i<n; i++)); do
-              MATRICULA=$m MODO=lancar LOTE=lote-rdo-dlanc.json INDICE=$i RESULTADO=res-dlanc-$m-$i.json node rdo-lancar.mjs || echo "item $m/$i falhou"
+              MATRICULA=$m MODO=lancar LOTE=lote-rdo-dlanc.json INDICE=$i RESULTADO=res-dlanc-$m-$i.json node rdo-lancar.mjs || { sleep 60; MATRICULA=$m MODO=lancar LOTE=lote-rdo-dlanc.json INDICE=$i RESULTADO=res-dlanc-$m-$i.json node rdo-lancar.mjs; } || echo "item $m/$i falhou"
             done
           done
       - name: Fechar (planilha de pendências, rascunho do de acordo, resumo)

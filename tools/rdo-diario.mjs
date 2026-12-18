@@ -141,7 +141,7 @@ if (MODO === 'montar') {
       if (p.soPendencia) { pendDe(a, p, p.soPendencia, { ...info, reler: false }); continue; }
       if (FERIADOS.has(a.data)) { pendDe(a, p, 'feriado: trabalhou, lançar só com o seu ok', { ...info, reler: false }); continue; }
       let E, S, restr = false;
-      if (s.cE != null && s.cS != null) { E = s.cE; S = s.cS - s.fora; }
+      if (s.cE != null && s.cS != null) { E = s.cE; S = s.cS; } // catraca picada: primeiro o dia inteiro; o tempo fora só sai se der restrição (Gustavo 18/12)
       else if (rE != null && rS != null) { E = rE; S = rS; restr = true; }
       else { pendDe(a, p, s.cE != null || s.cS != null ? 'catraca com só uma ponta e ponto do RHiD sem o horário completo' : 'só uma batida no ponto e nada na catraca', { ...info, reler: true }); continue; }
       if (S - E < 180) { pendDe(a, p, `dia curto (${S - E} min)`, { ...info, reler: true }); continue; }
@@ -161,6 +161,7 @@ if (MODO === 'montar') {
         const big = { E: rE != null ? Math.min(E, rE) : E, S: rS != null ? Math.max(S, rS) : S };
         t.variantes.A = { ...base, ini: toTs(big.E), fim: toTs(big.S), ...almoco(big.E, big.S) };
         if (big.E !== E || big.S !== S) t.variantes.C = { ...base, ini: toTs(E), fim: toTs(S), ...almoco(E, S) };
+        if (s.fora > 0) t.variantes.F = { ...base, ini: toTs(E), fim: toTs(S - s.fora), ...almoco(E, S - s.fora) };
         // regra dos 30 min conta a partir da catraca: nunca passar de 29 min além dela
         if (!fds) { const dE = Math.min(big.E, E - 29), dS = Math.max(big.S, S + 29); t.variantes.D = { ...base, ini: toTs(dE), fim: toTs(dS), ...almoco(dE, dS) }; }
       }
@@ -192,6 +193,7 @@ if (MODO === 'decidir') {
     let base = { x: t.variantes.A, r: a };
     if (a.calculo && a.calculo.RestricaoRonda) {
       if (c && c.minutos && !(c.calculo || {}).RestricaoRonda) base = { x: t.variantes.C, r: c };
+      else if (R('F') && R('F').minutos && !(R('F').calculo || {}).RestricaoRonda) base = { x: t.variantes.F, r: R('F') };
       else { pend.push({ ...info, motivo: 'o portal deu restrição de catraca no horário da catraca', reler: true }); continue; }
     }
     let pri = { ...tira(base.x), esperado: base.r.minutos };
