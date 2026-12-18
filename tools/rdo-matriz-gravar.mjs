@@ -18,9 +18,10 @@ export function conferir(J) {
     if (!P.nome || !P.om || !P.login) erros.push('linha sem nome, OM ou login');
     for (const c of Object.values(P.d || {})) { if (!ESTADOS.includes(c.e)) erros.push('estado desconhecido: ' + c.e); cont[c.e] = (cont[c.e] || 0) + 1; }
   }
+  for (const e of J.erros || []) if (!e.nome || !Array.isArray(e.dias)) { erros.push('erro para lançar sem nome ou dias'); break; }
   const bytes = Buffer.byteLength(JSON.stringify(J));
   if (bytes > 950 * 1024) erros.push('documento grande demais para o Firestore: ' + bytes + ' bytes');
-  return { erros: [...new Set(erros)].slice(0, 20), cont, bytes, linhas: (J.pessoas || []).length };
+  return { erros: [...new Set(erros)].slice(0, 20), cont, bytes, linhas: (J.pessoas || []).length, pendencias: (J.erros || []).length };
 }
 
 export async function gravar(db, J) {
@@ -33,7 +34,7 @@ if (process.argv[1] && process.argv[1].endsWith('rdo-matriz-gravar.mjs')) {
   if (!ARQ || !fs.existsSync(ARQ)) { console.log('Arquivo da matriz não encontrado (ARQ).'); process.exit(1); }
   const J = JSON.parse(fs.readFileSync(ARQ, 'utf8'));
   const r = conferir(J);
-  console.log(`Matriz ${J.mes}: ${r.linhas} linhas, ${r.bytes} bytes, dias por estado ${JSON.stringify(r.cont)}`);
+  console.log(`Matriz ${J.mes}: ${r.linhas} linhas, ${r.pendencias} erros para lançar, ${r.bytes} bytes, dias por estado ${JSON.stringify(r.cont)}`);
   if (r.erros.length) { console.log('Erros: ' + r.erros.join('; ')); process.exit(1); }
   if (!GRAVAR) { console.log('Só conferência (GRAVAR != 1): nada gravado.'); process.exit(0); }
   const sa = JSON.parse(process.env.FIREBASE_SA || '{}');

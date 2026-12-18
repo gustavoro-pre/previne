@@ -3,7 +3,9 @@
    rdo_matriz/{mes} = { mes, dadosAte, geradoEm, fonte, feriados: { dia: nome },
      estados: { COD: { txt, cor, fonte, nome, desc } },
      pessoas: [{ login, cod, nome, om, escala, d: { dia: { e, n, s, r, esp, med, pago } } }],
-     dias: { dia: { s, r, esp, falta, menor } } }
+     dias: { dia: { s, r, esp, falta, menor } },
+     erros: [{ g, nome, cod, login, om, dias: ['dd/mm'], motivo, fazer, quem }], errosGrupos: [{ g, titulo, tipo: 'portal' | 'dado' }], errosFonte }
+   erros = o que não dá para lançar, da planilha única de pendências que o robô atualiza toda manhã.
    e = estado do dia (OK lançado e medido >= pago no RHiD; MP/RP medido menor que o pago; R com restrição; X falta lançar; SR sem registro;
        FT falta; AB abono; FG folga; FER feriado; NM fora por regra; DS desligado; NL ainda não conferido; FUT dia que não chegou; OKN noite lançada no dia anterior)
    s = R$ lançado sem restrição, r = R$ com restrição, esp = R$ esperado pela escala, med = minutos medidos, pago = minutos pagos pelo ponto.
@@ -17,7 +19,7 @@
   const LOGIN = { '4200': '4200 Siderurgia', '4300': '4300 Trefilaria' };
   const LANCADO = ['OK', 'OKN', 'MP', 'RP', 'R'];
   const ORDEM_LEG = ['OK', 'MP', 'R', 'RP', 'X', 'SR', 'FT', 'AB', 'FG', 'FER', 'NM', 'DS', 'NL', 'FUT'];
-  const F = { login: '', busca: '', pend: false };
+  const F = { login: '', busca: '', pend: false, sub: 'mat' };
   let DOC = null, EL = null;
 
   const css = `
@@ -37,6 +39,9 @@
   .rm tfoot td.nm{background:#f8f9fb;font-weight:600;font-size:12px}
   .rm-leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);margin-top:10px}
   .rm-leg span{display:inline-flex;align-items:center;gap:6px}
+  .rm-eg td{background:var(--mut-bg);font-weight:600;padding:8px 6px}
+  .rm-eg td small{font-weight:400;color:var(--muted);margin-left:6px}
+  .rm-dias{font-family:"IBM Plex Mono",monospace;font-size:12px;white-space:normal}
   .rm-leg i{display:inline-grid;place-items:center;min-width:22px;height:18px;border-radius:4px;font-style:normal;font-weight:700;font-size:11px;border:1px solid rgba(0,0,0,.08)}`;
 
   function estilo() { if (document.getElementById('rm-css')) return; const s = document.createElement('style'); s.id = 'rm-css'; s.textContent = css; document.head.appendChild(s); }
@@ -55,7 +60,37 @@
       && (!F.pend || Object.values(P.d || {}).some(c => ['X', 'SR', 'MP', 'RP', 'R'].includes(c.e))));
   }
 
+  function subTabs() {
+    const n = (DOC.erros || []).length, d = (DOC.erros || []).reduce((a, e) => a + (e.dias || []).length, 0);
+    return `<div class="seg" style="margin-bottom:12px"><button type="button" data-sub="mat" class="${F.sub === 'mat' ? 'on' : ''}">Matriz</button><button type="button" data-sub="err" class="${F.sub === 'err' ? 'on' : ''}">Erros para lançar${d ? ' (' + d + ' dias)' : ''}</button></div>`;
+  }
+  function ligaSub() { EL.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { F.sub = b.dataset.sub; render(); }); }
+
+  function renderErros() {
+    const b = F.busca.trim().toLowerCase();
+    const E = (DOC.erros || []).filter(e => (!F.login || e.login === F.login) && (!b || (e.nome + ' ' + e.om + ' ' + e.cod).toLowerCase().includes(b)));
+    const G = DOC.errosGrupos || [];
+    const nd = n => n + (n === 1 ? ' dia' : ' dias');
+    const tit = { portal: 'O portal recusa ou o cadastro impede', dado: 'Falta dado da catraca ou do ponto' };
+    let corpo = '';
+    for (const tipo of ['portal', 'dado']) {
+      const gs = G.filter(g => g.tipo === tipo); const sub = E.filter(e => gs.some(g => g.g === e.g)); if (!sub.length) continue;
+      corpo += `<h3>${tit[tipo]} · ${nd(sub.reduce((a, e) => a + e.dias.length, 0))}</h3><div class="tbwrap"><table class="tb"><thead><tr><th>Funcionário</th><th>Matrícula</th><th>OM</th><th>Dias</th><th>Motivo</th><th>O que fazer</th><th>Quem resolve</th></tr></thead><tbody>`;
+      for (const g of gs) { const L = sub.filter(e => e.g === g.g); if (!L.length) continue;
+        corpo += `<tr class="rm-eg"><td colspan="7">${esc(g.titulo)}<small>${L.length} ${L.length === 1 ? 'pessoa' : 'pessoas'}, ${nd(L.reduce((a, e) => a + e.dias.length, 0))}</small></td></tr>` +
+          L.map(e => `<tr><td>${esc(e.nome)}</td><td class="n">${esc(e.cod)}<br><span class="t2">${esc(e.login)}</span></td><td><span class="code">${esc(e.om)}</span></td><td class="rm-dias">${esc(e.dias.join(', '))}</td><td>${esc(e.motivo)}</td><td>${esc(e.fazer)}</td><td>${esc(e.quem)}</td></tr>`).join(''); }
+      corpo += '</tbody></table></div>';
+    }
+    EL.innerHTML = `<div class="card"><div class="ct">Erros para lançar</div><p class="cs" style="margin-top:6px">O que não deu para lançar e por quê, agrupado por motivo. ${esc(DOC.errosFonte || '')}.</p></div>${subTabs()}
+      <div class="filters"><div class="chips" style="margin:0">${[['', 'Todos'], ['4200', '4200 Siderurgia'], ['4300', '4300 Trefilaria']].map(([v, t]) => `<button type="button" class="chip ${F.login === v ? 'on' : ''}" data-lg="${v}">${t}</button>`).join('')}</div>
+        <input id="rmBusca" placeholder="Buscar nome ou OM" value="${esc(F.busca)}" style="width:auto;flex:1;min-width:160px;padding:7px 10px"></div>
+      ${corpo || '<div class="empty">Nada pendente com esse filtro.</div>'}`;
+    ligaSub(); EL.querySelectorAll('[data-lg]').forEach(x => x.onclick = () => { F.login = x.dataset.lg; render(); });
+    const bu = EL.querySelector('#rmBusca'); bu.oninput = () => { F.busca = bu.value; clearTimeout(bu._t); bu._t = setTimeout(() => { render(); const n = EL.querySelector('#rmBusca'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
+  }
+
   function render() {
+    if (F.sub === 'err') return renderErros();
     const mes = DOC.mes, N = ndias(mes), dias = Array.from({ length: N }, (_, i) => i + 1), fer = DOC.feriados || {};
     const L = filtradas();
     const T = { s: 0, r: 0, esp: 0, falta: 0, menor: 0 }; const TD = {};
@@ -78,6 +113,7 @@
       <div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><div class="ct" style="margin-right:auto">Matriz de lançamentos do Portal RDO</div>
         <select id="rmMes" style="width:auto;padding:8px">${(window.__rdoMeses || [mes]).map(m => `<option ${m === mes ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
         <p class="cs" style="margin-top:6px">Dados lidos até ${esc((DOC.dadosAte || '').split('-').reverse().join('/'))} (${esc(DOC.fonte || '')}). Atualizado em ${esc(new Date(DOC.geradoEm || 0).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }))}. Verde só quando o medido no portal é igual ou maior que o pago pelo ponto do RHiD.</p></div>
+      ${subTabs()}
       <div class="kpis">${kpi('Esperado pela escala', brl(T.esp))}${kpi('Lançado sem restrição', brl(T.s), 'ok')}${kpi('Lançado com restrição', brl(T.r), 'warn')}${kpi('Lançado total', brl(T.s + T.r), 'info')}${kpi('Medido menor que o pago', T.menor + ' dias', T.menor ? 'warn' : '')}${kpi('Falta lançar', T.falta + ' dias', T.falta ? 'bad' : '')}</div>
       <div class="filters" style="margin-top:12px"><div class="chips" style="margin:0">${[['', 'Todos'], ['4200', '4200 Siderurgia'], ['4300', '4300 Trefilaria']].map(([v, t]) => `<button type="button" class="chip ${F.login === v ? 'on' : ''}" data-lg="${v}">${t}</button>`).join('')}</div>
         <input id="rmBusca" placeholder="Buscar nome ou OM" value="${esc(F.busca)}" style="width:auto;flex:1;min-width:160px;padding:7px 10px">
@@ -87,7 +123,7 @@
         <tfoot>${lin('Esperado (R$ mil)', t => mil(t.esp), 'var(--info)')}${lin('Sem restrição (R$ mil)', t => mil(t.s), 'var(--ok)')}${lin('Com restrição (R$ mil)', t => mil(t.r), 'var(--warn)')}${lin('Total lançado (R$ mil)', t => mil((t.s || 0) + (t.r || 0)))}${lin('Medido menor que o pago', t => t.menor || '', 'var(--warn)')}${lin('Falta lançar', t => t.falta || '', 'var(--bad)')}</tfoot></table></div>
       <div class="rm-leg">${ORDEM_LEG.filter(k => (DOC.estados || {})[k]).map(k => { const E = est(k); return `<span title="${esc(E.desc)}"><i style="background:${esc(E.cor)};color:${esc(E.fonte)}">${esc(E.txt) || '&nbsp;'}</i>${esc(E.nome)}</span>`; }).join('')}</div>
       <p class="tip">Toque num dia para ver o detalhe. Valores em R$ pelo valor-hora do contrato; esperado pela jornada da escala do RHiD.</p>`;
-    EL.querySelectorAll('[data-lg]').forEach(b => b.onclick = () => { F.login = b.dataset.lg; render(); });
+    ligaSub(); EL.querySelectorAll('[data-lg]').forEach(b => b.onclick = () => { F.login = b.dataset.lg; render(); });
     const bu = EL.querySelector('#rmBusca'); bu.oninput = () => { F.busca = bu.value; clearTimeout(bu._t); bu._t = setTimeout(() => { render(); const n = EL.querySelector('#rmBusca'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
     EL.querySelector('#rmPend').onchange = e => { F.pend = e.target.checked; render(); };
     EL.querySelector('#rmMes').onchange = e => window.__rdoTrocarMes && window.__rdoTrocarMes(e.target.value);
