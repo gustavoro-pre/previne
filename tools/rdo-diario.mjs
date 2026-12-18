@@ -240,6 +240,13 @@ if (MODO === 'fechar') {
   P.semRegistro = (P.semRegistro || []).filter(x => x.data >= addDia(DIA, -30) && !ok.has(kk(x))).concat(D.semReg.map(x => ({ ...x, atualizadoEm: DIA })));
   await salvar('rdo-diario-pendencias.json', P); await salvar('rdo-diario-lancados.json', H); await salvar('rdo-diario-de-acordo.json', AC);
   await salvar('lote-espelho-diario.json', { pessoas: espelho });
+  // rascunho do de acordo em texto (nunca enviado pelo robô; só com o ok do Gustavo)
+  { const por = new Map(); for (const f of AC.itens) { const l = por.get(f.nome) || []; l.push(f); por.set(f.nome, l); }
+    const linhas = [...por.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([n, l]) => `${n}: ${l.sort((a, b) => a.data.localeCompare(b.data)).map(f => `${f.data.slice(8, 10)}/${f.data.slice(5, 7)} (${f.rds})`).join(', ')}.`);
+    const txt = ['RASCUNHO, NÃO ENVIADO. Só sai com o ok do Gustavo.', 'Para: medicaoamsf@arcelormittal.com (quem tem ponto no RHiD) · Cc: adm@previneeletrica.com.br', 'Sem ponto no RHiD (abono ou falta): deixar sem destinatário.', '',
+      'Assunto: De acordo - apontamentos com restrição de catraca (catraca off-line)', '', 'Prezados,', '', 'Seguem os apontamentos lançados com restrição de catraca off-line, conforme as folhas de ponto em anexo, para o de acordo:', '', ...linhas, '',
+      'Folhas de ponto: arquivos folha-<PN>-<data>.pdf nesta mesma pasta.', '', 'Atenciosamente,', 'Gustavo'].join('\n');
+    await salvarRestrito('Rascunho de acordo (robo).txt', txt, 'text/plain'); }
   fs.writeFileSync('/tmp/espelho-n.txt', String(espelho.length));
   // planilha (Excel) na pasta restrita
   const ExcelJS = (await import('exceljs')).default; const wb = new ExcelJS.Workbook();
