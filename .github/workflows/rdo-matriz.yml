@@ -1,9 +1,19 @@
-# Grava a Matriz RDO do mês (aba do Financeiro) no Firestore, a partir do JSON na pasta restrita do Drive.
-# Manual por enquanto; o log mostra só contagens (repositório público).
+# Matriz RDO do mês (aba do Financeiro) no Firestore.
+# Todo dia, quando o lançamento diário termina: marca na matriz o que o robô lançou e as pendências, e troca a
+# lista "Erros para lançar" pela planilha única do robô (tools/rdo-matriz-dia.mjs).
+# Manual: grava a matriz inteira a partir do JSON na pasta restrita do Drive (tools/rdo-matriz-gravar.mjs).
+# O log mostra só contagens (repositório público).
 name: rdo-matriz
 on:
+  workflow_run:
+    workflows: ["Portal RDO: lançamento diário (dia anterior, 4200 e 4300)"]
+    types: [completed]
   workflow_dispatch:
     inputs:
+      modo:
+        description: 'dia = atualiza com o lançamento diário; inteira = grava o JSON da pasta restrita'
+        required: true
+        default: 'inteira'
       arquivo:
         description: 'Nome do JSON na pasta restrita (ex.: matriz-2026-12.json)'
         required: true
@@ -24,5 +34,9 @@ jobs:
           node-version: '20'
       - name: Dependências
         run: cd tools && npm init -y >/dev/null && npm install googleapis@144 firebase-admin@12 --no-audit --no-fund >/dev/null
-      - name: Gravar matriz
+      - name: Atualizar com o lançamento diário
+        if: github.event_name == 'workflow_run' || github.event.inputs.modo == 'dia'
+        run: cd tools && GRAVAR="${{ github.event.inputs.gravar || '1' }}" node rdo-matriz-dia.mjs
+      - name: Gravar a matriz inteira
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.modo != 'dia'
         run: cd tools && RESTRITO="${{ github.event.inputs.arquivo }}" GRAVAR="${{ github.event.inputs.gravar }}" node rdo-matriz-gravar.mjs

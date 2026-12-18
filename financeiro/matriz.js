@@ -61,14 +61,55 @@
   }
 
   function subTabs() {
-    const d = (DOC.erros || []).reduce((a, e) => a + (e.dias || []).length, 0);
+    const d = DOC.pend ? (DOC.pend.linhas || []).length : (DOC.erros || []).reduce((a, e) => a + (e.dias || []).length, 0);
     const nh = ((DOC.he || {}).itens || []).length, nf = (DOC.fora || []).length;
     const T = [['mat', 'Matriz'], ['err', 'Erros para lançar' + (d ? ' (' + d + ' dias)' : '')], ['he', 'Conferência de HE' + (nh ? ' (' + nh + ')' : '')], ['fora', 'Tempo fora da roleta' + (nf ? ' (' + nf + ')' : '')]];
     return `<div class="seg" style="margin-bottom:12px;flex-wrap:wrap">${T.map(([k, t]) => `<button type="button" data-sub="${k}" class="${F.sub === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
   }
   function ligaSub() { EL.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { F.sub = b.dataset.sub; render(); }); }
 
+  /* Erros para lançar: a planilha única de pendências inteira (o robô atualiza toda manhã), agrupada por motivo */
+  const GRP = [
+    ['contrato', 'Contrato do cadastro diferente do contrato da OM', 'portal', 'Cadastro (RH)', m => /contrato do cadastro/.test(m)],
+    ['trein', 'Restrição de treinamento ou habilidade no cadastro', 'portal', 'Cadastro (RH e Segurança)', m => /treinamento|habilidade/.test(m)],
+    ['cad', 'Cadastro a alterar (OM certa ainda não liberada)', 'portal', 'Gustavo', m => /altera[çc][ãa]o do cadastro|cadastro a alterar/.test(m)],
+    ['pn', 'Sem PN no cadastro: não dá para consultar a catraca', 'portal', 'Cadastro (RH)', (m, f) => /sem pn/.test(m + ' ' + f)],
+    ['recusa', 'O portal recusou no lançamento', 'portal', 'Gustavo', m => /portal n[ãa]o lan[çc]ou|portal recusa/.test(m)],
+    ['restr', 'Deu restrição: decidir se lança', 'portal', 'Gustavo', m => /deu restri[çc][ãa]o/.test(m)],
+    ['ponta', 'Catraca com só uma ponta', 'dado', 'Robô, na próxima leitura do ponto', m => /ponta|s[óo] a entrada|s[óo] entrada|s[óo] com a sa[íi]da|dia curto/.test(m)],
+    ['sexta', 'Catraca sem registro em 11/12', 'dado', 'Robô, na próxima roleta', m => /sexta 11\/12/.test(m)],
+    ['semnada', 'Sem catraca e sem ponto', 'dado', 'RH, no ponto', m => /sem catraca e sem (batida|ponto)/.test(m)],
+    ['semcat', 'Sem catraca, ponto ainda não atualizado', 'dado', 'Robô, na próxima leitura do ponto', m => /sem registro na catraca/.test(m)],
+    ['outro', 'Outros motivos', 'dado', '', () => true]];
+  const grp = x => { const m = String(x.motivo || '').toLowerCase(), f = String(x.oQueFalta || '').toLowerCase(); return GRP.find(g => g[4](m, f)); };
+  const dBr = d => /^\d{4}-\d\d-\d\d/.test(String(d || '')) ? String(d).slice(8, 10) + '/' + String(d).slice(5, 7) : String(d || '');
   function renderErros() {
+    if (!DOC.pend) return renderErrosAntigo();
+    const PD = DOC.pend, cod = {}; (DOC.pessoas || []).forEach(p => { cod[p.nome] = p.cod; });
+    const ok = x => passa({ nome: x.nome, om: x.om, login: x.mat });
+    const L = (PD.linhas || []).filter(ok).map(x => Object.assign({ _g: grp(x) }, x)).sort((a, b) => GRP.indexOf(a._g) - GRP.indexOf(b._g) || String(a.nome).localeCompare(String(b.nome)) || String(a.data).localeCompare(String(b.data)));
+    const tot = L.reduce((a, x) => a + (+x.esperado || 0), 0);
+    const cab = '<tr><th>Funcionário</th><th>Matrícula</th><th>OM</th><th>Data</th><th>Catraca</th><th>Ponto (RHiD)</th><th>Motivo</th><th>O que falta</th><th class="n">Esperado</th><th>Quem resolve</th></tr>';
+    const lin = x => `<tr><td>${esc(x.nome)}</td><td class="n">${esc(cod[x.nome] || '')}<br><span class="t2">${esc(x.mat)}</span></td><td><span class="code">${esc(x.om)}</span></td><td>${esc(dBr(x.data))}</td><td>${esc(x.cat || '–')}</td><td>${esc(x.ponto || '–')}</td><td>${esc(x.motivo)}</td><td>${esc(x.oQueFalta || '')}</td><td class="n">${x.esperado ? brl(+x.esperado) : '–'}</td><td>${esc(x._g ? x._g[3] : '')}</td></tr>`;
+    let corpo = '';
+    for (const [tipo, tt] of [['portal', 'O portal recusa ou o cadastro impede'], ['dado', 'Falta dado da catraca ou do ponto']]) {
+      const S = L.filter(x => x._g[2] === tipo); if (!S.length) continue;
+      corpo += `<h3>${tt} · ${S.length} ${S.length === 1 ? 'dia' : 'dias'}</h3><div class="tbwrap"><table class="tb"><thead>${cab}</thead><tbody>`;
+      for (const g of GRP.filter(g => g[2] === tipo)) { const G = S.filter(x => x._g === g); if (!G.length) continue;
+        const e = G.reduce((a, x) => a + (+x.esperado || 0), 0);
+        corpo += `<tr class="rm-eg"><td colspan="10">${esc(g[1])}<small>${new Set(G.map(x => x.nome)).size} ${new Set(G.map(x => x.nome)).size === 1 ? 'pessoa' : 'pessoas'}, ${G.length} ${G.length === 1 ? 'dia' : 'dias'}${e ? ', esperado ' + brl(e) : ''}</small></td></tr>` + G.map(lin).join(''); }
+      corpo += '</tbody></table></div>';
+    }
+    const FA = (PD.falta || []).filter(ok);
+    if (FA.length) corpo += `<h3>Falta ou abono no ponto (não lançar) · ${FA.length} ${FA.length === 1 ? 'dia' : 'dias'}</h3><div class="tbwrap"><table class="tb"><thead><tr><th>Funcionário</th><th>Matrícula</th><th>OM</th><th>Data</th><th>Catraca</th><th>Ponto (RHiD)</th><th>Motivo</th><th>O que falta</th></tr></thead><tbody>` +
+      FA.map(x => `<tr><td>${esc(x.nome)}</td><td class="n">${esc(cod[x.nome] || '')}<br><span class="t2">${esc(x.mat)}</span></td><td><span class="code">${esc(x.om)}</span></td><td>${esc(dBr(x.data))}</td><td>${esc(x.cat || '–')}</td><td>${esc(x.ponto || '–')}</td><td>${esc(x.motivo)}</td><td>${esc(x.oQueFalta || '')}</td></tr>`).join('') + '</tbody></table></div>';
+    const FR = PD.foraRegra || [];
+    if (FR.length && !F.login && !F.busca) corpo += `<h3>Fora por regra sua · ${FR.length}</h3><div class="tbwrap"><table class="tb"><thead><tr><th>Item</th><th>Motivo</th></tr></thead><tbody>` + FR.map(x => `<tr><td>${esc(x.item)}</td><td>${esc(x.motivo)}</td></tr>`).join('') + '</tbody></table></div>';
+    EL.innerHTML = `<div class="card"><div class="ct">Erros para lançar</div><p class="cs" style="margin-top:6px">A planilha única de pendências inteira, agrupada por motivo: ${L.length} ${L.length === 1 ? 'dia' : 'dias'} sem lançamento${tot ? ', esperado ' + brl(tot) + ' pela escala' : ''}. ${esc(PD.fonte || '')}.</p></div>${subTabs()}${filtroBarra()}${corpo || '<div class="empty">Nada pendente com esse filtro.</div>'}`;
+    ligaFiltro();
+  }
+
+  function renderErrosAntigo() {
     const b = F.busca.trim().toLowerCase();
     const E = (DOC.erros || []).filter(e => (!F.login || e.login === F.login) && (!b || (e.nome + ' ' + e.om + ' ' + e.cod).toLowerCase().includes(b)));
     const G = DOC.errosGrupos || [];

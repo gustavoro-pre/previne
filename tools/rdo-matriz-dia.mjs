@@ -1,0 +1,84 @@
+// PREVINE · Atualiza a Matriz RDO do mês (rdo_matriz/{AAAA-MM}, aba do Financeiro) com o que o lançamento diário fez.
+// Roda depois do rdo-diario. Lê da pasta restrita do Drive: rdo-diario-lancados.json (o que o robô lançou) e
+// rdo-diario-pendencias.json (planilha única de pendências). Marca na matriz os dias lançados (verde ou com restrição),
+// os dias pendentes (falta lançamento) e troca a lista de "Erros para lançar" pela planilha única atual.
+// O log mostra só contagens (repositório público).
+import admin from 'firebase-admin';
+import { lerRestrito } from './rdo-comum.mjs';
+
+const sa = JSON.parse(process.env.FIREBASE_SA || '{}');
+if (!sa.project_id) { console.log('Segredo FIREBASE_SA não configurado.'); process.exit(0); }
+admin.initializeApp({ credential: admin.credential.cert(sa) });
+const db = admin.firestore();
+const GRAVAR = process.env.GRAVAR !== '0';
+
+const hojeBR = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+const ontem = new Date(Date.parse(hojeBR + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10);
+const MES = process.env.MES || ontem.slice(0, 7);
+const nk = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+const J = async n => { const t = await lerRestrito(n); if (!t) return null; try { return typeof t === 'string' ? JSON.parse(t) : t; } catch { return null; } };
+const brl = v => 'R$ ' + (+v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const LANC = new Set(['OK', 'OKN', 'MP', 'RP', 'R']);
+const ABERTO = new Set(['FUT', 'X', 'SR', 'NL']);
+
+const ref = db.doc('rdo_matriz/' + MES); const snap = await ref.get();
+if (!snap.exists) { console.log('Sem matriz de ' + MES + ' no Firestore; nada a atualizar.'); process.exit(0); }
+const M = snap.data();
+const H = (await J('rdo-diario-lancados.json')) || { itens: [] };
+const P = await J('rdo-diario-pendencias.json');
+
+const porNomeOm = new Map(), porNome = new Map();
+for (const p of M.pessoas || []) { porNomeOm.set(nk(p.nome) + '|' + p.om, p); if (!porNome.has(nk(p.nome))) porNome.set(nk(p.nome), p); }
+const acha = x => porNomeOm.get(nk(x.nome) + '|' + String(x.om || '')) || porNome.get(nk(x.nome));
+const dia = d => String(+String(d).slice(8, 10));
+const espDe = (p, d) => { const c = p.d[d] || {}; if (c.esp) return c.esp; for (const k of [d - 7, d - 14, d + 7]) { const o = (p.d || {})[String(k)]; if (o && o.esp) return o.esp; } return undefined; };
+const desde = String(M.geradoEm || '');
+const c = { lancados: 0, somados: 0, pendentes: 0, naoAchados: 0, conferir: 0 };
+
+// 1) o que o robô lançou (soma os RDS do mesmo dia)
+const grupos = new Map();
+for (const x of H.itens || []) {
+  if (!x.rds || String(x.data || '').slice(0, 7) !== MES) continue;
+  const p = acha(x); if (!p) { c.naoAchados++; continue; }
+  const k = p.nome + '|' + p.om + '|' + x.data; const g = grupos.get(k) || { p, data: x.data, itens: [] }; g.itens.push(x); grupos.set(k, g);
+}
+for (const g of grupos.values()) {
+  const d = dia(g.data); const cel = g.p.d[d] || (g.p.d[d] = { e: 'FUT' });
+  const novos = LANC.has(cel.e) ? g.itens.filter(x => String(x.em || '') > desde) : g.itens;
+  if (!novos.length) continue;
+  const base = LANC.has(cel.e) ? { s: +cel.s || 0, r: +cel.r || 0, med: +cel.med || 0 } : { s: 0, r: 0, med: 0 };
+  for (const x of novos) { if (x.restricao) base.r += +x.valor || 0; else base.s += +x.valor || 0; base.med += +x.min || 0; }
+  const restr = base.r > 0;
+  const esp = espDe(g.p, +d);
+  g.p.d[d] = Object.assign({ e: restr ? (base.s > 0 ? 'R' : 'R') : 'OK', n: `${brl(base.s + base.r)}. Lançado pelo robô (${novos.map(x => x.rds).join(', ')})${restr ? ', com restrição pelo ponto' : ''}. Comparação com o ponto do RHiD na próxima leitura.`, med: base.med }, base.s ? { s: +base.s.toFixed(2) } : {}, base.r ? { r: +base.r.toFixed(2) } : {}, esp ? { esp } : {});
+  LANC.has(cel.e) ? c.somados++ : c.lancados++;
+}
+// 2) pendências do robô: dia sem lançamento vira "falta lançamento" com o motivo
+let ate = String(M.dadosAte || '');
+for (const x of (P && P.itens) || []) {
+  if (String(x.data || '').slice(0, 7) !== MES) continue;
+  const p = acha(x); if (!p) { c.naoAchados++; continue; }
+  const d = dia(x.data); const cel = p.d[d] || { e: 'FUT' };
+  if (!ABERTO.has(cel.e)) continue;
+  const esp = x.esperado || espDe(p, +d);
+  p.d[d] = Object.assign({ e: 'X', n: `${x.motivo || 'Pendente'}${x.oQueFalta ? '. ' + x.oQueFalta : ''}` }, esp ? { esp } : {}); c.pendentes++;
+}
+for (const x of [...(H.itens || []), ...((P && P.itens) || [])]) if (String(x.data || '').slice(0, 7) === MES && x.data > ate) ate = x.data;
+// 3) dias que já passaram e seguem em branco: folga se a semana anterior era folga; senão "ainda não conferido"
+for (const p of M.pessoas || []) for (let k = 1; k <= +ate.slice(8, 10); k++) { const o = p.d[String(k)]; if (o && o.e === 'FUT') { const ant = p.d[String(k - 7)]; if (ant && (ant.e === 'FG' || ant.e === 'DS')) { p.d[String(k)] = { e: ant.e }; continue; } const esp = espDe(p, k); p.d[String(k)] = Object.assign({ e: 'NL', n: 'O robô ainda não conferiu este dia' }, esp ? { esp } : {}); c.conferir++; } }
+// 4) totais por dia (o rodapé e os indicadores da tela somam as células; aqui só o resumo)
+const dias = {};
+for (const p of M.pessoas || []) for (const [k, o] of Object.entries(p.d || {})) { const t = dias[k] || (dias[k] = { s: 0, r: 0, esp: 0, falta: 0, menor: 0 }); t.s += +o.s || 0; t.r += +o.r || 0; t.esp += +o.esp || 0; if (o.e === 'X') t.falta++; if (o.e === 'MP' || o.e === 'RP') t.menor++; }
+for (const t of Object.values(dias)) { t.s = +t.s.toFixed(2); t.r = +t.r.toFixed(2); t.esp = +t.esp.toFixed(2); }
+M.dias = dias; M.dadosAte = ate; M.geradoEm = new Date().toISOString();
+// 5) Erros para lançar = planilha única do robô (a falta/abono e o "fora por regra" seguem os da última montagem)
+if (P && Array.isArray(P.itens)) {
+  M.pend = Object.assign({}, M.pend || {}, { linhas: P.itens.map(x => ({ nome: x.nome, mat: String(x.mat || ''), om: String(x.om || ''), data: x.data, cat: x.cat || '–', ponto: x.ponto || '–', motivo: x.motivo || '', oQueFalta: x.oQueFalta || '', esperado: x.esperado ?? null })),
+    fonte: 'Planilha única de pendências do robô, atualizada em ' + new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 16).replace(/(\d{4})-(\d\d)-(\d\d)T/, '$3/$2 às ') });
+}
+const bytes = Buffer.byteLength(JSON.stringify(M));
+console.log(`Matriz ${MES}: ${c.lancados} dias lançados novos, ${c.somados} somados, ${c.pendentes} pendentes marcados, ${c.conferir} a conferir, ${c.naoAchados} fora da matriz; pendências ${(M.pend && M.pend.linhas || []).length}; dados até ${ate}; ${bytes} bytes`);
+if (bytes > 950000) { console.log('Documento grande demais; nada gravado.'); process.exit(1); }
+if (!GRAVAR) { console.log('Só conferência (GRAVAR=0): nada gravado.'); process.exit(0); }
+await ref.set(M);
+console.log('Gravado rdo_matriz/' + MES);
