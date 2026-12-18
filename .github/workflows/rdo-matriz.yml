@@ -1,0 +1,28 @@
+# Grava a Matriz RDO do mês (aba do Financeiro) no Firestore, a partir do JSON na pasta restrita do Drive.
+# Manual por enquanto; o log mostra só contagens (repositório público).
+name: rdo-matriz
+on:
+  workflow_dispatch:
+    inputs:
+      arquivo:
+        description: 'Nome do JSON na pasta restrita (ex.: matriz-2026-12.json)'
+        required: true
+        default: 'matriz-2026-12.json'
+      gravar:
+        description: '1 grava no Firestore; 0 só confere'
+        required: true
+        default: '1'
+jobs:
+  gravar:
+    runs-on: ubuntu-latest
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Dependências
+        run: cd tools && npm init -y >/dev/null && npm install googleapis@144 firebase-admin@12 --no-audit --no-fund >/dev/null
+      - name: Gravar matriz
+        run: cd tools && RESTRITO="${{ github.event.inputs.arquivo }}" GRAVAR="${{ github.event.inputs.gravar }}" node rdo-matriz-gravar.mjs

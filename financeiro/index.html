@@ -204,13 +204,13 @@ main{padding-bottom:40px}
 <body>
 <header><div class="hwrap">
   <div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3a2a00" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
-  <div><div class="htitle">Resumo financeiro</div><div class="hsub">Rotina diária do Conta Azul: lançamentos, vencimentos, alertas e aprovações</div></div>
+  <div><div class="htitle">Resumo financeiro</div><div class="hsub">Rotina diária do Conta Azul, aprovações e matriz de lançamentos do Portal RDO</div></div>
   <div class="conn" id="conn">Conectando…</div>
   <button id="tovoltar" type="button" title="Voltar à página anterior" onclick="(function(){var e=new CustomEvent('prev-voltar',{cancelable:true});if(!window.dispatchEvent(e))return;if(history.length>1)history.back();else location.href='../';})()">‹ Voltar</button><a id="toportal" href="../" title="Voltar ao portal PREVINE">⌂ Portal</a>
   <button id="usermenu" hidden type="button"><b></b><span>Sair</span></button>
 </div></header>
 <main>
-  <div class="seg" id="seg"><button data-tab="hoje" class="on">Resumo do dia</button><button data-tab="aprov">Aprovações</button><button data-tab="hist">Histórico</button></div>
+  <div class="seg" id="seg"><button data-tab="hoje" class="on">Resumo do dia</button><button data-tab="aprov">Aprovações</button><button data-tab="hist">Histórico</button><button data-tab="mat">Matriz RDO</button></div>
   <div id="body"></div>
 </main>
 <div class="modal" id="modal" hidden><div class="sheet" id="sheet"></div></div>
@@ -223,6 +223,7 @@ window.claude = { use: n => new Promise(r => { const go = () => window.__fbUse ?
 </script>
 <script type="module" src="../fb.js"></script>
 <script src="../rel.js?v=4" defer></script>
-<script src="fin.js?v=1" defer></script>
+<script src="matriz.js?v=4" defer></script>
+<script src="fin.js?v=2" defer></script>
 </body>
 </html>

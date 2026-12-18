@@ -114,6 +114,8 @@ service cloud.firestore {
     // resumo da rotina financeira diária e itens que aguardam o OK do Gustavo
     match /fin_resumo/{id} { allow read, create, update: if tem(['admin', 'gestao', 'gerente']); }
     match /fin_aprov/{id} { allow read, create, update: if tem(['admin', 'gestao', 'gerente']); }
+    // matriz de lançamentos do Portal RDO: só o robô grava (conta de serviço); leitura igual ao Resumo financeiro
+    match /rdo_matriz/{id} { allow read: if tem(['admin', 'gestao', 'gerente']); }
     // boletins lidos do Drive (gravados pelo GitHub); o portal só marca o que foi lançado
     match /bm_import/{id} { allow read, update: if tem(['admin', 'gestao', 'gerente']); }
     match /hh_import/{id} { allow read: if tem(['admin', 'gestao', 'gerente']); }
