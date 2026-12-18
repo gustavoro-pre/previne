@@ -188,7 +188,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
   <div id="onb"></div>
   <div class="kpis" id="kpis"></div>
   <div id="p-tr-wrap"><h3>Treinamentos vencidos ou vencendo (60 dias)</h3><div id="p-tr" class="list"></div></div>
-  <div id="p-sep-wrap" class="hidden"><h3>Separar EPI · funcionários em mobilização</h3><p class="note" style="margin-top:0">Lista gerada pela Admissão com o kit de cada função. Marque o que já separou e o que está faltando. Quem tem ASO apto (liberado) aparece primeiro.</p><div id="p-sep-res" class="note" style="margin:0 0 6px"></div><div class="actions" style="margin:0 0 8px;justify-content:flex-start"><button class="btn sm ghost" id="sep-lista" type="button">Lista para o almoxarifado separar</button><button class="btn sm ghost" id="sep-resumo" type="button">Resumo por EPI e tamanho</button><button class="btn sm primary" id="sep-compra" type="button">Lista para comprar o que falta</button></div><div id="p-sep" class="list"></div></div>
+  <div id="p-sep-wrap" class="hidden"><h3>Separar EPI · funcionários em mobilização</h3><p class="note" style="margin-top:0">Lista gerada pela Admissão com o kit de cada função. Marque o que já separou e o que está faltando. Quem tem ASO apto (liberado) aparece primeiro.</p><div id="p-sep-res" class="note" style="margin:0 0 6px"></div><div class="actions" style="margin:0 0 8px;justify-content:flex-start"><button class="btn sm ghost" id="sep-lista" type="button">Lista para o almoxarifado separar</button><button class="btn sm ghost" id="sep-resumo" type="button">Resumo por EPI e tamanho</button><button class="btn sm primary" id="sep-compra" type="button">Lista para comprar o que falta</button></div><div class="actions" style="margin:0 0 8px;justify-content:flex-start;align-items:center"><label for="sep-f" style="margin:0">Funcionário</label><select id="sep-f" style="max-width:340px"><option value="">Todos</option></select><button class="btn sm ghost" id="sep-um" type="button" disabled>Baixar lista do funcionário</button></div><div id="p-sep" class="list"></div></div>
   <div id="p-aut-wrap"><h3>Autorizações de EPI pendentes</h3><div id="p-aut" class="list"></div></div>
   <h3>Cautelas de ferramentas em atraso</h3>
   <div id="p-atraso" class="list"></div>
@@ -555,6 +555,26 @@ function kitsIncompletos() {
 function kpi(t, n, k, s) { return `<div class="kpi ${k || ''}"><div class="n">${n}</div><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`; }
 /* separação de EPI da mobilização (pedidos criados pela Admissão em epi_separacao) */
 const podeSep = () => ['admin', 'gerente', 'gestao', 'almox', 'tst'].includes(papelAtual());
+/* tamanho de cada EPI da mobilização: vem da ficha do candidato na Admissão (camisa, calça, calçado); se faltar lá, do cadastro do funcionário.
+   EPI que não usa esses tamanhos (capacete, óculos, protetor, luva…) fica com "—". */
+const tamTipo = p => { const n = norm(p.nome); return /botina|bota|calcad|sapato/.test(n) ? 'tamCalcado' : /calca/.test(n) ? 'tamCalca' : /blusa|blusao|camisa|camiseta|jaleco|japona|jaqueta|uniforme|macacao/.test(n) ? 'tamCamisa' : ''; };
+function sepTam(p, x) { const k = tamTipo(p || {}); if (!k) return { usa: false, t: '' }; let v = str(x[k]).trim();
+  if (!v) { const f = (S.func || []).find(f => f.ativo !== false && norm(f.nome) === norm(x.nome)); if (f) v = str(f[k] || (k === 'tamCamisa' ? f.tamRoupa : '')).trim(); }
+  return { usa: true, t: v }; }
+const sepTamTxt = (p, x, vazio) => { const r = sepTam(p, x); return r.usa ? (r.t || vazio || 'sem tamanho') : '—'; };
+const sepTamHtml = (p, x) => { const r = sepTam(p, x); return !r.usa ? '<span class="t2" title="Este EPI não usa o tamanho da ficha">—</span>' : r.t ? `<b>${esc(r.t)}</b>` : '<span class="badge b-bad" title="O candidato não informou o tamanho na Admissão">sem tamanho</span>'; };
+function sepTamFicha(x) { const g = n => sepTam({ nome: n }, x).t || '—'; return `camisa ${g('camisa')} · calça ${g('calca')} · calçado ${g('botina')}`; }
+/* lista de EPI de um funcionário da mobilização (todos os itens do kit, com tamanho e situação) */
+function sepBaixar(id) {
+  const x = (S.sep || []).find(y => y.id === id); if (!x) return; const k = S.kits.find(k => !k.adicional && kitFuncs(k).includes(norm(x.funcao))); const m = x.marc || {};
+  if (!k || !(k.epis || []).length) return toast('A função ' + (x.funcao || '') + ' não tem kit de EPI cadastrado.', 'bad');
+  const rows = [['EPI', 'CA', 'Tamanho', 'Qtd', 'Em estoque', 'Situação', 'Separado (visto)']];
+  k.epis.forEach(e => { const p = S.epis.find(y => y.id === e.epiId) || {}; const q = num(e.qtd) || 1; const est = p.id ? totalEpi(p) : '';
+    rows.push([p.nome || 'EPI removido do cadastro', p.ca || '', sepTamTxt(p, x), q, est === '' ? '—' : est, m[e.epiId] === 'ok' ? 'Separado' : m[e.epiId] === 'falta' ? 'Falta (marcado pelo almoxarifado)' : p.id && est >= q ? 'Separar' : 'Estoque insuficiente', '']); });
+  const nome = str(x.nome).trim();
+  saveCSV('epi_funcionario_' + norm(nome).replace(/[^a-z0-9]+/g, '_') + '_' + todayStr() + '.csv', rows, { titulo: 'Lista de EPI para separar – ' + nome, arquivo: 'Lista de EPI - ' + nome,
+    nota: [nome, x.funcao, x.area, 'Tamanhos: ' + sepTamFicha(x), x.asoApto ? 'Liberado (ASO apto)' : 'Aguardando ASO', x.inicioPrevisto ? 'EPIs até ' + fmtD(x.inicioPrevisto) : ''].filter(Boolean).join(' · ') });
+}
 /* consolida a mobilização: o que cada pessoa precisa × o que tem no estoque → lista de separação e lista de compra */
 function sepConsolida() {
   const L = (S.sep || []).filter(x => x.status === 'aberto'); const pessoas = []; const semKit = []; const porEpi = new Map();
@@ -562,7 +582,7 @@ function sepConsolida() {
     if (!k || !(k.epis || []).length) { semKit.push(x); return; }
     k.epis.forEach(e => { if (m[e.epiId] === 'ok') return; const p = S.epis.find(y => y.id === e.epiId) || {}; const q = num(e.qtd) || 1;
       pessoas.push({ x, p, q, kit: str(k.nome).replace(/^OS\s+/i, ''), marcFalta: m[e.epiId] === 'falta' });
-      const g = porEpi.get(e.epiId) || { p, need: 0, nomes: [], marcFalta: false }; g.need += q; g.nomes.push(str(x.nome).split(' ')[0] + (q > 1 ? ' (' + q + ')' : '')); if (m[e.epiId] === 'falta') g.marcFalta = true; porEpi.set(e.epiId, g); }); });
+      const g = porEpi.get(e.epiId) || { p, need: 0, nomes: [], marcFalta: false, tams: new Map() }; g.need += q; const tt = sepTam(p, x); if (tt.usa) { const kk = tt.t || 'sem tamanho'; g.tams.set(kk, (g.tams.get(kk) || 0) + q); } g.nomes.push(str(x.nome).split(' ')[0] + (q > 1 ? ' (' + q + ')' : '')); if (m[e.epiId] === 'falta') g.marcFalta = true; porEpi.set(e.epiId, g); }); });
   const compra = [...porEpi.entries()].map(([id, g]) => { const est = g.p.id ? totalEpi(g.p) : 0; return { id, g, est, falta: Math.max(0, g.need - est) }; }).filter(c => c.falta > 0 || c.g.marcFalta).sort((a, b) => str(a.g.p.nome).localeCompare(str(b.g.p.nome), 'pt'));
   return { L, pessoas, compra, semKit };
 }
@@ -571,36 +591,40 @@ function sepListas() {
   if (res) res.innerHTML = `${C.L.length} em mobilização · ${C.pessoas.length} item(ns) de EPI ainda sem separar · ${C.compra.length ? `<b style="color:var(--bad)">${C.compra.length} EPI(s) com falta de estoque para comprar</b>` : '<b style="color:var(--ok)">estoque cobre tudo</b>'}${C.semKit.length ? ` · <b style="color:var(--bad)">${C.semKit.length} função(ões) sem kit</b>` : ''}`;
   const b1 = $('#sep-lista'), b2 = $('#sep-compra'), b3 = $('#sep-resumo');
   if (b3) b3.onclick = () => { if (!C.pessoas.length) return toast('Nada para separar: tudo já foi separado.', 'ok');
-    const tamDe = (p, x) => { const n = norm(p.nome); return /botina|bota|calcad/.test(n) ? str(x.tamCalcado) : /blusa|blusao|camisa|jaleco/.test(n) ? str(x.tamCamisa) : /calca/.test(n) ? str(x.tamCalca) : ''; };
     const gr = new Map();
-    C.pessoas.forEach(({ x, p, q, kit }) => { const t = tamDe(p, x) || (tamDe(p, { tamCalcado: 'x', tamCamisa: 'x', tamCalca: 'x' }) ? 'sem tamanho informado' : '—'); const id = p.id || p.nome; const g = gr.get(id) || { p, linhas: new Map(), total: 0 }; const k2 = kit + '|' + t; g.linhas.set(k2, { kit, t, q: ((g.linhas.get(k2) || {}).q || 0) + q }); g.total += q; gr.set(id, g); });
+    C.pessoas.forEach(({ x, p, q, kit }) => { const t = sepTamTxt(p, x, 'sem tamanho informado'); const id = p.id || p.nome; const g = gr.get(id) || { p, linhas: new Map(), total: 0 }; const k2 = kit + '|' + t; g.linhas.set(k2, { kit, t, q: ((g.linhas.get(k2) || {}).q || 0) + q }); g.total += q; gr.set(id, g); });
     const rows = [['EPI', 'CA', 'Kit / função', 'Tamanho', 'Quantidade', 'Total do EPI', 'Em estoque', 'Falta comprar']];
     [...gr.values()].sort((a, b) => str(a.p.nome).localeCompare(str(b.p.nome), 'pt')).forEach(g => { const est = g.p.id ? totalEpi(g.p) : 0;
       [...g.linhas.values()].sort((a, b) => a.kit.localeCompare(b.kit, 'pt') || String(a.t).localeCompare(String(b.t), 'pt', { numeric: true })).forEach((l, i) => rows.push([g.p.nome || 'EPI removido do cadastro', g.p.ca || '', l.kit, l.t, l.q, i ? '' : g.total, i ? '' : est, i ? '' : Math.max(0, g.total - est)])); });
     saveCSV('resumo_epi_tamanho_' + todayStr() + '.csv', rows, { titulo: 'Resumo de EPI por função e tamanho – mobilização', arquivo: 'Resumo de EPI por tamanho' }); };
   if (b1) b1.onclick = () => { if (!C.pessoas.length) return toast('Nada para separar: tudo já foi separado.', 'ok');
-    const rows = [['Funcionário', 'Função', 'Liberado (ASO apto)', 'EPI', 'CA', 'Qtd', 'Estoque', 'Situação', 'Separado (visto)']];
-    C.pessoas.slice().sort((a, b) => (b.x.asoApto - a.x.asoApto) || str(a.x.nome).localeCompare(str(b.x.nome), 'pt')).forEach(({ x, p, q }) => rows.push([x.nome, x.funcao, x.asoApto ? 'Sim' : 'Aguardando ASO', p.nome || 'EPI removido do cadastro', p.ca || '', q, p.id ? totalEpi(p) : '—', p.id && totalEpi(p) >= q ? 'Separar' : 'Estoque insuficiente', '']));
-    C.semKit.forEach(x => rows.push([x.nome, x.funcao, x.asoApto ? 'Sim' : 'Aguardando ASO', 'FUNÇÃO SEM KIT DE EPI (cadastrar em Cadastros → Kits)', '', '', '', '', '']));
+    const rows = [['Funcionário', 'Função', 'Liberado (ASO apto)', 'EPI', 'CA', 'Tamanho', 'Qtd', 'Estoque', 'Situação', 'Separado (visto)']];
+    C.pessoas.slice().sort((a, b) => (b.x.asoApto - a.x.asoApto) || str(a.x.nome).localeCompare(str(b.x.nome), 'pt')).forEach(({ x, p, q }) => rows.push([x.nome, x.funcao, x.asoApto ? 'Sim' : 'Aguardando ASO', p.nome || 'EPI removido do cadastro', p.ca || '', sepTamTxt(p, x), q, p.id ? totalEpi(p) : '—', p.id && totalEpi(p) >= q ? 'Separar' : 'Estoque insuficiente', '']));
+    C.semKit.forEach(x => rows.push([x.nome, x.funcao, x.asoApto ? 'Sim' : 'Aguardando ASO', 'FUNÇÃO SEM KIT DE EPI (cadastrar em Cadastros → Kits)', '', '', '', '', '', '']));
     saveCSV('lista_separacao_epi_' + todayStr() + '.csv', rows, { titulo: 'Lista de separação de EPI – mobilização', arquivo: 'Lista de separacao de EPI' }); };
   if (b2) b2.onclick = () => { if (!C.compra.length) return toast('Nenhuma falta: o estoque cobre toda a mobilização.', 'ok');
-    const rows = [['EPI', 'CA', 'Necessário', 'Em estoque', 'Comprar (mínimo)', 'Para quem']];
-    C.compra.forEach(c => rows.push([c.g.p.nome || 'EPI removido do cadastro', c.g.p.ca || '', c.g.need, c.est, Math.max(c.falta, c.g.marcFalta && !c.falta ? 1 : 0), c.g.nomes.join(', ') + (c.g.marcFalta ? ' · almoxarifado marcou falta' : '')]));
+    const rows = [['EPI', 'CA', 'Necessário', 'Tamanhos (qtd)', 'Em estoque', 'Comprar (mínimo)', 'Para quem']];
+    C.compra.forEach(c => rows.push([c.g.p.nome || 'EPI removido do cadastro', c.g.p.ca || '', c.g.need, [...c.g.tams].sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'pt', { numeric: true })).map(([t, q]) => t + ': ' + q).join(' · ') || '—', c.est, Math.max(c.falta, c.g.marcFalta && !c.falta ? 1 : 0), c.g.nomes.join(', ') + (c.g.marcFalta ? ' · almoxarifado marcou falta' : '')]));
     saveCSV('lista_compra_epi_' + todayStr() + '.csv', rows, { titulo: 'Lista de compra de EPI – mobilização', arquivo: 'Lista de compra de EPI' }); };
 }
 function renderSep() {
   const w = $('#p-sep-wrap'); if (!w) return;
   const L = (S.sep || []).filter(x => x.status === 'aberto').sort((a, b) => (b.asoApto - a.asoApto) || str(a.abertoEm).localeCompare(str(b.abertoEm)));
   w.classList.toggle('hidden', !L.length || !podeSep()); if (!L.length || !podeSep()) return;
-  $('#p-sep').innerHTML = L.map(x => {
+  const sf = $('#sep-f'); let fid = sf ? sf.value : ''; if (fid && !L.some(x => x.id === fid)) fid = '';
+  if (sf) { sf.innerHTML = `<option value="">Todos (${L.length})</option>` + L.slice().sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')).map(x => `<option value="${esc(x.id)}">${esc(x.nome)} · ${esc(x.funcao)}</option>`).join(''); sf.value = fid;
+    sf.onchange = () => renderSep(); }
+  const bu = $('#sep-um'); if (bu) { bu.disabled = !fid; bu.onclick = () => fid && sepBaixar(fid); }
+  $('#p-sep').innerHTML = L.filter(x => !fid || x.id === fid).map(x => {
     const k = S.kits.find(k => !k.adicional && kitFuncs(k).includes(norm(x.funcao))); const m = x.marc || {};
     const it = ((k && k.epis) || []).map(e => ({ e, p: S.epis.find(p => p.id === e.epiId) || {} }));
     const ok = it.filter(i => m[i.e.epiId] === 'ok').length, fal = it.filter(i => m[i.e.epiId] === 'falta').length;
     const st = !it.length ? '<span class="badge b-bad">Função sem kit de EPI</span>' : fal ? `<span class="badge b-bad">Falta ${fal}</span>` : ok === it.length ? '<span class="badge b-ok">Tudo separado</span>' : `<span class="badge b-warn">${ok}/${it.length} separados</span>`;
-    return `<div class="item" style="cursor:default;display:block"><div style="display:flex;gap:8px;align-items:flex-start"><div class="main" style="flex:1"><div class="t1">${esc(x.nome)} <span class="t2">· ${esc(x.funcao)}</span></div><div class="t2">${esc(x.area || '')}${x.abertoEm ? ' · admissão aberta em ' + fmtD(x.abertoEm) : ''}${x.inicioPrevisto ? ' · <b>EPIs até ' + fmtD(x.inicioPrevisto) + '</b>' : ''}</div></div><div class="side">${x.podeContratar ? '<span class="badge b-ok">Pode contratar</span>' : ''} ${x.asoApto ? '<span class="badge b-ok">Liberado · ASO apto</span>' : '<span class="badge b-warn">Aguardando ASO</span>'} ${st}</div></div>
-      ${it.length ? `<table class="tb" style="margin-top:6px"><thead><tr><th>EPI</th><th>CA</th><th class="n">Qtd</th><th class="n">Estoque</th><th></th></tr></thead><tbody>${it.map(i => `<tr><td>${esc(i.p.nome || 'EPI removido do cadastro')}</td><td>${esc(i.p.ca || '')}</td><td class="n">${num(i.e.qtd) || 1}</td><td class="n">${i.p.id ? totalEpi(i.p) : '—'}</td><td style="white-space:nowrap;text-align:right">${S.canEdit ? `<button class="btn sm ${m[i.e.epiId] === 'ok' ? 'primary' : 'ghost'}" data-sep="${esc(x.id)}|${esc(i.e.epiId)}|ok" type="button">Separado</button> <button class="btn sm ${m[i.e.epiId] === 'falta' ? 'danger' : 'ghost'}" data-sep="${esc(x.id)}|${esc(i.e.epiId)}|falta" type="button">Falta</button>` : esc(m[i.e.epiId] === 'ok' ? 'Separado' : m[i.e.epiId] === 'falta' ? 'Falta' : '')}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
+    return `<div class="item" style="cursor:default;display:block"><div style="display:flex;gap:8px;align-items:flex-start"><div class="main" style="flex:1"><div class="t1">${esc(x.nome)} <span class="t2">· ${esc(x.funcao)}</span></div><div class="t2">${esc(x.area || '')}${x.abertoEm ? ' · admissão aberta em ' + fmtD(x.abertoEm) : ''}${x.inicioPrevisto ? ' · <b>EPIs até ' + fmtD(x.inicioPrevisto) + '</b>' : ''}</div><div class="t2">Tamanhos: ${esc(sepTamFicha(x))}</div></div><div class="side">${x.podeContratar ? '<span class="badge b-ok">Pode contratar</span>' : ''} ${x.asoApto ? '<span class="badge b-ok">Liberado · ASO apto</span>' : '<span class="badge b-warn">Aguardando ASO</span>'} ${st} ${it.length ? `<button class="btn sm ghost" data-sepdl="${esc(x.id)}" type="button">Baixar lista</button>` : ''}</div></div>
+      ${it.length ? `<table class="tb" style="margin-top:6px"><thead><tr><th>EPI</th><th>CA</th><th>Tamanho</th><th class="n">Qtd</th><th class="n">Estoque</th><th></th></tr></thead><tbody>${it.map(i => `<tr><td>${esc(i.p.nome || 'EPI removido do cadastro')}</td><td>${esc(i.p.ca || '')}</td><td>${sepTamHtml(i.p, x)}</td><td class="n">${num(i.e.qtd) || 1}</td><td class="n">${i.p.id ? totalEpi(i.p) : '—'}</td><td style="white-space:nowrap;text-align:right">${S.canEdit ? `<button class="btn sm ${m[i.e.epiId] === 'ok' ? 'primary' : 'ghost'}" data-sep="${esc(x.id)}|${esc(i.e.epiId)}|ok" type="button">Separado</button> <button class="btn sm ${m[i.e.epiId] === 'falta' ? 'danger' : 'ghost'}" data-sep="${esc(x.id)}|${esc(i.e.epiId)}|falta" type="button">Falta</button>` : esc(m[i.e.epiId] === 'ok' ? 'Separado' : m[i.e.epiId] === 'falta' ? 'Falta' : '')}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
   }).join('');
   sepListas();
+  $$('#p-sep [data-sepdl]').forEach(b => b.onclick = () => sepBaixar(b.dataset.sepdl));
   $$('#p-sep [data-sep]').forEach(b => b.onclick = async () => {
     if (!guardWrite()) return; const [id, epi, v] = b.dataset.sep.split('|'); const x = (S.sep || []).find(y => y.id === id) || {}; const atual = (x.marc || {})[epi];
     const quem = (window.__FB && window.__FB.perfil && window.__FB.perfil.nome) || (window.__FB && window.__FB.email) || '';
