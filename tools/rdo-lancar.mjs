@@ -401,8 +401,15 @@ try {
         for (const x of mesmoDia) {
           const det = await api('GET', `api/documentos/${docId}/RDSs/${x.Id}`);
           if (!det.ok) { daPessoa.push({ Id: x.Id, erro: det.msg }); continue; }
-          if ((det.data.Apontamentos || []).some(a => pessoaDe(a) == pessoaId || String(((a.Alocacao || {}).Pessoa || {}).PN) === String(it.pn))) daPessoa.push({ Id: x.Id, RDS: x.NumeroConsolidacao, Status: x.Status });
+          const meus = (det.data.Apontamentos || []).filter(a => pessoaDe(a) == pessoaId || String(((a.Alocacao || {}).Pessoa || {}).PN) === String(it.pn));
+          if (meus.length) daPessoa.push({ Id: x.Id, RDS: x.NumeroConsolidacao, Status: x.Status, horas: meus.map(a => [a.HoraInicio, a.HoraFim]) });
         }
+        // complementarRds (com ok do Gustavo, 18/12): a pessoa já tem esse RDS no dia; lança outro horário do mesmo dia num RDS novo,
+        // só se o horário novo não se sobrepuser a nenhum apontamento desse RDS
+        const tms = s => { s = String(s); if (s.length === 16) s += ':00'; return Date.parse(/(Z|[+-]\d\d:\d\d)$/.test(s) ? s : s + '-03:00'); };
+        const comp = daPessoa.filter(x => it.complementarRds && x.RDS === it.complementarRds && (x.horas || []).every(([a, b]) => tms(it.fim) <= tms(a) || tms(it.ini) >= tms(b)));
+        r.lancar.complementa = comp.map(x => x.RDS);
+        for (const x of comp) daPessoa.splice(daPessoa.indexOf(x), 1);
         // ignorarReprovadoRds (com ok do Gustavo, 16/12): a linha REPROVADA (status 60) desse RDS fica como está e não barra o relançamento
         const ignorados = daPessoa.filter(x => it.ignorarReprovadoRds && x.RDS === it.ignorarReprovadoRds && Number(x.Status) === 60);
         r.lancar.reprovadoIgnorado = ignorados.map(x => x.Id);
