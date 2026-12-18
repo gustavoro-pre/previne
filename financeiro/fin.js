@@ -4,7 +4,8 @@
    fin_aprov/{id} = { criadoEm, dia, titulo, det, fornecedor, valor, venc, categoria, motivo, acao,
                       status: 'pendente' | 'aprovado' | 'recusado' | 'feito', decididoPor, decididoEm, nota, executadoEm, resultado }
    A rotina grava pelo portal (window.__finGravar / __finDecididos / __finMarcar) com o login de quem está no navegador.
-   Só Administrador, Gestão e Gerente. */
+   Só Administrador, Gestão e Gerente.
+   Aba Matriz RDO: lê rdo_matriz (ver matriz.js). */
 "use strict";
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,7 +26,7 @@ const colsConta = [['Vencimento', x => fmtD(x.venc)], ['Fornecedor', x => esc(x.
 
 function render() {
   $$('#seg button').forEach(b => { b.classList.toggle('on', b.dataset.tab === V.tab); if (b.dataset.tab === 'aprov') { const n = D.ap.filter(a => a.status === 'pendente').length; b.textContent = 'Aprovações' + (n ? ' (' + n + ')' : ''); } });
-  ({ hoje: rHoje, aprov: rAprov, hist: rHist })[V.tab]();
+  ({ hoje: rHoje, aprov: rAprov, hist: rHist, mat: rMat })[V.tab]();
 }
 function rHoje() {
   const R = D.res.slice().sort((a, b) => str(b.id).localeCompare(str(a.id))); const r = (V.dia && R.find(x => x.id === V.dia)) || R[0];
@@ -69,6 +70,21 @@ function rHist() {
   $$('[data-d]').forEach(b => b.onclick = () => { V.dia = b.dataset.d; V.tab = 'hoje'; render(); });
 }
 
+/* Matriz do Portal RDO (financeiro/matriz.js): rdo_matriz/{AAAA-MM}, gravado pelo robô de lançamento */
+const RM = { meses: null, docs: {}, mes: '' };
+async function rMat() {
+  if (!RM.meses) {
+    $('#body').innerHTML = '<div class="card cs">Carregando a matriz…</div>';
+    try { const s = await db.collection('rdo_matriz').get(); s.docs.forEach(d => { RM.docs[d.id] = Object.assign({}, d.data(), { mes: d.id }); }); }
+    catch (e) { toast('Sem acesso à matriz', 'bad'); }
+    RM.meses = Object.keys(RM.docs).sort().reverse(); RM.mes = RM.meses[0] || ''; window.__rdoMeses = RM.meses;
+    if (V.tab !== 'mat') return;
+  }
+  if (!RM.mes || !window.RDOMAT) { $('#body').innerHTML = `<div class="card"><div class="ct">Ainda não há matriz</div><p class="cs">O robô de lançamento do Portal RDO grava aqui, toda manhã depois de lançar, a matriz do mês: cada funcionário e OM, dia a dia, com o esperado pela escala, o lançado sem e com restrição, e a comparação com o ponto do RHiD.</p></div>`; return; }
+  window.RDOMAT.render($('#body'), RM.docs[RM.mes]);
+}
+window.__rdoTrocarMes = m => { RM.mes = m; render(); };
+
 /* usado pela rotina diária (Claude) com o login de quem está no navegador */
 window.__finGravar = async (resumo, aprovs) => {
   const dia = str(resumo && resumo.data) || hoje(); const d = Object.assign({}, resumo, { data: dia, criadoEm: new Date().toISOString(), criadoPor: MEU, pushEnviado: false });
@@ -87,6 +103,6 @@ window.__finMarcar = async (id, resultado, status) => { const up = { executadoEm
   await Promise.all([pega('fin_resumo', 'res'), pega('fin_aprov', 'ap')]);
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok';
   $$('#seg button').forEach(b => b.onclick = () => { V.tab = b.dataset.tab; render(); });
-  if (location.hash === '#aprov') V.tab = 'aprov';
+  if (location.hash === '#aprov') V.tab = 'aprov'; if (location.hash === '#matriz') V.tab = 'mat';
   render();
 })();
