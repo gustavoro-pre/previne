@@ -18,6 +18,7 @@ try {
   if (ROBO === 'ca-concil') { const x = await ler('config/concil_ultima'); cont.decidir = x?.decidir ?? null; cont.rodada = x?.rodada || null; }
   if (ROBO === 'ca-contaia') { const x = await ler('config_priv/contaia_estado') || {};
     cont.anexados = Object.keys(x.feitos || x.anexados || {}).length; cont.falhasSeguidas = x.falhasSeguidas ?? x.falhas ?? null; cont.svFeitos = Object.keys(x.svFeitos || {}).length; cont.svCriados = Object.keys(x.svCriados || {}).length; }
+  if (ROBO === 'rdo-diario') { const x = await ler('config/rdo_auto'); cont.lancados = x?.diario?.lancados ?? null; cont.pendenciasNovas = x?.diario?.pendenciasNovas ?? null; }
   if (ROBO === 'rdo-auto') { const x = await ler('config/rdo_auto'); cont.ultima = x?.ultima || null; }
 } catch (e) { cont.erroLeitura = String(e.message || e).slice(0, 80); }
 await db.doc('config/rodadas').set({ [ROBO]: { em: new Date().toISOString(), status, jobs, run: process.env.RUN || '', evento: process.env.EVENTO || '', cont } }, { merge: true });

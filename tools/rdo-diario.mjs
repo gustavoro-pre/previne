@@ -1,0 +1,263 @@
+// PREVINE · Portal RDO: lançamento diário automático (pedido do Gustavo 18/12: "Pode ligar o lançamento automático").
+// Todo dia de manhã lança e envia para aprovação o dia anterior (4200 e 4300), com as regras dele:
+//  - catraca (balão do portal, lido sem gravar) x ponto do RHiD: vale o maior; catraca picada desconta o tempo fora da saída;
+//  - regra dos 30 min (antecipar entrada / atrasar saída 29 min) só sem hora extra e se não der restrição;
+//  - almoço 12:00–13:00 se ainda chegar a 540 min, senão 12:00–12:01; turnos 16x24 / 00x08 e sexta sem almoço;
+//  - sem catraca mas com ponto completo: lança com restrição pelo ponto (igual à folha) e entra no rascunho do de acordo (nunca enviado);
+//  - feriado não é lançado (vai para pendências); o que não der para lançar vai para a planilha única de pendências.
+// Etapas (MODO): preparar → [sondar no portal + ler RHiD] → montar → [simular] → decidir → [lançar 1 a 1] → fechar.
+// Lista de pessoas, pendências, rascunho e planilha ficam só na pasta restrita do Drive. Repositório público: o log mostra só contagens.
+import { salvarRestrito, lerRestrito } from './rdo-comum.mjs';
+import fs from 'node:fs';
+const MODO = process.env.MODO || 'preparar';
+const F = s => JSON.parse(s || 'null');
+const ler = async (n, def) => F(await lerRestrito(n)) ?? def;
+const salvar = (n, o) => salvarRestrito(n, JSON.stringify(o, null, 1));
+// resultado de hoje (evita ler o arquivo de fixo nome de uma rodada anterior)
+const fresco = o => o && Date.now() - Date.parse(o.geradoEm || o.gerado || 0) < 10 * 3600e3 ? o : null;
+const z2 = n => String(n).padStart(2, '0');
+const hojeBR = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+const addDia = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const DIA = /^\d{4}-\d{2}-\d{2}$/.test(process.env.DIA || '') ? process.env.DIA : addDia(hojeBR, -1);
+// minutos desde 00:00 de DIA <-> 'AAAA-MM-DDTHH:MM'
+const toTs = m => { const d = addDia(DIA, Math.floor(m / 1440)); const r = ((m % 1440) + 1440) % 1440; return `${d}T${z2(Math.floor(r / 60))}:${z2(r % 60)}`; };
+const fromTs = s => { const [d, h] = s.split('T'); return Math.round((Date.parse(d + 'T12:00:00Z') - Date.parse(DIA + 'T12:00:00Z')) / 864e5) * 1440 + +h.slice(0, 2) * 60 + +h.slice(3, 5); };
+const dOf = m => addDia(DIA, Math.floor(m / 1440));
+const hOf = m => (((m % 1440) + 1440) % 1440) / 60 | 0;
+const nk = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+const ESC = { 4200: { dia: 'PREVINEADM', dia2: '07x17hcomp', tarde: 'PREV_16x24', noite: 'PREV_00x08' }, 4300: { dia: 'PREV-COMPE', dia2: 'PREV-COMPE', tarde: 'PREV-16X00', noite: 'PERV-00X08' } };
+const LAMINADOR = '900037128241';
+const JUST = { motivoId: 115, texto: 'CATRACA OFFLINE', aceitarHorasInferiores: true, aceitarDivergente: true };
+
+const cfg = await ler('rdo-diario-pessoas.json', { pessoas: [] });
+const FERIADOS = new Set(cfg.feriados || []);
+const pessoa = pn => cfg.pessoas.find(p => p.pn === pn);
+
+if (MODO === 'preparar') {
+  const pend = await ler('rdo-diario-pendencias.json', { itens: [] });
+  const alvos = new Map(); // chave pn|data -> { pn, data, tipos }
+  const add = (p, data, tipos) => { const k = p.pn + '|' + data; const a = alvos.get(k) || { pn: p.pn, data, tipos: [] }; for (const t of tipos) if (!a.tipos.includes(t)) a.tipos.push(t); alvos.set(k, a); };
+  for (const p of cfg.pessoas) {
+    add(p, DIA, (p.tipos || ['dia']).filter(t => t !== 'noite').concat(['dia']));
+    if ((p.tipos || []).includes('noite')) add(p, addDia(DIA, -1), ['noite']);
+  }
+  // reler as pendências dos últimos 7 dias que dependem de catraca ou ponto
+  let rel = 0;
+  for (const x of pend.itens) {
+    const p = pessoa(x.pn); if (!p || p.soPendencia || !x.reler) continue;
+    if (x.data < addDia(DIA, -6) || x.data > DIA) continue;
+    add(p, x.data, (p.tipos || ['dia']).filter(t => t !== 'noite' || x.data < DIA).concat(['dia'])); rel++;
+  }
+  const win = { dia: [4 * 60, 23 * 60], tarde: [13 * 60, 28 * 60], noite: [18 * 60, 35 * 60] };
+  const itens = [];
+  for (const a of alvos.values()) {
+    const p = pessoa(a.pn); const off = Math.round((Date.parse(a.data + 'T12:00:00Z') - Date.parse(DIA + 'T12:00:00Z')) / 864e5) * 1440;
+    for (const t of a.tipos) {
+      const [i0, i1] = win[t]; const mid = off + Math.round((i0 + i1) / 2 / 60) * 60;
+      itens.push({ matricula: p.mat, om: p.om, docId: p.docId, pn: p.pn, escala: ESC[p.mat][t === 'dia' ? 'dia' : t], data: a.data, semAlocacao: true,
+        ini: toTs(off + i0), fim: toTs(off + i1), intIni: toTs(mid), intFim: toTs(mid + 1), chave: a.pn + '|' + a.data + '|' + t });
+    }
+  }
+  const datas = [...alvos.values()].map(a => a.data).sort();
+  const pessoasRh = [...new Set([...alvos.values()].map(a => a.pn))].map(pn => ({ busca: pessoa(pn).nome, nomeCompleto: true, pn, de: addDia(datas[0], -1), ate: hojeBR }));
+  await salvar('lote-rdo-dsond.json', { enxuto: true, itens });
+  await salvar('lote-rhid-diario.json', { enxuto: true, pessoas: pessoasRh });
+  await salvar('rdo-diario-alvos.json', { dia: DIA, geradoEm: new Date().toISOString(), alvos: [...alvos.values()] });
+  console.log(`[preparar] dia ${DIA} · pessoas ${cfg.pessoas.length} · alvos ${alvos.size} (relendo pendências ${rel}) · sondagens 4200 ${itens.filter(x => x.matricula === '4200').length} · 4300 ${itens.filter(x => x.matricula === '4300').length}`);
+}
+
+if (MODO === 'montar') {
+  const A = await ler('rdo-diario-alvos.json', { alvos: [] });
+  const sond = []; for (const m of ['4200', '4300']) sond.push(...((fresco(await ler(`res-dsond-${m}.json`)) || { itens: [] }).itens || []));
+  const rh = fresco(await ler('res-rhid-diario.json')) || { pessoas: [] };
+  // catraca por pessoa: marcações "Acesso" do balão, cada uma posta no dia mais perto da janela sondada
+  const ev = {}, bloq = {}, sondOk = {};
+  for (const r of sond) {
+    const it = r.entrada || {}; const pn = it.pn; const k = pn + '|' + it.data; ev[pn] = ev[pn] || new Map();
+    const a = fromTs(it.ini), b = fromTs(it.fim);
+    const errs = (((r.sondar || {}).resposta || {}).json || {}).ErrosRonda || [];
+    if (!r.minutos) { const msg = String((r.calculo || {}).erro || r.erro || (r.sondar || {}).parou || 'sem cálculo'); if (!/catraca/i.test(msg)) { bloq[k] = msg.slice(0, 160); continue; } }
+    if (r.sondar && /gravou/.test(r.sondar.etapa || '')) bloq[k] = 'ATENÇÃO: o portal gravou a sondagem';
+    sondOk[k] = true;
+    for (const e of errs) for (const mk of e.MarcacoesRonda || []) {
+      if (mk.Tipo !== 'Acesso') continue; const hm = +mk.Hora.slice(0, 2) * 60 + +mk.Hora.slice(3, 5); const base = fromTs(it.data + 'T00:00');
+      const cs = [-1440, 0, 1440, 2880].map(o => base + o + hm); const dist = x => x >= a && x <= b ? 0 : Math.min(Math.abs(x - a), Math.abs(x - b));
+      const t = cs.sort((x, y) => dist(x) - dist(y))[0]; ev[pn].set(t + (mk.Direcao === 'Entrada' ? 'E' : 'S'), [t, mk.Direcao === 'Entrada' ? 'E' : 'S']);
+    }
+  }
+  // RHiD: batidas por pessoa (turno que entra à noite conta no dia da saída, como no RHiD)
+  const rhP = {}, rhDia = {};
+  for (const q of rh.pessoas || []) {
+    if (!q.pn || (q.achados || []).length !== 1) continue; const ts = [];
+    for (const d of q.dias || []) {
+      rhDia[q.pn + '|' + d.data] = d; const jor = d.jornada || '';
+      for (const bt of d.batidas || []) { if (!/^[ES]$/.test(bt.tipo) || bt.oculto) continue; let t = fromTs(d.data + 'T' + bt.hora);
+        if (jor.startsWith('00:00') && bt.hora >= '18:00') t -= 1440; if (/^1[456]/.test(jor) && bt.hora < '08:00') t += 1440; ts.push([t, bt.tipo]); }
+    }
+    rhP[q.pn] = ts.sort((x, y) => x[0] - y[0]);
+  }
+  const turnos = [], pend = [], semReg = [];
+  const pendDe = (a, p, motivo, extra = {}) => pend.push({ pn: p.pn, nome: p.nome, mat: p.mat, om: p.om, data: a.data, motivo, ...extra });
+  for (const a of A.alvos) {
+    const p = pessoa(a.pn); if (!p) continue;
+    const es = [...(ev[a.pn] || new Map()).values()].sort((x, y) => x[0] - y[0] || (x[1] === 'E' ? 1 : -1));
+    // agrupa em turnos (mesma lógica das rodadas manuais de 11–17/12)
+    const cl = [];
+    for (const [t, k] of es) {
+      const c = cl[cl.length - 1];
+      if (c) { const lastS = c.filter(x => x[1] === 'S').map(x => x[0]).pop(); const st = c[0][0];
+        if (k === 'E' && ((lastS != null && t - lastS >= 360) || (lastS == null && t - c[c.length - 1][0] >= 840))) { cl.push([[t, k]]); continue; }
+        if (k === 'S' && t - st > 1200) { cl.push([[t, k]]); continue; }
+        c.push([t, k]); } else cl.push([[t, k]]);
+    }
+    const rts = rhP[a.pn] || []; const usados = new Set();
+    const dia0 = fromTs(a.data + 'T00:00');
+    const queroTurno = t0 => { const h = t0 - dia0; if (h < 0 || h >= 1440) return false; if (a.tipos.length === 1 && a.tipos[0] === 'noite') return h >= 20 * 60; if (a.data === DIA && !a.tipos.includes('noite')) return h < 20 * 60; return true; };
+    const achados = [];
+    for (const c of cl) {
+      const Es = c.filter(x => x[1] === 'E').map(x => x[0]), Ss = c.filter(x => x[1] === 'S').map(x => x[0]);
+      const cE = Es.length ? Math.min(...Es) : null, cS = Ss.length ? Math.max(...Ss) : null;
+      let fora = 0, prev = null; for (const [t, k] of c) { if (k === 'S' && prev == null) prev = t; else if (k === 'E' && prev != null && cE != null && t > cE) { fora += t - prev; prev = null; } }
+      const t0 = c[0][0], t1 = c[c.length - 1][0];
+      const rr = rts.filter(([t]) => t >= t0 - 240 && t <= t1 + 240); rr.forEach(x => usados.add(x));
+      if (!queroTurno(cE ?? t0)) continue;
+      achados.push({ cE, cS, fora, rr });
+    }
+    // ponto sem catraca
+    const left = rts.filter(x => !usados.has(x)); const cl2 = [];
+    for (const x of left) { const c = cl2[cl2.length - 1]; if (c && x[0] - c[c.length - 1][0] < 660) c.push(x); else cl2.push([x]); }
+    for (const c of cl2) if (queroTurno(c[0][0])) achados.push({ cE: null, cS: null, fora: 0, rr: c });
+    const k = a.pn + '|' + a.data; const rd = rhDia[k] || {};
+    if (!sondOk[k] && bloq[k]) { pendDe(a, p, 'portal recusa o cadastro: ' + bloq[k], { reler: false }); continue; }
+    if (!achados.length) {
+      const ex = JSON.stringify(rd.extras || {}); const wd = new Date(a.data + 'T12:00:00Z').getUTCDay();
+      if (/abon|falta|atest|folga|ferias|afast/i.test(ex) || (rd.batidas || []).length === 0 && wd % 6 === 0) { semReg.push({ pn: p.pn, nome: p.nome, om: p.om, data: a.data, obs: /abon|atest/i.test(ex) ? 'abono no RHiD' : /falta/i.test(ex) ? 'falta no RHiD' : /folga/i.test(ex) ? 'folga no RHiD' : 'fim de semana sem registro' }); continue; }
+      semReg.push({ pn: p.pn, nome: p.nome, om: p.om, data: a.data, obs: 'sem catraca e sem ponto' }); continue;
+    }
+    for (const s of achados) {
+      const rE = s.rr.length ? s.rr[0][0] : null, rS = s.rr.length > 1 ? s.rr[s.rr.length - 1][0] : null;
+      const info = { pn: p.pn, nome: p.nome, mat: p.mat, om: p.om, docId: p.docId, data: a.data, cat: s.cE != null || s.cS != null ? `${s.cE != null ? toTs(s.cE).slice(11) : '?'}–${s.cS != null ? toTs(s.cS).slice(11) : '?'}` : '–',
+        ponto: s.rr.length ? s.rr.map(x => toTs(x[0]).slice(11)).join(' ') : '–', fora: s.fora };
+      if (p.soPendencia) { pendDe(a, p, p.soPendencia, { ...info, reler: false }); continue; }
+      if (FERIADOS.has(a.data)) { pendDe(a, p, 'feriado: trabalhou, lançar só com o seu ok', { ...info, reler: false }); continue; }
+      let E, S, restr = false;
+      if (s.cE != null && s.cS != null) { E = s.cE; S = s.cS - s.fora; }
+      else if (rE != null && rS != null) { E = rE; S = rS; restr = true; }
+      else { pendDe(a, p, s.cE != null || s.cS != null ? 'catraca com só uma ponta e ponto do RHiD sem o horário completo' : 'só uma batida no ponto e nada na catraca', { ...info, reler: true }); continue; }
+      if (S - E < 180) { pendDe(a, p, `dia curto (${S - E} min)`, { ...info, reler: true }); continue; }
+      const h = hOf(E); const tur = h >= 20 || h < 3 ? 'noite' : h >= 13 ? 'tarde' : 'dia';
+      const wd = new Date(a.data + 'T12:00:00Z').getUTCDay(); const fds = wd === 0 || wd === 6, sexta = wd === 5;
+      const esc = tur !== 'dia' ? ESC[p.mat][tur] : (fds || p.om === LAMINADOR) ? ESC[p.mat].dia : ESC[p.mat].dia2;
+      const semAlmoco = tur !== 'dia' || sexta || (/^08:00/.test(rd.jornada || '') && (h === 7 || h === 8));
+      const t = { ...info, chave: k + '|' + E, tur, esc, fds, semAlmoco, restr, E, S, rE, rS, variantes: {} };
+      const base = { matricula: p.mat, om: p.om, docId: p.docId, pn: p.pn, escala: esc, data: a.data, semAlocacao: true };
+      const almoco = (i, f) => { if (semAlmoco || f - i < 360) return {}; const c = fromTs(dOf(i) + 'T12:00'); if (!(i < c && c < f - 1)) return {}; const um = f - i - 60 >= 540 ? 60 : 1; return { intIni: toTs(c), intFim: toTs(c + um) }; };
+      if (restr) {
+        // igual à folha: com 4 batidas, o intervalo é o do ponto
+        let iv = {}; if (s.rr.length >= 4 && !semAlmoco) iv = { intIni: toTs(s.rr[1][0]), intFim: toTs(s.rr[2][0]) };
+        else iv = almoco(E, S);
+        t.variantes.P = { ...base, ini: toTs(E), fim: toTs(S), ...iv };
+      } else {
+        const big = { E: rE != null ? Math.min(E, rE) : E, S: rS != null ? Math.max(S, rS) : S };
+        t.variantes.A = { ...base, ini: toTs(big.E), fim: toTs(big.S), ...almoco(big.E, big.S) };
+        if (big.E !== E || big.S !== S) t.variantes.C = { ...base, ini: toTs(E), fim: toTs(S), ...almoco(E, S) };
+        // regra dos 30 min conta a partir da catraca: nunca passar de 29 min além dela
+        if (!fds) { const dE = Math.min(big.E, E - 29), dS = Math.max(big.S, S + 29); t.variantes.D = { ...base, ini: toTs(dE), fim: toTs(dS), ...almoco(dE, dS) }; }
+      }
+      turnos.push(t);
+    }
+  }
+  const itens = [];
+  for (const [i, t] of turnos.entries()) for (const [v, x] of Object.entries(t.variantes)) itens.push({ ...x, chave: i + '|' + v });
+  await salvar('lote-rdo-dsim.json', { enxuto: true, itens });
+  await salvar('rdo-diario-turnos.json', { dia: DIA, turnos, pend, semReg, catraca: Object.fromEntries(Object.entries(ev).map(([pn, m]) => [pn, [...m.values()].map(([t, k]) => toTs(t) + ' ' + k)])) });
+  console.log(`[montar] dia ${DIA} · turnos ${turnos.length} (pela catraca ${turnos.filter(t => !t.restr).length}, pelo ponto com restrição ${turnos.filter(t => t.restr).length}) · pendências ${pend.length} · sem registro ${semReg.length} · simulações ${itens.length}`);
+}
+
+if (MODO === 'decidir') {
+  const T = await ler('rdo-diario-turnos.json', { turnos: [], pend: [] });
+  const sim = {}; for (const m of ['4200', '4300']) for (const r of ((fresco(await ler(`res-dsim-${m}.json`)) || { itens: [] }).itens || [])) sim[(r.entrada || {}).chave] = r;
+  const lanc = []; const pend = T.pend.slice();
+  const hasHE = m => Object.keys(m || {}).some(k => /^HE/.test(k));
+  const somar = (x, de, ate) => ({ ...x, ini: toTs(fromTs(x.ini) - de), fim: toTs(fromTs(x.fim) + ate) });
+  for (const [i, t] of T.turnos.entries()) {
+    const R = v => sim[i + '|' + v]; const info = { pn: t.pn, nome: t.nome, mat: t.mat, om: t.om, data: t.data, cat: t.cat, ponto: t.ponto };
+    const tira = x => { const { chave, ...y } = x; return y; };
+    if (t.restr) {
+      const r = R('P'); if (!r || !r.minutos) { pend.push({ ...info, motivo: 'portal não calculou o horário do ponto: ' + String((r && ((r.calculo || {}).erro || r.erro)) || 'sem resultado').slice(0, 120), reler: true }); continue; }
+      lanc.push({ ...tira(t.variantes.P), esperado: r.minutos, justificativa: JUST, _restr: true, _info: info }); continue;
+    }
+    const a = R('A'), c = R('C'), d = R('D');
+    if (!a || !a.minutos) { pend.push({ ...info, motivo: 'portal não calculou: ' + String((a && ((a.calculo || {}).erro || a.erro)) || 'sem resultado').slice(0, 120), reler: true }); continue; }
+    let base = { x: t.variantes.A, r: a };
+    if (a.calculo && a.calculo.RestricaoRonda) {
+      if (c && c.minutos && !(c.calculo || {}).RestricaoRonda) base = { x: t.variantes.C, r: c };
+      else { pend.push({ ...info, motivo: 'o portal deu restrição de catraca no horário da catraca', reler: true }); continue; }
+    }
+    let pri = { ...tira(base.x), esperado: base.r.minutos };
+    if (!hasHE(base.r.minutos) && !t.fds && base.x === t.variantes.A) {
+      if (d && d.minutos && !hasHE(d.minutos) && !(d.calculo || {}).RestricaoRonda) pri = { ...tira(t.variantes.D), esperado: d.minutos };
+      else { const hn = base.r.minutos.HN || 0, falta = 540 - hn;
+        if (Object.keys(base.r.minutos).length === 1 && falta > 0) { const mE = Math.max(0, 29 - (t.E - fromTs(base.x.ini))), mS = Math.max(0, 29 - (fromTs(base.x.fim) - t.S)); const e1 = Math.min(mE, falta), e2 = Math.min(mS, falta - e1); pri = { ...somar(tira(base.x), e1, e2), esperado: { HN: hn + e1 + e2 } }; } }
+    }
+    lanc.push({ ...pri, _info: info });
+  }
+  // nunca duas pessoas na mesma OM e dia ao mesmo tempo: os lançamentos rodam um por vez, em ordem de OM e dia
+  lanc.sort((x, y) => x.matricula.localeCompare(y.matricula) || x.om.localeCompare(y.om) || x.data.localeCompare(y.data) || x.pn.localeCompare(y.pn));
+  await salvar('lote-rdo-dlanc.json', { enxuto: true, itens: lanc.map(({ _restr, _info, ...x }) => x) });
+  await salvar('rdo-diario-decisao.json', { dia: DIA, lanc, pend, semReg: T.semReg });
+  const n = m => lanc.filter(x => x.matricula === m).length;
+  fs.writeFileSync('/tmp/dlanc-n.txt', `${n('4200')} ${n('4300')}`);
+  console.log(`[decidir] lançar 4200 ${n('4200')} · 4300 ${n('4300')} (com restrição ${lanc.filter(x => x._restr).length}) · pendências ${pend.length}`);
+}
+
+if (MODO === 'fechar') {
+  const D = await ler('rdo-diario-decisao.json', { lanc: [], pend: [], semReg: [] });
+  const P = await ler('rdo-diario-pendencias.json', { itens: [] });
+  const H = await ler('rdo-diario-lancados.json', { itens: [] });
+  const AC = await ler('rdo-diario-de-acordo.json', { itens: [] });
+  const idx = { 4200: 0, 4300: 0 }; const feitos = [], novas = D.pend.slice(); const espelho = [];
+  for (const x of D.lanc) {
+    const i = idx[x.matricula]++; let r = (((fresco(await ler(`res-dlanc-${x.matricula}-${i}.json`)) || { itens: [] }).itens || [])[0]) || null;
+    if (r && ((r.entrada || {}).pn !== x.pn || (r.entrada || {}).data !== x.data || (r.entrada || {}).ini !== x.ini)) r = null;
+    const L = r && r.lancar; const fin = L && L.final;
+    if (fin && fin.NumeroConsolidacao) {
+      const f = { ...x._info, rds: fin.NumeroConsolidacao, status: fin.Status, valor: fin.ValorTotal, min: fin.TrabalhoTotal, ini: x.ini.slice(11), fim: x.fim.slice(11), restricao: !!x._restr, em: new Date().toISOString() };
+      feitos.push(f);
+      if (x._restr) { AC.itens.push(f); espelho.push({ busca: f.nome, de: f.data, ate: f.data, arquivo: `folha-${f.pn}-${f.data}.pdf` }); }
+    } else if (L && /já existe apontamento/.test(L.parou || '')) { feitos.push({ ...x._info, jaLancado: true }); }
+    else novas.push({ ...x._info, motivo: 'portal não lançou: ' + String((L && L.parou) || (r && r.erro) || 'sem resultado').slice(0, 120), reler: true });
+  }
+  // planilha única: tira os dias lançados, junta os novos (a mais nova vale)
+  const kk = x => x.pn + '|' + x.data;
+  const ok = new Set(feitos.map(kk));
+  const mapa = new Map(P.itens.filter(x => !ok.has(kk(x))).map(x => [kk(x) + '|' + (x.om || ''), x]));
+  for (const x of novas) mapa.set(kk(x) + '|' + (x.om || ''), { ...x, atualizadoEm: DIA });
+  P.itens = [...mapa.values()].sort((a, b) => (a.nome || '').localeCompare(b.nome || '') || a.data.localeCompare(b.data));
+  H.itens.push(...feitos.filter(f => f.rds));
+  P.semRegistro = (P.semRegistro || []).filter(x => x.data >= addDia(DIA, -30) && !ok.has(kk(x))).concat(D.semReg.map(x => ({ ...x, atualizadoEm: DIA })));
+  await salvar('rdo-diario-pendencias.json', P); await salvar('rdo-diario-lancados.json', H); await salvar('rdo-diario-de-acordo.json', AC);
+  await salvar('lote-espelho-diario.json', { pessoas: espelho });
+  fs.writeFileSync('/tmp/espelho-n.txt', String(espelho.length));
+  // planilha (Excel) na pasta restrita
+  const ExcelJS = (await import('exceljs')).default; const wb = new ExcelJS.Workbook();
+  const aba = (nome, cab, linhas, larg) => { const ws = wb.addWorksheet(nome); ws.addRow(cab).font = { bold: true }; for (const l of linhas) ws.addRow(l); cab.forEach((_, j) => ws.getColumn(j + 1).width = larg[j] || 14); ws.views = [{ state: 'frozen', ySplit: 1 }]; };
+  const br = d => d ? d.split('-').reverse().join('/') : '';
+  aba('Pendências', ['Funcionário', 'Matrícula', 'OM', 'Data', 'Catraca', 'Ponto (RHiD)', 'Motivo', 'O que falta', 'Esperado (R$)', 'Atualizado em'],
+    P.itens.map(x => [x.nome, x.mat, x.om, br(x.data), x.cat || '–', x.ponto || '–', x.motivo, x.oQueFalta || '', x.esperado ?? '', br(x.atualizadoEm || '')]), [36, 10, 14, 12, 16, 22, 55, 55, 13, 13]);
+  aba('Sem registro', ['Funcionário', 'OM', 'Data', 'Observação'], P.semRegistro.map(x => [x.nome, x.om, br(x.data), x.obs]), [36, 14, 12, 40]);
+  aba('Lançados pelo robô', ['Funcionário', 'Matrícula', 'OM', 'Data', 'Início', 'Fim', 'Minutos', 'RDS', 'Status', 'Valor (R$)', 'Com restrição'],
+    H.itens.map(x => [x.nome, x.mat, x.om, br(x.data), x.ini, x.fim, x.min, x.rds, x.status, x.valor, x.restricao ? 'sim' : '']), [36, 10, 14, 12, 8, 8, 9, 16, 8, 12, 12]);
+  aba('Leia-me', ['Planilha única de pendências do Portal RDO, atualizada pelo robô toda manhã'], [
+    [`Última rodada: ${new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')} (Brasília), dia lançado ${br(DIA)}.`],
+    ['O robô lê a catraca (balão do portal, sem gravar) e o ponto do RHiD, lança o maior e envia para aprovação. Dias lançados saem desta aba; dias que não deram entram.'],
+    ['Dias com restrição (sem catraca, pelo ponto) entram no rascunho do de acordo, que nunca é enviado sem o seu ok.']], [120]);
+  await salvarRestrito('Pendencias RDO (atualizada pelo robo).xlsx', Buffer.from(await wb.xlsx.writeBuffer()), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  // resumo das 6h (só contagens e total)
+  const lancHoje = feitos.filter(f => f.rds);
+  const resumo = { em: new Date().toISOString(), dia: DIA, lancados: lancHoje.length, comRestricao: lancHoje.filter(f => f.restricao).length, valor: Math.round(lancHoje.reduce((s, f) => s + (+f.valor || 0), 0) * 100) / 100,
+    jaLancados: feitos.filter(f => f.jaLancado).length, pendenciasNovas: novas.length, pendenciasTotal: P.itens.length, naoLancou: novas.filter(x => /^portal não lançou/.test(x.motivo)).length };
+  try { const admin = (await import('firebase-admin')).default; const sa = F(process.env.FIREBASE_SA || '{}');
+    if (sa && sa.project_id) { admin.initializeApp({ credential: admin.credential.cert(sa) }); await admin.firestore().doc('config/rdo_auto').set({ diario: resumo, ultima: { em: resumo.em, dia: hojeBR, ok: true, diario: true } }, { merge: true }); } } catch (e) { console.log('resumo não gravado:', String(e.message || e).slice(0, 80)); }
+  console.log(`[fechar] dia ${DIA} · lançados ${resumo.lancados} (com restrição ${resumo.comRestricao}) · já existiam ${resumo.jaLancados} · não lançou ${resumo.naoLancou} · pendências novas ${resumo.pendenciasNovas} · total na planilha ${resumo.pendenciasTotal}`);
+}

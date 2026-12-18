@@ -51,6 +51,7 @@ try {
   }
 } catch (e) { out.erro = String(e.message || e).slice(0, 300); console.log('erro geral:', String(e.message || e).split('\n')[0].slice(0, 160)); }
 finally {
-  await salvarRestrito(`resultado-rhid-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.json`, JSON.stringify(out, null, lote.enxuto ? 0 : 1));
+  const NOME = /^[\w.-]+\.json$/.test(process.env.RESULTADO || '') ? process.env.RESULTADO : `resultado-rhid-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.json`; // nome fixo (rotina diária)
+  await salvarRestrito(NOME, JSON.stringify(out, null, lote.enxuto ? 0 : 1));
   console.log('resultado gravado no arquivo restrito'); await b.close();
 }

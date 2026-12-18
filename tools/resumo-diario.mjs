@@ -23,7 +23,7 @@ const bloco = (titulo, linhas) => { T.push('', '■ ' + titulo.toUpperCase(), ..
 
 // 0) rodadas das 5h
 const rod = (await ler('config/rodadas')) || {};
-const ESPERADAS = [['roleta-drive', 'Roletas (04h40)'], ['medicao-drive', 'Medição portalRDO (04h45)'], ['ca-contaia', 'Conta Azul – CONTA IA (05h01)'], ['rdo-auto', 'Portal RDO – simulação (05h03)'], ['ca-concil', 'Conciliação bancária (05h06)']];
+const ESPERADAS = [['roleta-drive', 'Roletas (04h40)'], ['medicao-drive', 'Medição portalRDO (04h45)'], ['ca-contaia', 'Conta Azul – CONTA IA (05h01)'], ['rdo-diario', 'Portal RDO – lançamento (04h03)'], ['ca-concil', 'Conciliação bancária (05h06)']];
 const lRod = [];
 for (const [k, t] of ESPERADAS) { const r = rod[k]; const hojeRodou = r && (agora - Date.parse(r.em)) < 8 * 3600e3;
   const s = !r ? 'nunca registrou' : !hojeRodou ? `não rodou hoje (última: ${hBR(r.em)})` : r.status === 'ok' ? `ok (${hBR(r.em)})` : `FALHOU (${hBR(r.em)})`;
@@ -69,15 +69,11 @@ const contrato = li => { const t = nk([li?.unidade, li?.area, li?.subarea].join(
   L.push(`- Dados do portalRDO lidos do Drive em ${hBR(mi?.ultima)}; último dia com medição em ${br(mes + '-01').slice(3)}: ${ultDia ? br(ultDia) : 'nenhum'} (só entra o que foi exportado para o Drive)`);
   if (!ultDia || ultDia < ontem) avisos.push(`Medição do portalRDO desatualizada (último dia: ${ultDia ? br(ultDia) : 'nenhum no mês'})`);
   const ra = await ler('config/rdo_auto');
-  if (ra?.montagem && agora - Date.parse(ra.montagem.em) < 8 * 3600e3) { const m = ra.montagem;
-    L.push(`- Robô (simulação, nada gravado): pendentes dos últimos 7 dias ${m.pendentes} (com HE ${m.comHE}, sem HE ${m.semHE}) · rascunhos de de acordo ${m.rascunhos} (no Drive restrito, não enviados)`);
-    Object.entries(m.motivos || {}).forEach(([k, v]) => L.push(`    · ${k}: ${v}`));
-    if (!m.lista) { L.push('    · SEM a lista de ativos com OM no portal (med_lista vazia): o robô não tem quem apontar'); avisos.push('Portal RDO: falta a lista de funcionários com OM do mês'); }
-    if (!m.roletaNaJanela) { L.push('    · SEM roleta dos últimos 7 dias no portal: o robô não tem os horários'); avisos.push('Portal RDO: roleta dos últimos 7 dias não chegou'); }
-    if (m.semContrato) L.push(`    · ${m.semContrato} pessoa(s) da lista sem contrato identificado pela unidade`); }
-  if (ra?.ultima && ra.ultima.dia === hoje) { for (const [mt, s] of Object.entries(ra.ultima.sim || {})) L.push(`- Simulação ${mt}: ${s.calculados ?? 0} de ${s.itens} calculados pelo portal${s.comRestricaoCatraca ? `, ${s.comRestricaoCatraca} com restrição de catraca` : ''}${s.semResultado ? ' · SEM RESULTADO' : ''}${s.erros && Object.keys(s.erros).length ? ' · erros: ' + Object.entries(s.erros).map(([k, v]) => k + ' ' + v).join(', ') : ''}`);
-    L.push(`- Manhãs seguidas sem erro: ${ra.manhasOkSeguidas || 0} de 3 (lançar continua DESLIGADO até você liberar)`); if (!ra.ultima.ok) avisos.push('Simulação do Portal RDO com erro'); }
-  else L.push('- Simulação do robô: não rodou hoje');
+  const rx = ra?.diario;
+  if (rx && agora - Date.parse(rx.em) < 20 * 3600e3) {
+    L.push(`- Lançamento automático de ${br(rx.dia)}: ${rx.lancados} apontamento(s) enviados, R$ ${Number(rx.valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}${rx.comRestricao ? ` (${rx.comRestricao} com restrição, no rascunho do de acordo, não enviado)` : ''}`);
+    L.push(`    · pendências novas ${rx.pendenciasNovas} · total na planilha única ${rx.pendenciasTotal}${rx.naoLancou ? ` · ${rx.naoLancou} que o portal não aceitou` : ''} (planilha "Pendencias RDO (atualizada pelo robo)" na pasta restrita)`);
+  } else { L.push('- Lançamento automático do Portal RDO: não rodou hoje'); avisos.push('Portal RDO: o lançamento automático não rodou'); }
   bloco('Portal RDO', L); }
 const wb = new ExcelJS.Workbook();
 { const L = []; const C = {}, O = {}, F = {};

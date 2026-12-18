@@ -1,0 +1,80 @@
+name: "Portal RDO: lançamento diário (dia anterior, 4200 e 4300)"
+# 04h03 (Brasília), todo dia. Lê a catraca (balão do portal, sem gravar) e o ponto do RHiD, simula, lança e envia o dia anterior
+# um apontamento por vez; pendências e rascunho do de acordo (nunca enviado) ficam na pasta restrita do Drive. Log: só contagens.
+on:
+  workflow_dispatch:
+    inputs:
+      dia:
+        description: "dia a lançar (AAAA-MM-DD); vazio = ontem"
+        default: ""
+      lancar:
+        description: "sim = lança; nao = só lê e simula (teste)"
+        default: "sim"
+  schedule:
+    - cron: '3 7 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: rdo-diario
+  cancel-in-progress: false
+jobs:
+  diario:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    env:
+      DIA: ${{ inputs.dia }}
+      RDO_4200_USUARIO: ${{ secrets.RDO_4200_USUARIO }}
+      RDO_4200_SENHA: ${{ secrets.RDO_4200_SENHA }}
+      RDO_4300_USUARIO: ${{ secrets.RDO_4300_USUARIO }}
+      RDO_4300_SENHA: ${{ secrets.RDO_4300_SENHA }}
+      RHID_USUARIO: ${{ secrets.RHID_USUARIO }}
+      RHID_SENHA: ${{ secrets.RHID_SENHA }}
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Instalar
+        run: cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 googleapis@144 firebase-admin@12 exceljs@4 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+      - name: Preparar (quem e quais dias)
+        run: cd tools && MODO=preparar node rdo-diario.mjs
+      - name: Ler a catraca no portal (sondar, nada é gravado)
+        run: |
+          cd tools
+          for m in 4200 4300; do MATRICULA=$m MODO=sondar LOTE=lote-rdo-dsond.json RESULTADO=res-dsond-$m.json node rdo-lancar.mjs || echo "sondar $m falhou"; done
+      - name: Ler o ponto no RHiD (só leitura)
+        run: cd tools && (LOTE=lote-rhid-diario.json RESULTADO=res-rhid-diario.json node rhid-folha.mjs || echo "RHiD falhou")
+      - name: Montar os turnos
+        run: cd tools && MODO=montar node rdo-diario.mjs
+      - name: Simular no portal (só calcula)
+        run: |
+          cd tools
+          for m in 4200 4300; do MATRICULA=$m MODO=simular LOTE=lote-rdo-dsim.json RESULTADO=res-dsim-$m.json node rdo-lancar.mjs || echo "simular $m falhou"; done
+      - name: Decidir o que lançar
+        run: cd tools && MODO=decidir node rdo-diario.mjs
+      - name: Lançar e enviar (um por vez)
+        if: ${{ inputs.lancar != 'nao' }}
+        run: |
+          cd tools
+          read n42 n43 < /tmp/dlanc-n.txt
+          for m in 4200 4300; do
+            n=$n42; [ $m = 4300 ] && n=$n43
+            for ((i=0; i<n; i++)); do
+              MATRICULA=$m MODO=lancar LOTE=lote-rdo-dlanc.json INDICE=$i RESULTADO=res-dlanc-$m-$i.json node rdo-lancar.mjs || echo "item $m/$i falhou"
+            done
+          done
+      - name: Fechar (planilha de pendências, rascunho do de acordo, resumo)
+        if: ${{ inputs.lancar != 'nao' }}
+        run: cd tools && MODO=fechar node rdo-diario.mjs
+      - name: Folhas de ponto dos dias com restrição (RHiD, só leitura)
+        if: ${{ inputs.lancar != 'nao' }}
+        run: cd tools && if [ "$(cat /tmp/espelho-n.txt 2>/dev/null || echo 0)" != "0" ]; then LOTE=lote-espelho-diario.json node rhid-espelho.mjs || echo "folhas falharam"; fi
+      - name: Registrar a rodada
+        if: ${{ always() }}
+        env:
+          ROBO: rdo-diario
+          STATUS: ${{ job.status }}
+          RUN: ${{ github.run_id }}
+          EVENTO: ${{ github.event_name }}
+        run: cd tools && node rodada.mjs || true

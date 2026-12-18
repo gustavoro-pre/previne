@@ -1,4 +1,4 @@
-name: "Portal RDO: lote do dia (só simulação)"
+name: "Portal RDO: lote do dia (só simulação, manual; substituído por rdo-diario)"
 # 05h03 (Brasília). Monta o lote do dia anterior + pendentes dos últimos 7 dias (4200 e 4300) e SÓ SIMULA no portal (não grava nada).
 # Dias com restrição viram rascunho de de acordo no Drive restrito (nunca enviado). Resultado vai para o resumo das 6h (config/rdo_auto).
 on:
@@ -7,8 +7,6 @@ on:
       max:
         description: "itens por contrato"
         default: "60"
-  schedule:
-    - cron: '3 8 * * *'
 permissions:
   contents: read
 concurrency:
