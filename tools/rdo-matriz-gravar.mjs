@@ -1,5 +1,6 @@
 // Grava a matriz de lançamentos do Portal RDO em rdo_matriz/{AAAA-MM} (aba "Matriz RDO" do Resumo financeiro).
 // Para o robô de lançamento chamar toda manhã, depois de lançar: ARQ=<caminho do JSON> GRAVAR=1 node rdo-matriz-gravar.mjs
+// Ou, com o JSON na pasta restrita do Drive: RESTRITO=matriz-2026-12.json GRAVAR=1 node rdo-matriz-gravar.mjs
 // Sem GRAVAR=1 só confere o arquivo e mostra contagens (nada é gravado). O log só mostra contagens (repositório público).
 // Formato do JSON: ver o comentário no início de financeiro/matriz.js.
 import fs from 'node:fs';
@@ -31,8 +32,12 @@ export async function gravar(db, J) {
 }
 
 if (process.argv[1] && process.argv[1].endsWith('rdo-matriz-gravar.mjs')) {
-  if (!ARQ || !fs.existsSync(ARQ)) { console.log('Arquivo da matriz não encontrado (ARQ).'); process.exit(1); }
-  const J = JSON.parse(fs.readFileSync(ARQ, 'utf8'));
+  // RESTRITO=<nome>: lê o JSON da pasta restrita do Drive (os dados têm nomes e valores; o repositório é público)
+  let txt = null;
+  if (process.env.RESTRITO) { const { lerRestrito } = await import('./rdo-comum.mjs'); txt = await lerRestrito(process.env.RESTRITO); }
+  else if (ARQ && fs.existsSync(ARQ)) txt = fs.readFileSync(ARQ, 'utf8');
+  if (!txt) { console.log('Arquivo da matriz não encontrado (ARQ ou RESTRITO).'); process.exit(1); }
+  const J = JSON.parse(typeof txt === 'string' ? txt : JSON.stringify(txt));
   const r = conferir(J);
   console.log(`Matriz ${J.mes}: ${r.linhas} linhas, ${r.pendencias} erros para lançar, ${r.bytes} bytes, dias por estado ${JSON.stringify(r.cont)}`);
   if (r.erros.length) { console.log('Erros: ' + r.erros.join('; ')); process.exit(1); }
