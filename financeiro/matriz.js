@@ -63,7 +63,7 @@
   function subTabs() {
     const d = DOC.pend ? (DOC.pend.linhas || []).length : (DOC.erros || []).reduce((a, e) => a + (e.dias || []).length, 0);
     const nh = ((DOC.he || {}).itens || []).length, nf = (DOC.fora || []).length;
-    const T = [['mat', 'Matriz'], ['err', 'Erros para lançar' + (d ? ' (' + d + ' dias)' : '')], ['he', 'Conferência de HE' + (nh ? ' (' + nh + ')' : '')], ['fora', 'Tempo fora da roleta' + (nf ? ' (' + nf + ')' : '')]];
+    const T = [['mat', 'Matriz'], ['err', 'Erros para lançar' + (d ? ' (' + d + ' dias)' : '')], ['em', 'Esperado x medido'], ['he', 'Conferência de HE' + (nh ? ' (' + nh + ')' : '')], ['fora', 'Tempo fora da roleta' + (nf ? ' (' + nf + ')' : '')]];
     return `<div class="seg" style="margin-bottom:12px;flex-wrap:wrap">${T.map(([k, t]) => `<button type="button" data-sub="${k}" class="${F.sub === k ? 'on' : ''}">${t}</button>`).join('')}</div>`;
   }
   function ligaSub() { EL.querySelectorAll('[data-sub]').forEach(b => b.onclick = () => { F.sub = b.dataset.sub; render(); }); }
@@ -142,6 +142,66 @@
   }
   const passa = e => { const b = F.busca.trim().toLowerCase(); return (!F.login || e.login === F.login) && (!b || ((e.nome || '') + ' ' + (e.om || '') + ' ' + (e.rds || '')).toLowerCase().includes(b)); };
 
+  /* Esperado x medido: esperado = horas pagas no ponto do RHiD (sem batida: a escala) em hora normal, hora extra e adicional
+     noturno, pela regra; medido = o que o portal gravou de cada tipo. A diferença deve ser só o que passou do ponto (regra dos 30 min). */
+  const MULT = [1, 1.5, 1.7, 2, 0.2], TIP = ['Hora normal', 'HE1 (1,5)', 'HE2 (1,7)', 'HE3 (2,0)', 'Adicional noturno (0,2)'];
+  const kpiH = (t, n, k) => `<div class="kpi ${k || ''}"><div class="n" style="font-size:19px">${n}</div><div class="t">${t}</div></div>`;
+  const hh = m => (Math.round(m / 6) / 10).toLocaleString('pt-BR') + ' h';
+  function renderEM() {
+    const P = (DOC.pessoas || []).filter(p => passa({ nome: p.nome, om: p.om, login: p.login }));
+    const T = { em: [0, 0, 0, 0, 0], mm: [0, 0, 0, 0, 0], ev: [0, 0, 0, 0, 0], mv: [0, 0, 0, 0, 0] };
+    const B = { mais: [0, 0, 0], menos: [0, 0, 0], tipo: [0, 0], escala: [0, 0], semLanc: [0, 0], semEsp: [0, 0] };
+    const MIS = [], POR = [];
+    let espT = 0, medT = 0;
+    for (const p of P) { const q = { nome: p.nome, om: p.om, login: p.login, em: [0, 0, 0, 0, 0], mm: [0, 0, 0, 0, 0], esp: 0, med: 0 };
+      for (const [d, c] of Object.entries(p.d || {})) {
+        const lan = (+c.s || 0) + (+c.r || 0), vh = +c.vh || 0;
+        if (c.et) for (let i = 0; i < 5; i++) { T.em[i] += c.et[i]; q.em[i] += c.et[i]; T.ev[i] += c.et[i] * MULT[i] * vh / 60; }
+        if (c.mt) for (let i = 0; i < 5; i++) { T.mm[i] += c.mt[i]; q.mm[i] += c.mt[i]; T.mv[i] += c.mt[i] * MULT[i] * vh / 60; }
+        const esp = +c.esp || 0; espT += esp; medT += lan; q.esp += esp; q.med += lan;
+        if (!esp && !lan) continue;
+        const dif = lan - esp;
+        if (esp && !lan) { B.semLanc[0]++; B.semLanc[1] += dif; continue; }
+        if (!esp && lan) { B.semEsp[0]++; B.semEsp[1] += dif; continue; }
+        if (c.eb !== 'ponto') { B.escala[0]++; B.escala[1] += dif; continue; }
+        if (c.et && c.mt) {
+          const te = c.et.slice(0, 4).reduce((a, b) => a + b, 0), tm = c.mt.slice(0, 4).reduce((a, b) => a + b, 0);
+          const mov = [0, 1, 2, 3, 4].reduce((a, i) => a + Math.abs(c.mt[i] - c.et[i]), 0) - Math.abs(tm - te) - Math.abs(c.mt[4] - c.et[4]);
+          if (mov > 30) { B.tipo[0]++; B.tipo[1] += dif; MIS.push({ nome: p.nome, login: p.login, om: p.om, dia: d, et: c.et, mt: c.mt, dif }); continue; }
+          if (dif >= 0) { B.mais[0]++; B.mais[1] += dif; B.mais[2] += tm - te; } else { B.menos[0]++; B.menos[1] += dif; B.menos[2] += tm - te; }
+        } else { if (dif >= 0) { B.mais[0]++; B.mais[1] += dif; } else { B.menos[0]++; B.menos[1] += dif; } }
+      }
+      if (q.esp || q.med) POR.push(q); }
+    const mes = (DOC.mes || '').split('-').reverse().join('/');
+    const linT = (rot, e, m, ev, mv) => `<tr><td>${rot}</td><td class="n">${hh(e)}</td><td class="n">${brl(ev)}</td><td class="n">${hh(m)}</td><td class="n">${brl(mv)}</td><td class="n">${brl(mv - ev)}</td></tr>`;
+    const tabT = `<div class="tbwrap"><table class="tb"><thead><tr><th>Tipo de hora</th><th class="n">Esperado</th><th class="n">Esperado (R$)</th><th class="n">Medido no portal</th><th class="n">Medido (R$)</th><th class="n">Diferença (R$)</th></tr></thead><tbody>` +
+      TIP.map((t, i) => linT(t, T.em[i], T.mm[i], T.ev[i], T.mv[i])).join('') +
+      `<tr style="font-weight:700"><td>Total</td><td class="n">${hh(T.em.slice(0, 4).reduce((a, b) => a + b, 0))}</td><td class="n">${brl(espT)}</td><td class="n">${hh(T.mm.slice(0, 4).reduce((a, b) => a + b, 0))}</td><td class="n">${brl(medT)}</td><td class="n">${brl(medT - espT)}</td></tr></tbody></table></div>
+      <p class="cs" style="margin:6px 0 0">Os valores por tipo usam o valor-hora de cada pessoa com os multiplicadores do portal. O total medido é o valor gravado no portal; dia sem divisão por tipo na cópia entra só no total.</p>`;
+    const outros = B.menos[1] + B.tipo[1] + B.escala[1] + B.semLanc[1] + B.semEsp[1];
+    const lb = (rot, n, v, extra, ruim) => `<tr${ruim && Math.abs(v) > 1 ? ' style="color:var(--bad)"' : ''}><td>${rot}</td><td class="n">${n}</td><td class="n">${brl(v)}</td><td>${extra || ''}</td></tr>`;
+    const tabB = `<div class="tbwrap"><table class="tb"><thead><tr><th>De onde vem a diferença</th><th class="n">Dias</th><th class="n">R$</th><th>Observação</th></tr></thead><tbody>` +
+      lb('Lançado acima do ponto (regra dos 30 min, acima de 540)', B.mais[0], B.mais[1], B.mais[2] ? hh(B.mais[2]) + ' a mais que o ponto' : '') +
+      lb('Lançado abaixo do ponto', B.menos[0], B.menos[1], B.menos[2] ? hh(-B.menos[2]) + ' a menos que o ponto' : '', true) +
+      lb('Tipo de hora diferente do ponto (escala do dia)', B.tipo[0], B.tipo[1], 'Lista abaixo', true) +
+      lb('Ponto sem batida no dia: comparado com a escala', B.escala[0], B.escala[1], 'Fecha quando o RHiD for atualizado', true) +
+      lb('Esperado sem lançamento (falta lançar)', B.semLanc[0], B.semLanc[1], 'Ver Erros para lançar', true) +
+      lb('Lançado sem esperado (fora da escala e sem ponto)', B.semEsp[0], B.semEsp[1], '', true) +
+      `<tr style="font-weight:700"><td>Total</td><td class="n"></td><td class="n">${brl(medT - espT)}</td><td></td></tr></tbody></table></div>`;
+    const tabM = MIS.length ? `<h3>Tipo de hora diferente do ponto · ${MIS.length} ${MIS.length === 1 ? 'dia' : 'dias'}</h3><div class="tbwrap"><table class="tb"><thead><tr><th>Funcionário</th><th>Dia</th><th>OM</th><th>Esperado pelo ponto (HN · HE1 · HE2 · HE3 · ADN)</th><th>Medido no portal</th><th class="n">Diferença (R$)</th></tr></thead><tbody>` +
+      MIS.sort((a, b) => a.dif - b.dif).map(x => `<tr><td>${esc(x.nome)}<br><span class="t2">${esc(x.login)}</span></td><td>${String(x.dia).padStart(2, '0')}/${esc((DOC.mes || '').slice(5, 7))}</td><td><span class="code">${esc(x.om)}</span></td><td>${x.et.join(' · ')} min</td><td>${x.mt.join(' · ')} min</td><td class="n">${brl(x.dif)}</td></tr>`).join('') + '</tbody></table></div>' : '';
+    const HR = (DOC.heRoleta || []).filter(x => passa({ nome: x.nome, om: x.om, login: x.login }));
+    const hrMin = HR.reduce((a, x) => a + x.min, 0), hrV = HR.reduce((a, x) => a + (+x.valor || 0), 0);
+    const tabR = HR.length ? `<h3>HE na roleta fora do ponto · ${HR.length} ${HR.length === 1 ? 'dia' : 'dias'} · ${hh(hrMin)} · cerca de ${brl(hrV)}</h3><p class="cs" style="margin:0 0 8px">A roleta mostra a pessoa na usina mais de 10 min antes da entrada ou depois da saída do ponto. Se o ponto for acertado pelo RH, isso pode ser cobrado como hora extra (valor estimado como HE2, ou HE3 em domingo e feriado). ${esc(DOC.heRoletaFonte || '')}.</p><div class="tbwrap"><table class="tb"><thead><tr><th>Funcionário</th><th>Dia</th><th>OM</th><th>Roleta</th><th>Ponto</th><th class="n">Antes (min)</th><th class="n">Depois (min)</th><th class="n">HE fora do ponto</th><th class="n">Valor estimado</th></tr></thead><tbody>` +
+      HR.map(x => `<tr><td>${esc(x.nome)}<br><span class="t2">${esc(x.login)}</span></td><td>${esc(x.dia)}</td><td><span class="code">${esc(x.om)}</span></td><td>${esc(x.roleta)}</td><td>${esc(x.ponto)}</td><td class="n">${x.antes > 10 ? x.antes : '–'}</td><td class="n">${x.depois > 10 ? x.depois : '–'}</td><td class="n">${x.min} min</td><td class="n">${x.valor ? brl(x.valor) : '–'}</td></tr>`).join('') + '</tbody></table></div>' : '';
+    const tabP = `<h3>Por funcionário</h3><div class="tbwrap"><table class="tb"><thead><tr><th>Funcionário</th><th>OM</th><th class="n">Esperado HN</th><th class="n">Esperado HE</th><th class="n">Esperado adicional</th><th class="n">Medido HN</th><th class="n">Medido HE</th><th class="n">Medido adicional</th><th class="n">Esperado (R$)</th><th class="n">Medido (R$)</th><th class="n">Diferença (R$)</th></tr></thead><tbody>` +
+      POR.sort((a, b) => (b.med - b.esp) - (a.med - a.esp)).map(q => `<tr><td>${esc(q.nome)}<br><span class="t2">${esc(q.login)}</span></td><td><span class="code">${esc(q.om)}</span></td><td class="n">${hh(q.em[0])}</td><td class="n">${hh(q.em[1] + q.em[2] + q.em[3])}</td><td class="n">${hh(q.em[4])}</td><td class="n">${hh(q.mm[0])}</td><td class="n">${hh(q.mm[1] + q.mm[2] + q.mm[3])}</td><td class="n">${hh(q.mm[4])}</td><td class="n">${brl(q.esp)}</td><td class="n">${brl(q.med)}</td><td class="n">${brl(q.med - q.esp)}</td></tr>`).join('') + '</tbody></table></div>';
+    EL.innerHTML = `<div class="card"><div class="ct">Esperado x medido ${esc(mes)}</div><p class="cs" style="margin-top:6px">Esperado = as horas pagas no ponto do RHiD em cada dia (quando o ponto não tem batida, a jornada da escala), divididas pela regra: até a jornada é hora normal, o que passa é hora extra, sábado HE2, domingo e feriado HE3, e a faixa das 22h às 5h com adicional noturno. Medido = o que o portal gravou de cada tipo. A diferença deve ser só o que foi lançado acima do ponto pela regra dos 30 min; o resto aparece em vermelho.</p></div>${subTabs()}${filtroBarra()}
+      <div class="kpis">${kpiH('Esperado', brl(espT), 'info')}${kpiH('Medido no portal', brl(medT))}${kpiH('Acima do ponto (30 min)', brl(B.mais[1]), 'ok')}${kpiH('Outras diferenças', brl(outros), Math.abs(outros) > 1 ? 'bad' : '')}${kpiH('HE na roleta fora do ponto', brl(hrV), hrV ? 'warn' : '')}</div>
+      <h3>Por tipo de hora</h3>${tabT}<h3>De onde vem a diferença</h3>${tabB}${tabM}${tabR}${tabP}`;
+    ligaFiltro();
+  }
+
   /* Conferência de HE: pela regra (sábado, domingo, feriado e o que passa da jornada = HE; domingo e feriado = HE3) x o que o portal gravou */
   function renderHE() {
     const H = DOC.he || {}; const I = (H.itens || []).filter(passa); const G = H.grupos || [];
@@ -171,6 +231,7 @@
   function render() {
     if (F.sub === 'err') return renderErros();
     if (F.sub === 'he') return renderHE();
+    if (F.sub === 'em') return renderEM();
     if (F.sub === 'fora') return renderFora();
     const mes = DOC.mes, N = ndias(mes), dias = Array.from({ length: N }, (_, i) => i + 1), fer = DOC.feriados || {};
     const L = filtradas();
