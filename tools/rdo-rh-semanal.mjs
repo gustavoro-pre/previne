@@ -59,7 +59,7 @@ const assunto = `Ponto RHiD da semana: ${faltas.length} dia(s) lançados sem pon
 const corpo = ['Olá,', '',
   `Seguem as conferências da semana do Portal RDO (planilha anexa):`, '',
   `1) ${faltas.length} dia(s) em que o funcionário passou na catraca da ArcelorMittal e o dia foi lançado no Portal RDO, mas o RHiD mostra falta ou não tem batida. Peço que confiram o ponto desses dias e acertem as batidas, ou confirmem a falta, antes do fechamento da folha.${fresco ? ` ${acertados} dia(s) da lista anterior já foram acertados e saíram.` : ''}`, '',
-  `2) ${descontos.length} dia(s) com saída da usina no meio da jornada para descontar, somando ${hm(totDesc)}. Entra só o que passou da tolerância: no almoço (entre 11h e 14h), o que passou de 1 hora; nas outras saídas, o que passou de 15 minutos.`, '',
+  `2) ${descontos.length} dia(s) com saída da usina no meio da jornada para descontar, somando ${hm(totDesc)}. Entra só o que passou da tolerância: no almoço (entre 11h e 14h), o que passou de 1 hora; nas outras saídas, o que passou de 15 minutos. Antes de descontar, confiram com o encarregado se a saída não foi a serviço ou para outra unidade.`, '',
   'O que for acertado sai da lista da semana seguinte.', '', 'Obrigado,', 'Robô do Portal RDO (Previne)'].join('\n');
 const ExcelJS = (await import('exceljs')).default; const wb = new ExcelJS.Workbook();
 const aba = (nome, cab, ls, larg) => { const ws = wb.addWorksheet(nome); const h = ws.addRow(cab); h.font = { bold: true, color: { argb: 'FFFFFFFF' } }; h.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E78' } };
