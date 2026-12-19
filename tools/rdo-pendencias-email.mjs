@@ -143,7 +143,7 @@ await salvar('rdo-pendencias-estado.json', E);
 await salvarRestrito(`previa-pendencias-email-${hoje}.txt`, `Assunto: ${assunto}\n\n${corpo}`, 'text/plain');
 await salvarRestrito(anexo, xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 console.log(`[pendências] respostas lidas ${resp.lidas} · marcas ${resp.marcas}${resp.erro ? ' · leitura das respostas falhou' : ''} · pendências ${linhas.length} (novas ${novas}) · poucas horas ${R.length} · reler ${E.reler.length}`);
-if (resp.erro) console.log(`::warning title=Pendências RDO::Não consegui ler as respostas na caixa da sistemas@ (IMAP). ${/auth|login|credential/i.test(resp.erro) ? 'Acesso recusado: confira se o IMAP está ativo na conta.' : ''}`);
+if (resp.erro) console.log(`::warning title=Pendências RDO::Não consegui ler as respostas na caixa da sistemas@ (IMAP). ${/auth|login|credential/i.test(resp.erro) ? 'Acesso recusado: confira se o IMAP está ativo na conta.' : 'Erro: ' + resp.erro.replace(/[\w.+-]+@[\w.-]+/g, '<e-mail>')}`);
 
 // 4) envio (só no modo enviar, só de seg a sex)
 if (MODO !== 'enviar') process.exit(0);
