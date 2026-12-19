@@ -25,8 +25,11 @@ const bloco = (titulo, linhas) => { T.push('', '■ ' + titulo.toUpperCase(), ..
 const rod = (await ler('config/rodadas')) || {};
 const ESPERADAS = [['roleta-drive', 'Roletas (04h40)'], ['medicao-drive', 'Medição portalRDO (04h45)'], ['ca-contaia', 'Conta Azul – CONTA IA (05h01)'], ['rdo-diario', 'Portal RDO – lançamento (03h17)'], ['ca-concil', 'Conciliação bancária (05h06)']];
 const lRod = [];
+const raDia = ((await ler('config/rdo_auto')) || {}).diario; const rdoFechou = raDia && (agora - Date.parse(raDia.em)) < 20 * 3600e3;
 for (const [k, t] of ESPERADAS) { const r = rod[k]; const hojeRodou = r && (agora - Date.parse(r.em)) < 8 * 3600e3;
-  const s = !r ? 'nunca registrou' : !hojeRodou ? `não rodou hoje (última: ${hBR(r.em)})` : r.status === 'ok' ? `ok (${hBR(r.em)})` : `FALHOU (${hBR(r.em)})`;
+  let s = !r ? 'nunca registrou' : !hojeRodou ? `não rodou hoje (última: ${hBR(r.em)})` : r.status === 'ok' ? `ok (${hBR(r.em)})` : `FALHOU (${hBR(r.em)})`;
+  // lançamento do Portal RDO: se o fechamento do dia gravou o resultado, a rodada foi concluída (mesmo que uma execução repetida tenha sido cancelada)
+  if (k === 'rdo-diario' && !/^ok/.test(s) && rdoFechou && raDia.dia === ontem) s = `ok (concluído ${hBR(raDia.em)})`;
   if (!/^ok/.test(s)) avisos.push(`${t}: ${s}`); lRod.push(`- ${t}: ${s}`); }
 bloco('Rodadas da madrugada', lRod);
 
@@ -62,18 +65,20 @@ const contrato = li => { const t = nk([li?.unidade, li?.area, li?.subarea].join(
   for (const p of MM) { const x = (p.dias || {})[ontem.slice(8, 10)]; if (!x || !x.med) continue; const m = x.med; if (m.nRep) rep++; if (!m.n) continue; n++;
     (m.he1 || m.he2 || m.he3) ? comHE++ : semHE++;
     if (x.pto && x.pto.h) { comRh++; if (m.h + 0.01 >= x.pto.h) geRh++; } if (x.rol && x.rol.h) { comRol++; if (m.h + 0.01 >= x.rol.h) geRol++; } }
-  L.push(`- Lançado no portal em ${br(ontem)}: ${n} pessoa(s) · com HE ${comHE} · sem HE ${semHE}${rep ? ` · ${rep} com reprovação` : ''}`);
-  L.push(comRh ? `- Medido ≥ RHiD: ${Math.round(100 * geRh / comRh)}% (${geRh} de ${comRh})` : '- Medido ≥ RHiD: sem dados do RHiD (o ponto ainda não entra automático)');
-  if (comRol) L.push(`- Medido ≥ roleta: ${Math.round(100 * geRol / comRol)}% (${geRol} de ${comRol})`);
+  const LM = []; // medição exportada para o Drive (vem depois do que o robô lançou)
+  LM.push(`- Medição exportada para o Drive, dia ${br(ontem)}: ${n} pessoa(s) · com HE ${comHE} · sem HE ${semHE}${rep ? ` · ${rep} com reprovação` : ''}`);
+  LM.push(comRh ? `- Medido ≥ RHiD: ${Math.round(100 * geRh / comRh)}% (${geRh} de ${comRh})` : '- Medido ≥ RHiD: sem dados do RHiD (o ponto ainda não entra automático)');
+  if (comRol) LM.push(`- Medido ≥ roleta: ${Math.round(100 * geRol / comRol)}% (${geRol} de ${comRol})`);
   let ultDia = ''; for (const p of MM) for (const [dd, x] of Object.entries(p.dias || {})) if (x.med && mes + '-' + dd > ultDia) ultDia = mes + '-' + dd;
-  L.push(`- Dados do portalRDO lidos do Drive em ${hBR(mi?.ultima)}; último dia com medição em ${br(mes + '-01').slice(3)}: ${ultDia ? br(ultDia) : 'nenhum'} (só entra o que foi exportado para o Drive)`);
+  LM.push(`- Dados do portalRDO lidos do Drive em ${hBR(mi?.ultima)}; último dia com medição em ${br(mes + '-01').slice(3)}: ${ultDia ? br(ultDia) : 'nenhum'} (só entra o que foi exportado para o Drive)`);
   if (!ultDia || ultDia < ontem) avisos.push(`Medição do portalRDO desatualizada (último dia: ${ultDia ? br(ultDia) : 'nenhum no mês'})`);
   const ra = await ler('config/rdo_auto');
   const rx = ra?.diario;
   if (rx && agora - Date.parse(rx.em) < 20 * 3600e3) {
     L.push(`- Lançamento automático de ${br(rx.dia)}: ${rx.lancados} apontamento(s) enviados, R$ ${Number(rx.valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}${rx.comRestricao ? ` (${rx.comRestricao} com restrição, no rascunho do de acordo, não enviado)` : ''}`);
     L.push(`    · pendências novas ${rx.pendenciasNovas} · total na planilha única ${rx.pendenciasTotal}${rx.naoLancou ? ` · ${rx.naoLancou} que o portal não aceitou` : ''} (planilha "Pendencias RDO (atualizada pelo robo)" na pasta restrita)`);
-  } else { L.push('- Lançamento automático do Portal RDO: não rodou hoje'); avisos.push('Portal RDO: o lançamento automático não rodou'); }
+  } else { L.push('- Lançamento automático do Portal RDO: não rodou hoje'); avisos.unshift('Portal RDO: o lançamento automático NÃO RODOU esta madrugada'); }
+  L.push(...LM);
   bloco('Portal RDO', L); }
 const wb = new ExcelJS.Workbook();
 { const L = []; const C = {}, O = {}, F = {};

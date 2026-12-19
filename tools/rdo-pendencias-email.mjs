@@ -6,6 +6,7 @@
 // MODO: enviar (lê as respostas e envia) | respostas (só lê as respostas) | previa (monta e grava no Drive, não envia).
 // Repositório público: o log mostra só contagens; nomes, e-mails e OMs ficam no Drive restrito.
 import { salvarRestrito, lerRestrito } from './rdo-comum.mjs';
+import { RH, CAD, GU, ORDEM, classe, chave, codigo as cod0 } from './rdo-pendencias-comum.mjs';
 const MODO = process.env.MODO || 'previa';
 const F = s => JSON.parse(s || 'null');
 const ler = async (n, def) => F(await lerRestrito(n)) ?? def;
@@ -22,7 +23,7 @@ const cfg = await ler('rdo-pendencias-email.json', {});
 const para = String(cfg.para || '').trim();
 const excl = new Set(cfg.excluirPns || []);
 const E = await ler('rdo-pendencias-estado.json', { codigos: {}, prox: { P: 1, R: 1 }, marcas: {}, lidas: [], reler: [] });
-const codigo = (tipo, chave) => { if (!E.codigos[chave]) { E.codigos[chave] = { c: `${tipo}-${String(E.prox[tipo]++).padStart(3, '0')}`, desde: hoje }; } return E.codigos[chave]; };
+const codigo = (tipo, ch) => cod0(E, tipo, ch, hoje);
 
 // 1) respostas da analista (só do endereço configurado, só códigos e as palavras RESOLVIDO / FALTA / FOLGA)
 async function lerRespostas() {
@@ -63,35 +64,29 @@ const resp = await lerRespostas();
 const P = await ler('rdo-diario-pendencias.json', { itens: [] });
 const H = await ler('rdo-diario-lancados.json', { itens: [] });
 const base = await ler('rdo-poucas-horas-base.json', { itens: [] });
-const RH = 'Ponto no RHiD', CAD = 'Cadastro no portal', GU = 'Gustavo decide';
-const classe = x => {
-  const m = `${x.motivo || ''} ${x.oQueFalta || ''}`;
-  if (/contrato/i.test(m)) return [CAD, 'O portal recusa: o contrato no cadastro da pessoa é diferente do contrato da OM.', 'Acertar o contrato no cadastro. Depois disso o robô lança.'];
-  if (/alteração do cadastro/i.test(m)) return [CAD, 'O cadastro precisa ser alterado para outra OM.', 'Alterar o cadastro. Depois disso o robô lança na OM certa.'];
-  if (/Treinamento Habilidade/i.test(m)) return [CAD, 'O portal recusa: Treinamento Habilidade vencido no cadastro.', 'Atualizar o treinamento no cadastro. Depois disso o robô lança.'];
-  if (/Treinamento Aso|ASO/.test(m)) return [CAD, 'O portal recusa: ASO vencido no cadastro.', 'Atualizar o ASO no cadastro. Depois disso o robô lança.'];
-  if (/Deu restrição/i.test(m)) return [GU, 'Lançar daria restrição de catraca.', 'O Gustavo decide se lança com restrição.'];
-  if (/dia curto/i.test(m)) return [RH, 'Catraca com passagem de poucos minutos e sem batida no ponto.', 'Se a pessoa trabalhou, acertar o ponto no RHiD. Se foi falta, responder FALTA.'];
-  if (/^portal não lançou/i.test(x.motivo || '')) return [GU, 'O portal não aceitou o lançamento.', 'O Gustavo vai olhar.'];
-  if (/feriado/i.test(m)) return [RH, 'Feriado sem catraca e sem batida no ponto.', 'Confirmar se foi folga. Se trabalhou, acertar o ponto no RHiD.'];
-  if (/uma ponta|só a entrada|só entrada|só com a saída|só uma batida|sem o horário completo/i.test(m)) return [RH, 'Catraca ou ponto com só a entrada ou só a saída.', 'Completar a batida que falta no RHiD.'];
-  return [RH, 'Sem passagem na catraca e sem batida no ponto.', 'Se a pessoa trabalhou, acertar o ponto no RHiD. Se foi falta, responder FALTA.'];
-};
 const fechado = cod => E.marcas[cod] && /FALTA|FOLGA/.test(E.marcas[cod].marca);
 const linhas = []; const cadas = new Map();
 for (const x of P.itens || []) {
   if (excl.has(x.pn)) continue;
   const [q, oque, fazer] = classe(x);
-  if (q === CAD) { const k = 'C|' + x.pn; const g = cadas.get(k) || { x, q, oque, fazer, datas: [], valor: 0 }; g.datas.push(x.data); g.valor += +x.esperado || 0; cadas.set(k, g); continue; }
-  const cd = codigo('P', `P|${x.pn}|${x.om}|${x.data}`); if (fechado(cd.c)) continue;
+  if (q === CAD) { const k = chave(x); const g = cadas.get(k) || { x, q, oque, fazer, datas: [], valor: 0 }; g.datas.push(x.data); g.valor += +x.esperado || 0; cadas.set(k, g); continue; }
+  const cd = codigo('P', chave(x)); if (fechado(cd.c)) continue;
   linhas.push({ cod: cd.c, desde: cd.desde, q, nome: tit(x.nome), mat: x.mat, om: x.om, datas: [x.data], oque, fazer, valor: +x.esperado || null, pn: x.pn });
 }
 for (const [k, g] of cadas) {
   const cd = codigo('P', k); if (fechado(cd.c)) continue; const ds = [...new Set(g.datas)].sort();
   linhas.push({ cod: cd.c, desde: cd.desde, q: g.q, nome: tit(g.x.nome), mat: g.x.mat, om: g.x.om, datas: ds, oque: g.oque, fazer: g.fazer, valor: g.valor || null, pn: g.x.pn });
 }
-const ordem = { [RH]: 0, [CAD]: 1, [GU]: 2 };
-linhas.sort((a, b) => ordem[a.q] - ordem[b.q] || a.nome.localeCompare(b.nome) || a.datas[0].localeCompare(b.datas[0]));
+linhas.sort((a, b) => ORDEM[a.q] - ORDEM[b.q] || a.nome.localeCompare(b.nome) || a.datas[0].localeCompare(b.datas[0]));
+// cadastro vencido ou vencendo (lido no cálculo do portal pela rodada): aviso antes de o portal recusar
+const CV = await ler('rdo-diario-cadastro.json', { pessoas: [] });
+const comPendCad = new Set(linhas.filter(l => l.q === CAD).map(l => l.pn));
+const avisos = (CV.pessoas || []).filter(v => !excl.has(v.pn) && !comPendCad.has(v.pn)).map(v => ({ ...v, cod: codigo('P', 'V|' + v.pn).c })).filter(v => !fechado(v.cod))
+  .sort((a, b) => String(a.nome).localeCompare(String(b.nome)));
+// possível interjornada (a rodada marca; o Gustavo decide se relança desde as 07h com a justificativa)
+const IJ = await ler('rdo-diario-interjornada.json', { itens: [] });
+const inter = (IJ.itens || []).filter(x => !excl.has(x.pn) && x.data >= addDia(hoje, -35)).map(x => ({ ...x, cod: codigo('P', `I|${x.pn}|${x.data}`).c }))
+  .filter(x => !E.marcas[x.cod]).sort((a, b) => a.data.localeCompare(b.data));
 // poucas horas na roleta: dias de seg a sex já lançados com menos de 540 min, sem hora extra, nos últimos 35 dias
 const pouco = new Map();
 for (const x of (base.itens || []).concat((H.itens || []).filter(h => h.rds && !h.restricao && +h.min < 540 && dow(h.data) >= 1 && dow(h.data) <= 5)
@@ -119,6 +114,8 @@ const corpo = [
   'Para responder, use os códigos e uma destas palavras:', 'RESOLVIDO (ponto ou cadastro acertado), FALTA ou FOLGA. Para os códigos R, responda OK.', 'Exemplo: RESOLVIDO P-004, P-007. FALTA P-010. OK R-003.', '',
   'O robô confere de novo o RHiD, a roleta e o portal antes de lançar. O que continuar aberto volta no e-mail de amanhã.', '',
   ...grupos.flatMap(([q, ls]) => [`${q.toUpperCase()} (${ls.length})`, ...ls.map(l => `${l.cod} · ${l.nome} · ${dTxt(l)} · ${l.oque}${marcaTxt(l)}`), '']),
+  ...(inter.length ? [`POSSÍVEL INTERJORNADA (${inter.length}) · o Gustavo decide se lança desde as 07h`, ...inter.map(x => `${x.cod} · ${tit(x.nome)} · ${br(x.data)} · saiu às ${x.saida.slice(11)} de ${br(x.saida.slice(0, 10))} e entrou às ${x.entrada.slice(11)}`), ''] : []),
+  ...(avisos.length ? [`CADASTRO VENCIDO OU VENCENDO (${avisos.length}) · atualizar antes que o portal recuse o lançamento`, ...avisos.map(v => `${v.cod} · ${tit(v.nome)} · ${v.itens.map(i => `${i.Descricao} ${i.situacao === 'vencido' ? 'vencido em ' + brA(i.Data) : i.situacao === 'pendente' ? 'com pendência no cadastro do portal' : 'vence em ' + brA(i.Data)}`).join('; ')}`), ''] : []),
   ...(R.length ? [`POUCAS HORAS NA ROLETA (${R.length} dias já lançados com menos de 540 min)`, 'Conferir com o encarregado se a pessoa saiu mais cedo ou se a catraca falhou. Responda OK com o código quando estiver conferido.',
     ...R.map(r => `${r.cod} · ${r.nome} · ${br(r.data)} · ${r.horario} · ${r.min} min`), ''] : []),
   'Obrigado,', 'Robô do Portal RDO (Previne)'].join('\n');
@@ -135,6 +132,10 @@ aba('Leia-me', ['Pendências do Portal RDO para a Previne resolver'], [[`Gerado 
   ['O que não for resolvido volta no e-mail do dia seguinte, junto com as pendências novas.']], [150]);
 aba('Pendências', ['Código', 'Quem resolve', 'Funcionário', 'Matrícula', 'OM', 'Data', 'O que aconteceu', 'O que fazer', 'Valor esperado (R$)', 'Aberta desde', 'Marcação'],
   linhas.map(l => [l.cod, l.q, l.nome, l.mat, l.om, dTxt(l), l.oque, l.fazer, l.valor, brA(l.desde), E.marcas[l.cod] ? `${E.marcas[l.cod].marca} em ${br(E.marcas[l.cod].em)}` : '']), [8, 18, 34, 10, 14, 22, 46, 46, 14, 12, 18], 9);
+aba('Possível interjornada', ['Código', 'Funcionário', 'OM', 'Data', 'Saída no dia anterior', 'Entrada', 'Saída', 'Descanso (h)', 'O que fazer'],
+  inter.map(x => [x.cod, tit(x.nome), x.om, brA(x.data), `${x.saida.slice(11)} de ${br(x.saida.slice(0, 10))}`, x.entrada.slice(11), x.fim.slice(11), Math.round(x.descanso / 6) / 10, 'O Gustavo decide se lança desde as 07h com a justificativa de interjornada.']), [8, 34, 14, 12, 18, 9, 9, 11, 50]);
+aba('Cadastro vencendo', ['Código', 'Funcionário', 'Matrícula', 'OM', 'O que vence', 'O que fazer'],
+  avisos.map(v => [v.cod, tit(v.nome), v.mat, v.om, v.itens.map(i => `${i.Descricao} ${i.situacao === 'vencido' ? 'vencido em ' + brA(i.Data) : i.situacao === 'pendente' ? 'com pendência no cadastro do portal' : 'vence em ' + brA(i.Data)}`).join('; '), 'Atualizar no cadastro do portal. Responder RESOLVIDO com o código.']), [8, 34, 10, 14, 50, 40]);
 aba('Poucas horas na roleta', ['Código', 'Funcionário', 'OM', 'Data', 'Horário lançado', 'Minutos', 'Faltam p/ 540', 'RDS', 'Valor (R$)'],
   R.map(r => [r.cod, r.nome, r.om, brA(r.data), r.horario, r.min, 540 - r.min, r.rds, Math.round(r.valor * 100) / 100]), [8, 34, 14, 12, 26, 9, 11, 30, 12], 9);
 const xlsx = Buffer.from(await wb.xlsx.writeBuffer());
@@ -142,7 +143,7 @@ const anexo = `Pendencias RDO ${hoje}.xlsx`;
 await salvar('rdo-pendencias-estado.json', E);
 await salvarRestrito(`previa-pendencias-email-${hoje}.txt`, `Assunto: ${assunto}\n\n${corpo}`, 'text/plain');
 await salvarRestrito(anexo, xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-console.log(`[pendências] respostas lidas ${resp.lidas} · marcas ${resp.marcas}${resp.erro ? ' · leitura das respostas falhou' : ''} · pendências ${linhas.length} (novas ${novas}) · poucas horas ${R.length} · reler ${E.reler.length}`);
+console.log(`[pendências] respostas lidas ${resp.lidas} · marcas ${resp.marcas}${resp.erro ? ' · leitura das respostas falhou' : ''} · pendências ${linhas.length} (novas ${novas}) · interjornada ${inter.length} · cadastro vencendo ${avisos.length} · poucas horas ${R.length} · reler ${E.reler.length}`);
 if (resp.erro) console.log(`::warning title=Pendências RDO::Não consegui ler as respostas na caixa da sistemas@ (IMAP). ${/auth|login|credential/i.test(resp.erro) ? 'Acesso recusado: confira se o IMAP está ativo na conta.' : 'Erro: ' + resp.erro.replace(/[\w.+-]+@[\w.-]+/g, '<e-mail>')}`);
 
 // 4) envio (só no modo enviar, só de seg a sex)

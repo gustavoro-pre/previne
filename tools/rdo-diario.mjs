@@ -8,6 +8,7 @@
 // Etapas (MODO): preparar → [sondar no portal + ler RHiD] → montar → [simular] → decidir → [lançar 1 a 1] → fechar.
 // Lista de pessoas, pendências, rascunho e planilha ficam só na pasta restrita do Drive. Repositório público: o log mostra só contagens.
 import { salvarRestrito, lerRestrito } from './rdo-comum.mjs';
+import { classe, chave, codigo, ORDEM } from './rdo-pendencias-comum.mjs';
 import fs from 'node:fs';
 const MODO = process.env.MODO || 'preparar';
 const F = s => JSON.parse(s || 'null');
@@ -109,7 +110,7 @@ if (MODO === 'montar') {
     }
     rhP[q.pn] = ts.sort((x, y) => x[0] - y[0]);
   }
-  const turnos = [], pend = [], semReg = [];
+  const turnos = [], pend = [], semReg = [], IJ = [];
   const pendDe = (a, p, motivo, extra = {}) => pend.push({ pn: p.pn, nome: p.nome, mat: p.mat, om: p.om, data: a.data, motivo, ...extra });
   for (const a of A.alvos) {
     const p = pessoa(a.pn); if (!p) continue;
@@ -163,6 +164,11 @@ if (MODO === 'montar') {
       const esc = tur !== 'dia' ? ESC[p.mat][tur] : (fds || p.om === LAMINADOR) ? ESC[p.mat].dia : ESC[p.mat].dia2;
       const semAlmoco = tur !== 'dia' || sexta || fds || (/^08:00/.test(rd.jornada || '') && (h === 7 || h === 8));
       const t = { ...info, chave: k + '|' + E, tur, esc, fds, semAlmoco, restr, E, S, rE, rS, variantes: {} };
+      // possível interjornada (Gustavo 19/12): entrou tarde num turno de dia porque saiu tarde no dia anterior → aviso para ele decidir (o dia é lançado normalmente)
+      if (tur === 'dia' && E - dia0 >= 8 * 60 + 15) {
+        const saidas = [...es.filter(x => x[1] === 'S').map(x => x[0]), ...rts.filter(x => x[1] === 'S').map(x => x[0])].filter(x => x >= dia0 - 4 * 60 && x <= dia0 + 6 * 60 && x < E - 120);
+        if (saidas.length) { const sa = Math.max(...saidas); IJ.push({ pn: p.pn, nome: p.nome, mat: p.mat, om: p.om, data: a.data, saida: toTs(sa), entrada: toTs(E), fim: toTs(S), descanso: E - sa }); }
+      }
       const base = { matricula: p.mat, om: p.om, docId: p.docId, pn: p.pn, escala: esc, data: a.data, semAlocacao: true };
       const almoco = (i, f) => { if (semAlmoco || f - i < 360) return {}; const c = fromTs(dOf(i) + 'T12:00'); if (!(i < c && c < f - 1)) return {}; const um = f - i - 60 >= 540 ? 60 : 1; return { intIni: toTs(c), intFim: toTs(c + um) }; };
       if (restr) {
@@ -184,8 +190,10 @@ if (MODO === 'montar') {
   const itens = [];
   for (const [i, t] of turnos.entries()) for (const [v, x] of Object.entries(t.variantes)) itens.push({ ...x, chave: i + '|' + v });
   await salvar('lote-rdo-dsim.json', { enxuto: true, itens });
+  { const ant = await ler('rdo-diario-interjornada.json', { itens: [] }); const m = new Map((ant.itens || []).filter(x => x.data >= addDia(DIA, -35)).map(x => [x.pn + '|' + x.data, x]));
+    for (const x of IJ) m.set(x.pn + '|' + x.data, { ...x, vistoEm: DIA }); await salvar('rdo-diario-interjornada.json', { geradoEm: new Date().toISOString(), itens: [...m.values()] }); }
   await salvar('rdo-diario-turnos.json', { dia: DIA, turnos, pend, semReg, catraca: Object.fromEntries(Object.entries(ev).map(([pn, m]) => [pn, [...m.values()].map(([t, k]) => toTs(t) + ' ' + k)])) });
-  console.log(`[montar] dia ${DIA} · turnos ${turnos.length} (pela catraca ${turnos.filter(t => !t.restr).length}, pelo ponto com restrição ${turnos.filter(t => t.restr).length}) · pendências ${pend.length} · sem registro ${semReg.length} · simulações ${itens.length}`);
+  console.log(`[montar] dia ${DIA} · possível interjornada ${IJ.length} · turnos ${turnos.length} (pela catraca ${turnos.filter(t => !t.restr).length}, pelo ponto com restrição ${turnos.filter(t => t.restr).length}) · pendências ${pend.length} · sem registro ${semReg.length} · simulações ${itens.length}`);
 }
 
 if (MODO === 'decidir') {
@@ -219,6 +227,17 @@ if (MODO === 'decidir') {
     if (t.variantes.F && rf && rf.minutos && !(rf.calculo || {}).RestricaoRonda && !hasHE(rf.minutos) && base.x !== t.variantes.F) alt = { ...tira(t.variantes.F), esperado: rf.minutos };
     lanc.push({ ...pri, _info: info, ...(alt ? { _alt: alt } : {}) });
   }
+  // cadastro vencido ou vencendo em 15 dias (Treinamento Habilidade, ASO, contrato), lido no cálculo do portal: vira aviso no e-mail de pendências
+  { const CV = await ler('rdo-diario-cadastro.json', { pessoas: [] }); const mapa = new Map((CV.pessoas || []).map(v => [v.pn, v]));
+    const lim = addDia(hojeBR, 15);
+    for (const [i, t] of T.turnos.entries()) {
+      const r = ['A', 'P', 'C', 'D', 'F'].map(v => sim[i + '|' + v]).find(x => x && Array.isArray(x.restricoesCadastro)); if (!r) continue;
+      const itens = r.restricoesCadastro.filter(x => /Treinamento|Aso|Contrato/i.test(x.Descricao || '') && (x.Sucesso === false || String(x.Data || '').slice(0, 10) <= lim))
+        .map(x => { const d = String(x.Data || '').slice(0, 10); return { Descricao: x.Descricao, Data: d, situacao: d < hojeBR ? 'vencido' : (x.Sucesso === false ? 'pendente' : 'vence') }; });
+      if (itens.length) mapa.set(t.pn, { pn: t.pn, nome: t.nome, mat: t.mat, om: t.om, itens, lidoEm: DIA }); else mapa.delete(t.pn);
+    }
+    await salvar('rdo-diario-cadastro.json', { geradoEm: new Date().toISOString(), pessoas: [...mapa.values()] });
+    console.log(`[decidir] cadastro vencido ou vencendo: ${mapa.size}`); }
   // nunca duas pessoas na mesma OM e dia ao mesmo tempo: os lançamentos rodam um por vez, em ordem de OM e dia
   lanc.sort((x, y) => x.matricula.localeCompare(y.matricula) || x.om.localeCompare(y.om) || x.data.localeCompare(y.data) || x.pn.localeCompare(y.pn));
   await salvar('lote-rdo-dlanc.json', { enxuto: true, itens: lanc.map(({ _restr, _info, _alt, ...x }) => x) });
@@ -269,12 +288,25 @@ if (MODO === 'fechar') {
     } else if (L && /já existe apontamento/.test(L.parou || '')) { feitos.push({ ...x._info, jaLancado: true }); }
     else novas.push({ ...x._info, motivo: 'portal não lançou: ' + String((L && L.parou) || (r && r.erro) || 'sem resultado').slice(0, 120), reler: true });
   }
+  // lista para o RH (Gustavo 19/12): dias lançados pela catraca sem nenhuma batida no RHiD (o RH confere o ponto; sem envio de e-mail até ele dizer o destinatário)
+  { const RHF = await ler('rdo-diario-rh-falta.json', { itens: [] }); const m = new Map((RHF.itens || []).filter(x => x.data >= addDia(DIA, -35)).map(x => [x.pn + '|' + x.data, x]));
+    for (const f of feitos) if (f.rds && !f.restricao && (f.ponto || '–') === '–') m.set(f.pn + '|' + f.data, { pn: f.pn, nome: f.nome, mat: f.mat, om: f.om, data: f.data, catraca: `${f.ini}–${f.fim}`, rds: f.rds, valor: f.valor, em: DIA });
+    const L = [...m.values()].sort((a, b) => (a.nome || '').localeCompare(b.nome || '') || a.data.localeCompare(b.data));
+    await salvar('rdo-diario-rh-falta.json', { geradoEm: new Date().toISOString(), itens: L });
+    const ExcelJS = (await import('exceljs')).default; const wr = new ExcelJS.Workbook(); const ws = wr.addWorksheet('Lançados sem ponto');
+    ws.addRow(['Funcionário', 'Matrícula', 'OM', 'Data', 'Horário na catraca (lançado)', 'RDS', 'Valor (R$)', 'O que conferir']).font = { bold: true };
+    for (const x of L) ws.addRow([x.nome, x.mat, x.om, x.data.split('-').reverse().join('/'), x.catraca, x.rds, x.valor, 'Lançado pela catraca e sem batida no RHiD: acertar o ponto ou confirmar a falta']);
+    [36, 10, 14, 12, 18, 16, 12, 60].forEach((w, j) => ws.getColumn(j + 1).width = w); ws.views = [{ state: 'frozen', ySplit: 1 }];
+    await salvarRestrito('Para o RH - lancados sem ponto no RHiD (atualizada pelo robo).xlsx', Buffer.from(await wr.xlsx.writeBuffer()), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    console.log(`[fechar] lista para o RH: ${L.length} dia(s) lançados sem ponto nos últimos 35 dias`); }
   // planilha única: tira os dias lançados, junta os novos (a mais nova vale)
   const kk = x => x.pn + '|' + x.data;
   const ok = new Set(feitos.map(kk));
   const mapa = new Map(P.itens.filter(x => !ok.has(kk(x))).map(x => [kk(x) + '|' + (x.om || ''), x]));
   for (const x of novas) mapa.set(kk(x) + '|' + (x.om || ''), { ...x, atualizadoEm: DIA });
-  P.itens = [...mapa.values()].sort((a, b) => (a.nome || '').localeCompare(b.nome || '') || a.data.localeCompare(b.data));
+  // fora da planilha quem foi tirado da lista (ex.: a analista; arquivo restrito rdo-pendencias-email.json)
+  const cfgE = await ler('rdo-pendencias-email.json', {}); const fora = new Set(cfgE.excluirPns || []);
+  P.itens = [...mapa.values()].filter(x => !fora.has(x.pn)).sort((a, b) => (a.nome || '').localeCompare(b.nome || '') || a.data.localeCompare(b.data));
   H.itens.push(...feitos.filter(f => f.rds));
   P.semRegistro = (P.semRegistro || []).filter(x => x.data >= addDia(DIA, -30) && !ok.has(kk(x))).concat(D.semReg.map(x => ({ ...x, atualizadoEm: DIA })));
   await salvar('rdo-diario-pendencias.json', P); await salvar('rdo-diario-lancados.json', H); await salvar('rdo-diario-de-acordo.json', AC);
@@ -291,8 +323,13 @@ if (MODO === 'fechar') {
   const ExcelJS = (await import('exceljs')).default; const wb = new ExcelJS.Workbook();
   const aba = (nome, cab, linhas, larg) => { const ws = wb.addWorksheet(nome); ws.addRow(cab).font = { bold: true }; for (const l of linhas) ws.addRow(l); cab.forEach((_, j) => ws.getColumn(j + 1).width = larg[j] || 14); ws.views = [{ state: 'frozen', ySplit: 1 }]; };
   const br = d => d ? d.split('-').reverse().join('/') : '';
-  aba('Pendências', ['Funcionário', 'Matrícula', 'OM', 'Data', 'Catraca', 'Ponto (RHiD)', 'Motivo', 'O que falta', 'Esperado (R$)', 'Atualizado em'],
-    P.itens.map(x => [x.nome, x.mat, x.om, br(x.data), x.cat || '–', x.ponto || '–', x.motivo, x.oQueFalta || '', x.esperado ?? '', br(x.atualizadoEm || '')]), [36, 10, 14, 12, 16, 22, 55, 55, 13, 13]);
+  // código fixo (o mesmo do e-mail de pendências), quem resolve e desde quando está aberta
+  const EST = await ler('rdo-pendencias-estado.json', { codigos: {}, prox: { P: 1, R: 1 }, marcas: {}, lidas: [], reler: [] });
+  const linhasP = P.itens.map(x => { const [q] = classe(x); const cd = codigo(EST, 'P', chave(x), hojeBR); return { x, q, cd }; })
+    .sort((a, b) => ORDEM[a.q] - ORDEM[b.q] || (a.x.nome || '').localeCompare(b.x.nome || '') || a.x.data.localeCompare(b.x.data));
+  await salvar('rdo-pendencias-estado.json', EST);
+  aba('Pendências', ['Código', 'Quem resolve', 'Funcionário', 'Matrícula', 'OM', 'Data', 'Catraca', 'Ponto (RHiD)', 'Motivo', 'O que falta', 'Esperado (R$)', 'Aberta desde', 'Dias em aberto'],
+    linhasP.map(({ x, q, cd }) => [cd.c, q, x.nome, x.mat, x.om, br(x.data), x.cat || '–', x.ponto || '–', x.motivo, x.oQueFalta || '', x.esperado ?? '', br(cd.desde), Math.round((Date.parse(hojeBR) - Date.parse(cd.desde)) / 864e5)]), [8, 18, 36, 10, 14, 12, 16, 22, 55, 55, 13, 12, 10]);
   aba('Sem registro', ['Funcionário', 'OM', 'Data', 'Observação'], P.semRegistro.map(x => [x.nome, x.om, br(x.data), x.obs]), [36, 14, 12, 40]);
   aba('Lançados pelo robô', ['Funcionário', 'Matrícula', 'OM', 'Data', 'Início', 'Fim', 'Minutos', 'RDS', 'Status', 'Valor (R$)', 'Com restrição'],
     H.itens.map(x => [x.nome, x.mat, x.om, br(x.data), x.ini, x.fim, x.min, x.rds, x.status, x.valor, x.restricao ? 'sim' : '']), [36, 10, 14, 12, 8, 8, 9, 16, 8, 12, 12]);
