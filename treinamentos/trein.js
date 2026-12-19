@@ -74,7 +74,7 @@ const vt = secao('turmas', `<div id="tu-host"></div>
   <p class="note" style="margin-top:0">Treinamentos dados pela ArcelorMittal ou por terceiros, com o certificado anexado. Entram na matriz e nos alertas de vencimento.</p>
   <input id="ex-q" placeholder="Buscar participante, treinamento, entidade" autocomplete="off"><div class="chips" id="ex-ch"></div><div id="ex-list" class="list"></div>`);
 const subT = $('#sub-trein'); subT.classList.remove('sub'); subT.hidden = false; $('#tu-host').appendChild(subT);
-secao('padroes', `<div class="head"><h2>Padrões operacionais</h2><button class="btn ghost" id="pd-ficha" type="button">Ficha de presença em branco</button><button class="btn primary" id="pd-new" type="button">+ Novo padrão</button></div>
+secao('padroes', `<div class="head"><h2>Padrões e checklists</h2><button class="btn accent" id="pd-links" type="button">Enviar para assinar</button><button class="btn ghost" id="pd-exp" type="button">Exportar situação</button><button class="btn ghost" id="pd-chk" type="button">Trazer checklists da Documentação</button><button class="btn ghost" id="pd-ficha" type="button">Ficha de presença em branco</button><button class="btn primary" id="pd-new" type="button">+ Novo padrão</button></div>
   <div class="kpis k5" id="pd-kpis" style="margin-bottom:12px"></div>
   <div class="filters"><select id="pd-area"></select><input id="pd-q" placeholder="Buscar código ou título" style="width:auto;flex:1;min-width:160px;padding:7px 10px"></div>
   <div id="pd-list"></div>`);
@@ -558,14 +558,17 @@ function tPadroes() {
   if (PDF.area && PDF.area !== '_inat') { const ids = ((T.areas.find(a => a.id === PDF.area) || {}).subs || []).map(s => s.id); L = L.filter(p => p.areaId === PDF.area || (p.subIds || []).some(s => ids.includes(s))); }
   if (q) L = L.filter(p => norm(p.codigo + ' ' + p.titulo).includes(q));
   if (!L.length) { $('#pd-list').innerHTML = `<div class="empty">${T.pad.length ? 'Nada encontrado.' : (T.areas.length ? 'Nenhum padrão cadastrado. Toque em “+ Novo padrão” e anexe o PDF.' : 'Crie primeiro as áreas e subáreas em Cadastros → Áreas.')}</div>`; return; }
-  const porArea = {}; L.forEach(p => { const k = p.areaId || '_'; (porArea[k] = porArea[k] || []).push(p); });
-  $('#pd-list').innerHTML = Object.keys(porArea).sort((a, b) => str((T.areas.find(x => x.id === a) || {}).nome || 'zzz').localeCompare(str((T.areas.find(x => x.id === b) || {}).nome || 'zzz'), 'pt')).map(k => `<h3>${esc((T.areas.find(a => a.id === k) || {}).nome || 'Sem área')}</h3><div class="list">${porArea[k].sort((a, b) => str(a.codigo).localeCompare(str(b.codigo), 'pt', { numeric: true })).map(p => { const r = padResumo(p);
+  const porArea = {}; L.forEach(p => { const k = p.tipo === 'checklist' ? '_chk' : p.areaId || '_'; (porArea[k] = porArea[k] || []).push(p); });
+  $('#pd-list').innerHTML = Object.keys(porArea).sort((a, b) => str((T.areas.find(x => x.id === a) || {}).nome || 'zzz').localeCompare(str((T.areas.find(x => x.id === b) || {}).nome || 'zzz'), 'pt')).map(k => `<h3>${esc(k === '_chk' ? 'Checklists' : (T.areas.find(a => a.id === k) || {}).nome || 'Sem área')}</h3><div class="list">${porArea[k].sort((a, b) => str(a.codigo).localeCompare(str(b.codigo), 'pt', { numeric: true })).map(p => { const r = padResumo(p);
     return `<button class="item" data-padrao="${esc(p.id)}"><div class="main"><div class="t1"><span class="code">${esc(p.codigo)}</span> ${esc(p.titulo)}</div><div class="t2">Rev. ${esc(p.rev)} de ${fmtD(p.revData)} · ${esc((p.subIds || []).map(s => (subInfo(s) || { sub: { nome: '?' } }).sub.nome).join(', ') || 'sem subárea')}${p.quiz && (p.quiz.qs || []).length ? ' · com prova' : ''}</div></div><div class="side"><span class="badge ${r.ok === r.n ? 'b-ok' : 'b-warn'}">${r.ok}/${r.n} treinados</span></div></button>`; }).join('')}</div>`).join('');
 }
 $('#pd-area').onchange = e => { PDF.area = e.target.value; tPadroes(); };
 $('#pd-q').addEventListener('input', tPadroes);
 $('#pd-new').onclick = () => editPadrao(null);
 { const fb = $('#pd-ficha'); if (fb) fb.onclick = () => fichaPresenca({}); }
+{ const bl = $('#pd-links'); if (bl) bl.onclick = () => openLinksPendentes(); }
+{ const be = $('#pd-exp'); if (be) be.onclick = () => exportPadroes(T.pad.filter(p => p.ativo !== false)); }
+{ const bc = $('#pd-chk'); if (bc) bc.onclick = () => importarChecklists(); }
 document.addEventListener('click', e => { const b = e.target.closest('[data-padrao]'); if (b) openPadrao(b.dataset.padrao); });
 
 /* prova: texto simples → questões. Formato:
@@ -590,12 +593,12 @@ const QUIZ_AJUDA = `<p class="note">Escreva assim (a correta leva * antes da let
 
 function editPadrao(id) {
   const p = id ? T.pad.find(x => x.id === id) : null; if (id && !p) return;
-  if (!T.areas.length) { toast('Crie as áreas e subáreas primeiro (Cadastros → Áreas).', 'bad'); return go('cadastros'); }
   const v = k => esc(p ? p[k] : '');
-  openModal(mtop(p ? 'Editar padrão' : 'Novo padrão operacional') + `<div class="card">
+  openModal(mtop(p ? 'Editar padrão ou checklist' : 'Novo padrão ou checklist') + `<div class="card">
+    <label for="pe-tp">Tipo</label><select id="pe-tp"><option value="padrao">Padrão operacional (vai para quem está nas subáreas)</option><option value="checklist" ${p && p.tipo === 'checklist' ? 'selected' : ''}>Checklist / formulário (vai para quem você escolher)</option></select>
     <div class="grid2"><div><label for="pe-c">Código *</label><input id="pe-c" value="${v('codigo')}" placeholder="Ex.: PO-ACI-REF-012"></div><div><label for="pe-a">Área *</label><select id="pe-a"><option value="">Escolha…</option>${T.areas.map(a => `<option value="${esc(a.id)}" ${p && p.areaId === a.id ? 'selected' : ''}>${esc(a.nome)}</option>`).join('')}</select></div></div>
     <label for="pe-t">Título *</label><input id="pe-t" value="${v('titulo')}" placeholder="Ex.: Troca de válvula gaveta">
-    <span class="lbl" style="margin-top:12px">Subáreas que precisam deste padrão *</span><div id="pe-subs" class="note">Escolha a área.</div>
+    <span class="lbl" style="margin-top:12px" id="pe-sl">Subáreas que precisam deste padrão *</span><div id="pe-subs" class="note">Escolha a área.</div>
     ${p ? '' : `<div class="grid2"><div><label for="pe-r">Revisão *</label><input id="pe-r" value="00"></div><div><label for="pe-rd">Data da revisão</label><input type="date" id="pe-rd" value="${todayStr()}"></div></div><label>PDF do padrão *</label>${fileInput('pe-f', 'application/pdf,image/*')}`}
     <label for="pe-m">Reciclagem (meses)</label><input id="pe-m" type="number" min="0" value="${p ? num(p.reciclMeses) || '' : ''}" placeholder="0 = só quando sair revisão nova"></div>
     <div class="card"><span class="lbl">Prova (opcional)</span>${QUIZ_AJUDA}<textarea id="pe-q" rows="8" placeholder="Deixe em branco para não ter prova">${esc(quizTexto(p && p.quiz))}</textarea>
@@ -603,12 +606,15 @@ function editPadrao(id) {
     <div class="actions"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="pe-save">Salvar</button></div>`);
   const drawSubs = () => { const a = T.areas.find(x => x.id === $('#pe-a').value); $('#pe-subs').innerHTML = a ? ((a.subs || []).map(s => `<label style="display:flex;gap:10px;align-items:center;color:inherit;font-size:15px;margin:4px 0"><input type="checkbox" data-pes="${esc(s.id)}" ${p && (p.subIds || []).includes(s.id) ? 'checked' : ''}> ${esc(s.nome)}</label>`).join('') || 'A área não tem subáreas.') : 'Escolha a área.'; };
   $('#pe-a').onchange = drawSubs; drawSubs();
+  const drawTipo = () => { const ck = $('#pe-tp').value === 'checklist'; $('#pe-sl').textContent = ck ? 'Subáreas (opcional: quem estiver nelas recebe; os outros você inclui com “+ Incluir pessoa”)' : 'Subáreas que precisam deste padrão *'; };
+  $('#pe-tp').onchange = drawTipo; drawTipo();
   $('#pe-save').onclick = async () => {
     if (!guardWrite()) return;
-    const d = { codigo: $('#pe-c').value.trim(), titulo: $('#pe-t').value.trim(), areaId: $('#pe-a').value, subIds: $$('#sheet [data-pes]').filter(c => c.checked).map(c => c.dataset.pes), reciclMeses: num($('#pe-m').value) };
+    const d = { tipo: $('#pe-tp').value === 'checklist' ? 'checklist' : 'padrao', codigo: $('#pe-c').value.trim(), titulo: $('#pe-t').value.trim(), areaId: $('#pe-a').value, subIds: $$('#sheet [data-pes]').filter(c => c.checked).map(c => c.dataset.pes), reciclMeses: num($('#pe-m').value) };
     const qt = $('#pe-q').value.trim(); if (qt) { const r = parseQuiz(qt); if (r.erros.length) return toast(r.erros[0], 'bad'); d.quiz = { qs: r.qs, min: Math.min(100, Math.max(1, num($('#pe-qm').value) || 70)) }; } else d.quiz = null;
-    if (!d.codigo || !d.titulo || !d.areaId) return toast('Preencha código, título e área.', 'bad');
-    if (!d.subIds.length) return toast('Marque ao menos uma subárea.', 'bad');
+    if (!d.codigo || !d.titulo) return toast('Preencha código e título.', 'bad');
+    if (d.tipo === 'padrao' && !d.areaId) return toast('Escolha a área do padrão.', 'bad');
+    if (d.tipo === 'padrao' && !d.subIds.length) return toast('Marque ao menos uma subárea.', 'bad');
     if (T.pad.some(x => norm(x.codigo) === norm(d.codigo) && (!p || x.id !== p.id))) return toast('Já existe padrão com esse código.', 'bad');
     const file = $('#pe-f') && $('#pe-f').files[0];
     if (!p && !file) return toast('Anexe o PDF do padrão.', 'bad');
@@ -628,14 +634,16 @@ function openPadrao(id) {
   openModal(mtop(`<span class="code">${esc(p.codigo)}</span> ${esc(p.titulo)}`) + `<div class="card"><dl class="kv"><dt>Revisão</dt><dd><b>${esc(p.rev)}</b> de ${fmtD(p.revData)}</dd><dt>Área</dt><dd>${esc((T.areas.find(a => a.id === p.areaId) || {}).nome || '—')}</dd><dt>Subáreas</dt><dd>${esc((p.subIds || []).map(subNome).join(', '))}</dd>
     <dt>Reciclagem</dt><dd>${num(p.reciclMeses) ? 'a cada ' + num(p.reciclMeses) + ' meses' : 'quando sair revisão nova'}</dd><dt>Prova</dt><dd>${p.quiz && (p.quiz.qs || []).length ? `${p.quiz.qs.length} questões · mínimo ${num(p.quiz.min)}%` : 'sem prova'}</dd><dt>Situação</dt><dd>${r.ok}/${r.n} treinados na revisão atual</dd></dl>
     <div class="actions">${arqBtn(p.arquivoId, 'Abrir PDF (rev. ' + esc(p.rev) + ')')}${(p.hist || []).map(h => arqBtn(h.arquivoId, 'Rev. ' + esc(h.rev))).join('')}</div></div>
-    ${w ? `<div class="actions" style="margin-top:0"><button class="btn accent" id="pp-app" type="button">Assinar no app</button><button class="btn ghost" id="pp-lista" type="button">Lançar lista assinada</button></div>
-    <div class="actions" style="margin-top:6px"><button class="btn ghost" id="pp-pdf" type="button">Lista de presença (PDF)</button><button class="btn ghost" id="pp-ficha" type="button">Ficha de presença para o treinamento</button><button class="btn ghost" id="pp-inc" type="button">+ Incluir pessoa</button><button class="btn ghost" id="pp-rev" type="button">Nova revisão</button><button class="btn ghost" id="pp-ed" type="button">Editar</button></div>` : `<div class="actions" style="margin-top:0"><button class="btn ghost" id="pp-pdf" type="button">Lista de presença (PDF)</button></div>`}
+    ${w ? `<div class="actions" style="margin-top:0"><button class="btn primary" id="pp-links" type="button">Enviar para assinar (${r.ok}/${r.n} assinaram)</button><button class="btn accent" id="pp-app" type="button">Assinar no app</button><button class="btn ghost" id="pp-lista" type="button">Lançar lista assinada</button></div>
+    <div class="actions" style="margin-top:6px"><button class="btn ghost" id="pp-pdf" type="button">Lista de presença (PDF)</button><button class="btn ghost" id="pp-ficha" type="button">Ficha de presença para o treinamento</button><button class="btn ghost" id="pp-inc" type="button">+ Incluir pessoa</button><button class="btn ghost" id="pp-rev" type="button">Nova revisão</button><button class="btn ghost" id="pp-ed" type="button">Editar</button><button class="btn ghost" id="pp-exp" type="button">Exportar lista</button></div>` : `<div class="actions" style="margin-top:0"><button class="btn ghost" id="pp-pdf" type="button">Lista de presença (PDF)</button><button class="btn ghost" id="pp-exp" type="button">Exportar lista</button></div>`}
     <h3>Pendentes (${grp('pend').length})</h3><div class="card" style="padding:4px 12px">${grp('pend').map(linha).join('') || '<p class="note">Ninguém.</p>'}</div>
     <h3>Revisão desatualizada ou reciclagem vencida (${grp('rev').length})</h3><div class="card" style="padding:4px 12px">${grp('rev').map(linha).join('') || '<p class="note">Ninguém.</p>'}</div>
     <h3>Treinados na revisão ${esc(p.rev)} (${grp('ok').length})</h3><div class="card" style="padding:4px 12px">${grp('ok').map(linha).join('') || '<p class="note">Ninguém ainda.</p>'}</div>
     ${(p.exc || []).length ? `<p class="note">Não se aplica a: ${(p.exc || []).map(i => esc((funcDe(i) || {}).nome || '?')).join(', ')}${w ? ' · <button class="link" id="pp-exc0" type="button">desfazer</button>' : ''}</p>` : ''}
     ${w ? `<div class="actions"><button class="btn danger" id="pp-at" type="button">${p.ativo === false ? 'Reativar padrão' : 'Desativar padrão'}</button></div>` : ''}`);
   $('#pp-pdf').onclick = () => pdfListaPadrao(p);
+  { const bx = $('#pp-exp'); if (bx) bx.onclick = () => exportPadroes([p]); }
+  { const bl = $('#pp-links'); if (bl) bl.onclick = () => openLinksPadrao(p.id); }
   { const fb = $('#pp-ficha'); if (fb) fb.onclick = () => fichaPresenca({ padrao: p, pend: grp('pend').concat(grp('rev')).map(x => x.f) }); }
   if (!w) return;
   $('#pp-ed').onclick = () => editPadrao(p.id);
@@ -648,6 +656,52 @@ function openPadrao(id) {
   $$('#sheet [data-pinr]').forEach(b => b.onclick = () => pe('inc', (p.inc || []).filter(i => i !== b.dataset.pinr)));
   const e0 = $('#pp-exc0'); if (e0) e0.onclick = () => pe('exc', []);
   let armed = false; $('#pp-at').onclick = () => { if (p.ativo !== false && !armed) { armed = true; $('#pp-at').textContent = 'Toque de novo para desativar'; return; } pe('ativo', p.ativo === false); };
+}
+/* ---------- enviar padrões para assinar pelo portal do aluno (igual aos links das turmas de NR) ----------
+   Por padrão: um link por pessoa que precisa dele; o link abre o padrão direto (#p=). Pendentes de todos os padrões: um link por pessoa que abre o início do portal. */
+const padNomeLink = p => `${str(p.codigo)} ${str(p.titulo)} (rev. ${str(p.rev)})`;
+/* checklists FOR-SST da Documentação → padrões tipo 'checklist' (PDF vigente copiado para arquivos/, que o portal do aluno lê). Não cria vínculo com subárea: as pessoas entram por “+ Incluir pessoa”. */
+async function importarChecklists() {
+  if (!guardWrite()) return;
+  let docs = []; try { docs = (await db.collection('docs').get()).docs.map(d => Object.assign({ id: d.id }, d.data())); } catch (e) { return toast('Sem acesso aos documentos da Documentação com este usuário.', 'bad'); }
+  const ja = new Set(T.pad.map(p => norm(p.codigo)));
+  const L = docs.filter(d => /^FOR-SST-\d+/i.test(str(d.codigo)) && d.status === 'vigente' && d.arquivo && d.arquivo.id && !ja.has(norm(d.codigo))).sort((a, b) => str(a.codigo).localeCompare(str(b.codigo), 'pt', { numeric: true }));
+  if (!L.length) return toast('Nenhum checklist FOR-SST vigente novo na Documentação (os que já estão aqui ficam de fora).', 'ok');
+  openModal(mtop('Trazer checklists da Documentação') + `<div class="card"><p style="margin:0">${L.length} checklist(s) vigente(s) ainda não estão em Padrões:</p><p class="note">${L.map(d => esc(d.codigo)).join(', ')}</p>
+    <p class="note">Cada um vira um item “Checklist” com o PDF da revisão vigente. Depois abra cada checklist e use “+ Incluir pessoa” para escolher quem deve ler e assinar.</p></div>
+    <div class="actions"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="ic-go">Trazer ${L.length}</button></div>`);
+  $('#ic-go').onclick = async () => { const b = $('#ic-go'); b.disabled = true; let ok = 0; const erros = [];
+    for (const [i, d] of L.entries()) { b.textContent = `Copiando ${i + 1} de ${L.length}…`;
+      try { const m = await db.doc('docfiles/' + d.arquivo.id).get(); if (!m.exists) throw 0; const md = m.data(); let b64 = '';
+        for (let k = 0; k < num(md.partes || 1); k++) { const pp = await db.doc(`docfiles/${d.arquivo.id}/p/${k}`).get(); if (!pp.exists) throw 0; b64 += pp.data().d; }
+        const partes = Math.max(1, Math.ceil(b64.length / PARTE)); const r = db.collection('arquivos').doc();
+        for (let k = 0; k < partes; k++) await db.doc(`arquivos/${r.id}/p/${k}`).set({ i: k, d: b64.slice(k * PARTE, (k + 1) * PARTE) });
+        await r.set({ nome: str(d.arquivo.nome) || d.codigo + '.pdf', tipo: d.arquivo.tipo || 'application/pdf', tam: Math.round(b64.length * 0.75), partes, ref: 'padrao', criadoEm: new Date().toISOString(), por: S.uid || '' });
+        await db.collection('padroes').doc().set({ tipo: 'checklist', codigo: str(d.codigo), titulo: str(d.titulo), areaId: '', subIds: [], reciclMeses: 0, quiz: null, rev: str(d.rev || '00'), revData: str(d.dataRev || d.data || todayStr()).slice(0, 10), arquivoId: r.id, arquivoNome: str(d.arquivo.nome), docId: d.id, hist: [], inc: [], exc: [], ativo: true, criadoEm: new Date().toISOString(), por: S.uid || '' });
+        ok++; } catch (e) { erros.push(d.codigo); } }
+    closeModal(); toast(`${ok} checklist(s) trazido(s).` + (erros.length ? ` Falharam: ${erros.join(', ')}.` : ''), erros.length ? 'bad' : 'ok'); };
+}
+function openLinksPadrao(pid) {
+  const p = T.pad.find(x => x.id === pid); if (!p) return;
+  const itens = padResumo(p).L.map(x => ({ kind: 'p', rotulo: p.tipo === 'checklist' ? 'Checklist' : 'Padrão operacional', id: p.id + '_' + x.f.id, alvoId: p.id, funcionarioId: x.f.id, nome: x.f.nome, matricula: x.f.matricula, tipoNome: padNomeLink(p), prova: !!(p.quiz && (p.quiz.qs || []).length), inicio: '', termino: '', feito: x.s.st === 'ok',
+    st: x.s.st === 'ok' ? `<span class="badge b-ok">Assinou ${fmtD(str(x.s.r.data).slice(0, 10))}</span>` : padBadge(x.s.st) })).sort((a, b) => Number(a.feito) - Number(b.feito) || str(a.nome).localeCompare(str(b.nome), 'pt'));
+  return openLinksLista({ itens, reabrir: () => openLinksPadrao(pid), semLista: true, feitoTxt: 'assinaram a revisão ' + esc(p.rev), vazio: p.tipo === 'checklist' ? 'Ninguém escolhido para este checklist: use “+ Incluir pessoa”.' : 'Ninguém precisa deste padrão: confira as subáreas ou use “+ Incluir pessoa”.',
+    texto: 'Cada pessoa abre o link no celular, lê ' + (p.tipo === 'checklist' ? 'o checklist' : 'o padrão') + (p.quiz && (p.quiz.qs || []).length ? ', faz a prova' : '') + ' e assina com o dedo. A assinatura entra sozinha nesta lista.' });
+}
+function openLinksPendentes() {
+  const ativos = T.pad.filter(p => p.ativo !== false); const por = {};
+  ativos.forEach(p => funcAtivos().filter(f => precisa(p, f)).forEach(f => { const st = padState(p, f.id).st; if (st !== 'ok') (por[f.id] = por[f.id] || { f, L: [] }).L.push(p); }));
+  const itens = Object.values(por).map(x => ({ kind: 'g', id: 'g_' + x.f.id, alvoId: '', funcionarioId: x.f.id, nome: x.f.nome, matricula: x.f.matricula, tipoNome: x.L.length === 1 ? '1 padrão ou checklist' : x.L.length + ' padrões e checklists', inicio: '', termino: '', feito: false,
+    st: `<span class="badge b-bad">${x.L.length} pendente(s)</span> <span class="note">${esc(x.L.map(p => p.codigo).join(', '))}</span>` })).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt'));
+  return openLinksLista({ itens, titulo: 'Padrões operacionais pendentes', reabrir: () => openLinksPendentes(), semLista: true, feitoTxt: 'sem pendência', vazio: 'Ninguém com padrão pendente. 👍',
+    texto: 'Lista de quem tem padrão para assinar. O link abre o portal do aluno, onde a pessoa vê todos os padrões que faltam, lê e assina cada um.' });
+}
+function exportPadroes(L) {
+  const rows = [['Código', 'Padrão', 'Revisão', 'Funcionário', 'Matrícula', 'Função', 'Subáreas', 'Situação', 'Revisão assinada', 'Data da assinatura', 'Forma', 'Nota (%)']];
+  const FORMA = { lista: 'Lista assinada', app: 'Assinou no app', ead: 'Portal do aluno' };
+  L.slice().sort((a, b) => str(a.codigo).localeCompare(str(b.codigo), 'pt', { numeric: true })).forEach(p => padResumo(p).L.sort((a, b) => str(a.f.nome).localeCompare(str(b.f.nome), 'pt')).forEach(x => rows.push([p.codigo, p.titulo, p.rev, x.f.nome, x.f.matricula || '', x.f.funcao || '', subsDe(x.f).map(subNome).join('; '), PST[x.s.st][0], x.s.r ? x.s.r.rev : '', x.s.r ? fmtD(str(x.s.r.data).slice(0, 10)) : '', x.s.r ? FORMA[x.s.r.forma] || '' : '', x.s.r && x.s.r.nota != null && x.s.r.nota !== '' ? num(x.s.r.nota) : ''])));
+  if (rows.length === 1) return toast('Nenhuma pessoa precisa desses padrões ainda: confira as subáreas.', 'bad');
+  saveCSV((L.length === 1 ? 'padrao_' + norm(L[0].codigo).replace(/[^a-z0-9]+/g, '_') : 'padroes_situacao') + '_' + todayStr() + '.csv', rows, { filtros: L.length === 1 ? padNomeLink(L[0]) : 'Todos os padrões ativos' });
 }
 function novaRevisao(p) {
   openModal(mtop('Nova revisão · ' + esc(p.codigo)) + `<div class="card"><p class="note" style="margin-top:0">Quem assinou a revisão ${esc(p.rev)} passa a <b>Revisão desatualizada</b> e o padrão volta para a lista de pendências dessas pessoas.</p>

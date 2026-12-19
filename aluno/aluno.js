@@ -21,10 +21,11 @@ const gmsg = (t, bad) => { const m = gate.querySelector('.msg'); if (m) { m.text
 /* ---------- entrada ---------- */
 /* entrada direta pelo link da admissão: o candidato não digita CPF nem senha */
 /* link da turma enviado pelo RH/TST: #t=<treinamento> (entra com a própria senha) ou #c=<login + senha provisória + treinamento> (entra direto) */
-const LINK = (() => { const h = new URLSearchParams(location.hash.slice(1)); const o = { t: h.get('t') || '', m: h.get('m') || '', c: null };
-  if (h.get('c')) { try { const b = h.get('c').replace(/-/g, '+').replace(/_/g, '/'); o.c = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4))))); if (o.c && o.c.t) o.t = o.c.t; if (o.c && o.c.m) o.m = o.c.m; } catch (_) { o.c = null; } }
+/* padrão operacional: #p=<padrão> (ou p dentro de #c=) abre o padrão direto para ler e assinar */
+const LINK = (() => { const h = new URLSearchParams(location.hash.slice(1)); const o = { t: h.get('t') || '', m: h.get('m') || '', p: h.get('p') || '', c: null };
+  if (h.get('c')) { try { const b = h.get('c').replace(/-/g, '+').replace(/_/g, '/'); o.c = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4))))); if (o.c && o.c.t) o.t = o.c.t; if (o.c && o.c.m) o.m = o.c.m; if (o.c && o.c.p) o.p = o.c.p; } catch (_) { o.c = null; } }
   if (location.hash) try { history.replaceState(null, '', location.pathname + location.search); } catch (_) {}
-  if (o.t || o.m) try { sessionStorage.setItem('abrirTrein', o.m ? 'm:' + o.m : 't:' + o.t); } catch (_) {}
+  if (o.t || o.m || o.p) try { sessionStorage.setItem('abrirTrein', o.m ? 'm:' + o.m : o.p ? 'p:' + o.p : 't:' + o.t); } catch (_) {}
   return o; })();
 function autoLogin() { let a = null; try { a = JSON.parse(localStorage.getItem('alunoAuto') || 'null'); localStorage.removeItem('alunoAuto'); } catch (_) {}
   if (LINK.c && LINK.c.l && LINK.c.s) { const c = LINK.c; LINK.c = null; showGate('<h1>Abrindo o seu treinamento…</h1><p class="msg"></p>');
@@ -102,8 +103,8 @@ function home() {
     ${tAss.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>✍️ Treinamento para assinar</b><p class="note" style="margin:4px 0 8px">Leia o conteúdo e assine a lista de presença e o certificado.</p>${tAss.map(r => `<button class="btn primary" style="margin:4px 0" data-tr="${esc(r.id)}">${esc(r.norma || r.tipoNome)} · ${fmtD(r.termino)}</button>`).join('')}</div>` : ''}
     ${(() => { const pa = cursos.filter(precisaAssinar); return pa.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>✍️ Certificado para assinar</b><p class="note" style="margin:4px 0 8px">Você concluiu ${pa.length > 1 ? pa.length + ' cursos' : 'um curso'} e falta assinar o certificado.</p>${pa.map(m => `<button class="btn primary" style="margin:4px 0" data-ac="${esc(m.id)}">Assinar · ${esc(cursoInfo(m).c.nome)}</button>`).join('')}</div>` : ''; })()}<h3>Cursos</h3>${cursos.length ? cursos.map(m => { const { c, n, ok } = cursoInfo(m); const st = m.concluidoEm ? (c.pratica && !m.praticaOk ? '<span class="badge b-info">Falta a prática presencial</span>' : !m.assinCert ? '<span class="badge b-warn">Falta assinar o certificado</span>' : '<span class="badge b-ok">Concluído</span>') : m.prazo && m.prazo < hoje() ? `<span class="badge b-bad">Prazo vencido ${fmtD(m.prazo)}</span>` : m.prazo ? `<span class="badge b-warn">Até ${fmtD(m.prazo)}</span>` : '';
       return `<button class="item" data-c="${esc(m.id)}"><div class="ico">🎓</div><div class="main"><div class="t1">${esc(c.nome)}</div><div class="t2">${ok} de ${n} módulo(s) ${st}</div><div class="bar"><i style="width:${n ? Math.round(ok / n * 100) : 0}%"></i></div></div></button>`; }).join('') : '<div class="empty">Nenhum curso liberado para você.</div>'}
-    <h3>Padrões operacionais para assinar (${pend.length})</h3>${pend.length ? pend.map(x => `<button class="item" data-p="${esc(x.p.id)}"><div class="ico">📄</div><div class="main"><div class="t1">${esc(x.p.codigo)} · ${esc(x.p.titulo)}</div><div class="t2">Revisão ${esc(x.p.rev)} ${x.st === 'rev' ? '<span class="badge b-warn">Revisão nova</span>' : x.st === 'recicl' ? '<span class="badge b-warn">Reciclagem</span>' : '<span class="badge b-bad">Pendente</span>'}</div></div></button>`).join('') : '<div class="empty">Nenhum padrão pendente. 👍</div>'}
-    ${P.filter(x => x.st === 'ok').length ? `<h3>Padrões assinados</h3>${P.filter(x => x.st === 'ok').map(x => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(x.p.codigo)} · ${esc(x.p.titulo)}</div><div class="t2">Revisão ${esc(x.p.rev)} · assinado em ${fmtD(x.r.data)}</div></div><span class="badge b-ok">OK</span></div>`).join('')}` : ''}
+    <h3>Padrões e checklists para assinar (${pend.length})</h3>${pend.length ? pend.map(x => `<button class="item" data-p="${esc(x.p.id)}"><div class="ico">${x.p.tipo === 'checklist' ? '✅' : '📄'}</div><div class="main"><div class="t1">${esc(x.p.codigo)} · ${esc(x.p.titulo)}</div><div class="t2">${x.p.tipo === 'checklist' ? 'Checklist · ' : ''}Revisão ${esc(x.p.rev)} ${x.st === 'rev' ? '<span class="badge b-warn">Revisão nova</span>' : x.st === 'recicl' ? '<span class="badge b-warn">Reciclagem</span>' : '<span class="badge b-bad">Pendente</span>'}</div></div></button>`).join('') : '<div class="empty">Nada pendente. 👍</div>'}
+    ${P.filter(x => x.st === 'ok').length ? `<h3>Padrões e checklists assinados</h3>${P.filter(x => x.st === 'ok').map(x => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(x.p.codigo)} · ${esc(x.p.titulo)}</div><div class="t2">Revisão ${esc(x.p.rev)} · assinado em ${fmtD(x.r.data)}</div></div><span class="badge b-ok">OK</span></div>`).join('')}` : ''}
     <h3>Meus treinamentos</h3>${Object.values(ult).length || A.ext.length ? Object.values(ult).map(r => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(r.norma || r.tipoNome)}</div><div class="t2">${esc(r.tipoNome)} · ${fmtD(r.termino)}</div></div>${val(r)}</div>`).join('') + A.ext.map(r => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(r.tipo)}</div><div class="t2">${esc(r.entidade || '')} · ${fmtD(r.termino)}</div></div>${val(r)}</div>`).join('') : '<div class="empty">Nenhum treinamento registrado.</div>'}`;
   $$('#app [data-c]').forEach(b => b.onclick = () => abrirCurso(b.dataset.c));
   $$('#app [data-ac]').forEach(b => b.onclick = () => assinarCert(b.dataset.ac));
@@ -112,7 +113,8 @@ function home() {
   if (alvo) { const [k, id] = alvo.includes(':') ? [alvo.slice(0, 1), alvo.slice(2)] : ['t', alvo];
     if (k === 'm' && A.mats.some(m => m.id === id && A.cursos[m.cursoId])) return abrirCurso(id);
     if (k === 't' && A.trs.some(r => r.id === id)) return abrirTreino(id);
-    toast('Este treinamento não está no seu cadastro. Fale com o RH.', 'bad'); }
+    if (k === 'p') { const x = P.find(y => y.p.id === id); if (x && x.st !== 'ok') return abrirPadrao(id); if (x) toast('Você já assinou este padrão. Obrigado!', 'ok'); else toast('Este padrão não está liberado para você. Fale com o RH.', 'bad'); }
+    else toast('Este treinamento não está no seu cadastro. Fale com o RH.', 'bad'); }
   $$('#app [data-p]').forEach(b => b.onclick = () => abrirPadrao(b.dataset.p));
 }
 
@@ -331,10 +333,10 @@ function prova({ titulo, quiz, voltar, fim, semNota }) {
 function abrirPadrao(pid) {
   const x = padsPendentes().find(y => y.p.id === pid); if (!x) return home(); const p = x.p;
   pararTimer(); window.scrollTo(0, 0); let fim = false; const t0 = Date.now();
-  app.innerHTML = `<button class="back" id="bk">‹ Início</button><h2>${esc(p.codigo)} · ${esc(p.titulo)}</h2><p class="note" style="margin-top:-6px">Revisão ${esc(p.rev)}. Leia o padrão inteiro${p.quiz && (p.quiz.qs || []).length ? ', faça a prova' : ''} e assine.</p>
-    <div id="mv"></div><div class="sticky"><button class="btn primary" id="ok" disabled>Li o padrão</button><p class="note" id="okn" style="text-align:center;margin:6px 0 0"></p></div>`;
+  app.innerHTML = `<button class="back" id="bk">‹ Início</button><h2>${esc(p.codigo)} · ${esc(p.titulo)}</h2><p class="note" style="margin-top:-6px">Revisão ${esc(p.rev)}. Leia ${p.tipo === 'checklist' ? 'o checklist' : 'o padrão'} inteiro${p.quiz && (p.quiz.qs || []).length ? ', faça a prova' : ''} e assine.</p>
+    <div id="mv"></div><div class="sticky"><button class="btn primary" id="ok" disabled>${p.tipo === 'checklist' ? 'Li o checklist' : 'Li o padrão'}</button><p class="note" id="okn" style="text-align:center;margin:6px 0 0"></p></div>`;
   $('#bk').onclick = () => { clearInterval(tk); home(); };
-  const upd = () => { const falta = Math.max(0, 60 - Math.floor((Date.now() - t0) / 1000)); $('#ok').disabled = !(fim && !falta); $('#okn').textContent = !fim ? 'Vá até o final do padrão.' : falta ? `Disponível em 0:${z2(falta)}` : ''; };
+  const upd = () => { const falta = Math.max(0, 60 - Math.floor((Date.now() - t0) / 1000)); $('#ok').disabled = !(fim && !falta); $('#okn').textContent = !fim ? 'Vá até o final do documento.' : falta ? `Disponível em 0:${z2(falta)}` : ''; };
   const tk = setInterval(upd, 1000);
   verPdf($('#mv'), p.arquivoId, () => { fim = true; upd(); }); upd();
   $('#ok').onclick = () => { clearInterval(tk);
@@ -343,7 +345,7 @@ function abrirPadrao(pid) {
 }
 function assinarPadrao(p, nota) {
   window.scrollTo(0, 0);
-  app.innerHTML = `<h2>Assinatura · ${esc(p.codigo)}</h2><p class="termo">Eu, <b>${esc(A.f.nome)}</b>, declaro que li e entendi o padrão operacional <b>${esc(p.codigo)} · ${esc(p.titulo)}</b>, revisão ${esc(p.rev)}${nota != null ? `, fui aprovado na prova com ${nota}%` : ''}, e me comprometo a cumpri-lo.</p>
+  app.innerHTML = `<h2>Assinatura · ${esc(p.codigo)}</h2><p class="termo">Eu, <b>${esc(A.f.nome)}</b>, declaro que li e entendi ${p.tipo === 'checklist' ? 'o checklist' : 'o padrão operacional'} <b>${esc(p.codigo)} · ${esc(p.titulo)}</b>, revisão ${esc(p.rev)}${nota != null ? `, fui aprovado na prova com ${nota}%` : ''}, e me comprometo a ${p.tipo === 'checklist' ? 'preenchê-lo antes de usar o equipamento' : 'cumpri-lo'}.</p>
     <div class="padwrap"><canvas id="pad"></canvas><span class="padhint">Assine aqui com o dedo</span><button class="link" id="pc" type="button">Limpar</button></div>
     <button class="btn primary" id="sv">Assinar</button><button class="btn ghost" id="cn">Cancelar</button>`;
   const cv = $('#pad'), wrap = cv.parentElement; let ctx, des = false, vazio = true, ult;
@@ -359,6 +361,6 @@ function assinarPadrao(p, nota) {
     const o = document.createElement('canvas'); o.width = 480; o.height = 170; const c = o.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, 480, 170); c.drawImage(cv, 0, 0, 480, 170);
     const reg = { padraoId: p.id, codigo: p.codigo, rev: p.rev, funcionarioId: A.f.id, nome: str(A.f.nome), data: new Date().toISOString(), forma: 'ead', ass: o.toDataURL('image/png'), nota: nota == null ? null : nota, em: new Date().toISOString(), por: A.uid };
     $('#sv').disabled = true;
-    try { await API.registrarPadrao(reg); A.regs.push(reg); toast('Padrão assinado. Obrigado!', 'ok'); home(); } catch (e) { $('#sv').disabled = false; toast('Não foi possível salvar. Verifique a internet.', 'bad'); }
+    try { await API.registrarPadrao(reg); A.regs.push(reg); toast((p.tipo === 'checklist' ? 'Checklist' : 'Padrão') + ' assinado. Obrigado!', 'ok'); home(); } catch (e) { $('#sv').disabled = false; toast('Não foi possível salvar. Verifique a internet.', 'bad'); }
   };
 }
