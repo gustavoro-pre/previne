@@ -23,7 +23,7 @@ const bloco = (titulo, linhas) => { T.push('', '■ ' + titulo.toUpperCase(), ..
 
 // 0) rodadas das 5h
 const rod = (await ler('config/rodadas')) || {};
-const ESPERADAS = [['roleta-drive', 'Roletas (04h40)'], ['medicao-drive', 'Medição portalRDO (04h45)'], ['ca-contaia', 'Conta Azul – CONTA IA (05h01)'], ['rdo-diario', 'Portal RDO – lançamento (04h03)'], ['ca-concil', 'Conciliação bancária (05h06)']];
+const ESPERADAS = [['roleta-drive', 'Roletas (04h40)'], ['medicao-drive', 'Medição portalRDO (04h45)'], ['ca-contaia', 'Conta Azul – CONTA IA (05h01)'], ['rdo-diario', 'Portal RDO – lançamento (03h17)'], ['ca-concil', 'Conciliação bancária (05h06)']];
 const lRod = [];
 for (const [k, t] of ESPERADAS) { const r = rod[k]; const hojeRodou = r && (agora - Date.parse(r.em)) < 8 * 3600e3;
   const s = !r ? 'nunca registrou' : !hojeRodou ? `não rodou hoje (última: ${hBR(r.em)})` : r.status === 'ok' ? `ok (${hBR(r.em)})` : `FALHOU (${hBR(r.em)})`;

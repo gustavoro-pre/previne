@@ -11,7 +11,7 @@ on:
         description: "sim = lança; nao = só lê e simula (teste)"
         default: "sim"
   schedule:
-    - cron: '3 7 * * *'
+    - cron: '17 6 * * *'
 permissions:
   contents: read
 concurrency:
