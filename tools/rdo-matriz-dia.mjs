@@ -4,7 +4,7 @@
 // os dias pendentes (falta lançamento) e troca a lista de "Erros para lançar" pela planilha única atual.
 // O log mostra só contagens (repositório público).
 import admin from 'firebase-admin';
-import { lerRestrito } from './rdo-comum.mjs';
+import { lerRestrito, listarRestritos } from './rdo-comum.mjs';
 
 const sa = JSON.parse(process.env.FIREBASE_SA || '{}');
 if (!sa.project_id) { console.log('Segredo FIREBASE_SA não configurado.'); process.exit(0); }
@@ -26,6 +26,9 @@ if (!snap.exists) { console.log('Sem matriz de ' + MES + ' no Firestore; nada a 
 const M = snap.data();
 const H = (await J('rdo-diario-lancados.json')) || { itens: [] };
 const P = await J('rdo-diario-pendencias.json');
+// lançamentos e exclusões feitos fora da rodada (rdo-lancar grava um registro rdo-manual-*.json a cada execução)
+const EXC = [];
+for (const f of await listarRestritos('rdo-manual-')) { const r = await J(f.name); if (!r) continue; H.itens = (H.itens || []).concat(r.itens || []); EXC.push(...(r.excluidos || [])); }
 
 const porNomeOm = new Map(), porNome = new Map();
 for (const p of M.pessoas || []) { porNomeOm.set(nk(p.nome) + '|' + p.om, p); if (!porNome.has(nk(p.nome))) porNome.set(nk(p.nome), p); }
@@ -35,10 +38,21 @@ const espDe = (p, d) => { const c = p.d[d] || {}; if (c.esp) return c.esp; for (
 const desde = String(M.geradoEm || '');
 const c = { lancados: 0, somados: 0, pendentes: 0, naoAchados: 0, conferir: 0 };
 
+// 0) exclusões (RDS apagado para relançar): tira o valor da célula; se não sobrar nada, o dia volta a faltar lançamento
+for (const x of EXC) {
+  if (String(x.data || '').slice(0, 7) !== MES || !(String(x.em || '') > desde)) continue;
+  const p = acha(x); if (!p) { c.naoAchados++; continue; }
+  const d = dia(x.data); const cel = p.d[d]; if (!cel || !LANC.has(cel.e)) continue;
+  const k = x.restricao ? 'r' : 's'; cel[k] = Math.max(0, +(+(cel[k] || 0) - (+x.valor || 0)).toFixed(2)); cel.med = Math.max(0, (+cel.med || 0) - (+x.min || 0));
+  if (!(+cel.s > 0) && !(+cel.r > 0)) p.d[d] = { e: 'X', n: `Excluído para relançar (${x.rds}).`, ...(cel.esp ? { esp: cel.esp } : {}) };
+  else cel.n = `${cel.n || ''} Excluído ${x.rds}.`.trim();
+  c.excluidos = (c.excluidos || 0) + 1;
+}
 // 1) o que o robô lançou (soma os RDS do mesmo dia)
 const grupos = new Map();
+const apagados = new Set(EXC.map(x => x.rds));
 for (const x of H.itens || []) {
-  if (!x.rds || String(x.data || '').slice(0, 7) !== MES) continue;
+  if (!x.rds || apagados.has(x.rds) || String(x.data || '').slice(0, 7) !== MES) continue;
   const p = acha(x); if (!p) { c.naoAchados++; continue; }
   const k = p.nome + '|' + p.om + '|' + x.data; const g = grupos.get(k) || { p, data: x.data, itens: [] }; g.itens.push(x); grupos.set(k, g);
 }
@@ -50,7 +64,7 @@ for (const g of grupos.values()) {
   for (const x of novos) { if (x.restricao) base.r += +x.valor || 0; else base.s += +x.valor || 0; base.med += +x.min || 0; }
   const restr = base.r > 0;
   const esp = espDe(g.p, +d);
-  g.p.d[d] = Object.assign({ e: restr ? (base.s > 0 ? 'R' : 'R') : 'OK', n: `${brl(base.s + base.r)}. Lançado pelo robô (${novos.map(x => x.rds).join(', ')})${restr ? ', com restrição pelo ponto' : ''}. Comparação com o ponto do RHiD na próxima leitura.`, med: base.med }, base.s ? { s: +base.s.toFixed(2) } : {}, base.r ? { r: +base.r.toFixed(2) } : {}, esp ? { esp } : {});
+  g.p.d[d] = Object.assign({ e: restr ? (base.s > 0 ? 'R' : 'R') : 'OK', n: `${brl(base.s + base.r)}. Lançado ${novos.some(x => x.manual) ? 'à mão' : 'pelo robô'} (${novos.map(x => x.rds).join(', ')})${restr ? ', com restrição pelo ponto' : ''}. Comparação com o ponto do RHiD na próxima leitura.`, med: base.med }, base.s ? { s: +base.s.toFixed(2) } : {}, base.r ? { r: +base.r.toFixed(2) } : {}, esp ? { esp } : {});
   LANC.has(cel.e) ? c.somados++ : c.lancados++;
 }
 // 2) pendências do robô: dia sem lançamento vira "falta lançamento" com o motivo
@@ -77,7 +91,7 @@ if (P && Array.isArray(P.itens)) {
     fonte: 'Planilha única de pendências do robô, atualizada em ' + new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 16).replace(/(\d{4})-(\d\d)-(\d\d)T/, '$3/$2 às ') });
 }
 const bytes = Buffer.byteLength(JSON.stringify(M));
-console.log(`Matriz ${MES}: ${c.lancados} dias lançados novos, ${c.somados} somados, ${c.pendentes} pendentes marcados, ${c.conferir} a conferir, ${c.naoAchados} fora da matriz; pendências ${(M.pend && M.pend.linhas || []).length}; dados até ${ate}; ${bytes} bytes`);
+console.log(`Matriz ${MES}: ${c.excluidos || 0} exclusões, ${c.lancados} dias lançados novos, ${c.somados} somados, ${c.pendentes} pendentes marcados, ${c.conferir} a conferir, ${c.naoAchados} fora da matriz; pendências ${(M.pend && M.pend.linhas || []).length}; dados até ${ate}; ${bytes} bytes`);
 if (bytes > 950000) { console.log('Documento grande demais; nada gravado.'); process.exit(1); }
 if (!GRAVAR) { console.log('Só conferência (GRAVAR=0): nada gravado.'); process.exit(0); }
 await ref.set(M);

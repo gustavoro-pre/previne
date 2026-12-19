@@ -6,7 +6,7 @@
 name: rdo-matriz
 on:
   workflow_run:
-    workflows: ["Portal RDO: lançamento diário (dia anterior, 4200 e 4300)"]
+    workflows: ["Portal RDO: lançamento diário (dia anterior, 4200 e 4300)", "Portal RDO: lançar apontamentos"]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -22,6 +22,9 @@ on:
         description: '1 grava no Firestore; 0 só confere'
         required: true
         default: '1'
+concurrency:
+  group: rdo-matriz
+  cancel-in-progress: false
 jobs:
   gravar:
     runs-on: ubuntu-latest
@@ -36,7 +39,10 @@ jobs:
         run: cd tools && npm init -y >/dev/null && npm install googleapis@144 firebase-admin@12 --no-audit --no-fund >/dev/null
       - name: Atualizar com o lançamento diário
         if: github.event_name == 'workflow_run' || github.event.inputs.modo == 'dia'
-        run: cd tools && GRAVAR="${{ github.event.inputs.gravar || '1' }}" node rdo-matriz-dia.mjs
+        run: |
+          cd tools && GRAVAR="${{ github.event.inputs.gravar || '1' }}" node rdo-matriz-dia.mjs
+          # mês anterior também (lançamentos à mão de dias do mês passado), se a matriz dele existir
+          MES=$(date -u -d "$(date -u +%Y-%m-01) -1 day" +%Y-%m) GRAVAR="${{ github.event.inputs.gravar || '1' }}" node rdo-matriz-dia.mjs || true
       - name: Gravar a matriz inteira
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.modo != 'dia'
         run: cd tools && RESTRITO="${{ github.event.inputs.arquivo }}" GRAVAR="${{ github.event.inputs.gravar }}" node rdo-matriz-gravar.mjs

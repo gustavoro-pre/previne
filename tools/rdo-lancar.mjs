@@ -151,7 +151,7 @@ try {
         const todas = await listarTudo();
         const row = todas.find(x => x.Id == it.linhaId);
         if (!row) { r.erro = 'linha não encontrada na OM'; continue; }
-        ex.antes = { Id: row.Id, RDS: row.NumeroConsolidacao, RDSPai_Id: row.RDSPai_Id, Status: row.Status, Data: row.DataApontamento, TrabalhoTotal: row.TrabalhoTotal, EnviadoAprovacao: row.EnviadoAprovacao };
+        ex.antes = { Id: row.Id, RDS: row.NumeroConsolidacao, RDSPai_Id: row.RDSPai_Id, Status: row.Status, Data: row.DataApontamento, TrabalhoTotal: row.TrabalhoTotal, ValorTotal: row.ValorTotal, EnviadoAprovacao: row.EnviadoAprovacao };
         const det = await api('GET', `api/documentos/${docId}/RDSs/${row.Id}`);
         const aps = det.ok ? (det.data.Apontamentos || []) : [];
         ex.apontamentos = aps.map(a => ({ PN: pnDe(a), HoraInicio: a.HoraInicio, HoraFim: a.HoraFim }));
@@ -497,8 +497,26 @@ finally {
     for (const k of ['rdsLista', 'alocacaoCompleta', 'rdsExemplo', 'conferenciaMes', 'alocacoesDaOM']) delete r[k];
     if (r.lancar && r.lancar.centro) delete r.lancar.centro;
   }
+  const NOME_RES0 = /^[\w.-]+\.json$/.test(process.env.RESULTADO || '') ? process.env.RESULTADO : null;
+  // Matriz RDO (pedido do Gustavo 19/12: "A matriz tem que ser atualizada a cada lançamento"): lançamento ou exclusão feito
+  // fora da rodada diária grava um registro na pasta restrita; a Matriz lê esses registros logo depois (workflow rdo-matriz).
+  if (!NOME_RES0 && ['lancar', 'excluir'].includes(MODO)) {
+    try {
+      const cfgP = JSON.parse((await lerRestrito('rdo-diario-pessoas.json')) || '{"pessoas":[]}');
+      const nomeDe = (pn, nome) => nome || ((cfgP.pessoas || []).find(q => String(q.pn) === String(pn)) || {}).nome || '';
+      const reg = { em: new Date().toISOString(), itens: [], excluidos: [] };
+      for (const r of resultado.itens) {
+        const it = r.entrada || {}; const f = r.lancar && r.lancar.final;
+        if (f && f.NumeroConsolidacao) reg.itens.push({ pn: it.pn, nome: nomeDe(it.pn, it.nome), mat: MAT, om: it.om, data: it.data, rds: f.NumeroConsolidacao, status: f.Status, valor: f.ValorTotal, min: f.TrabalhoTotal,
+          ini: String(it.ini || '').slice(11, 16), fim: String(it.fim || '').slice(11, 16), restricao: Number(f.Status) === 25, em: reg.em, manual: true });
+        const ex = r.excluir; if (ex && ex.antes && /excluído|removido/.test(ex.etapa || '')) reg.excluidos.push({ pn: it.pn, nome: nomeDe(it.pn, it.nome), mat: MAT, om: it.om, data: it.data, rds: ex.antes.RDS,
+          status: ex.antes.Status, valor: ex.antes.ValorTotal, min: ex.antes.TrabalhoTotal, restricao: Number(ex.antes.Status) === 25, em: reg.em });
+      }
+      if (reg.itens.length || reg.excluidos.length) { await salvarRestrito(`rdo-manual-${reg.em.replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.json`, JSON.stringify(reg)); console.log(`matriz: registro gravado (${reg.itens.length} lançado, ${reg.excluidos.length} excluído)`); }
+    } catch (e) { console.log('matriz: falha ao gravar o registro:', String(e.message || e).split('\n')[0].slice(0, 120)); }
+  }
   const STEM = String(process.env.LOTE || 'lote-rdo.json').replace(/\.json$/, '').replace(/[^\w.-]/g, '');
-  const NOME_RES = /^[\w.-]+\.json$/.test(process.env.RESULTADO || '') ? process.env.RESULTADO : null; // nome fixo (rotina automática)
+  const NOME_RES = NOME_RES0; // nome fixo (rotina automática)
   if (NOME_RES) { try { await salvarRestrito(NOME_RES, JSON.stringify(resultado, null, 1)); console.log('resultado gravado no arquivo restrito'); } catch (e) { console.log('falha ao gravar no Drive:', String(e.message || e).split('\n')[0].slice(0, 160)); } }
   else try { await salvarRestrito(`resultado-${MODO}-${MAT}-${/^\d+$/.test(INDICE) ? STEM + '-i' + INDICE + '-' : ''}${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.json`, JSON.stringify(resultado, null, 1)); console.log('resultado gravado no arquivo restrito'); }
   catch (e) { console.log('falha ao gravar no Drive:', String(e.message || e).split('\n')[0].slice(0, 160)); }
