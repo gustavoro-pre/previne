@@ -1,0 +1,38 @@
+name: "Portal RDO – e-mail semanal ao RH (segunda 07h)"
+# Pedido do Gustavo 19/12 ("Sair toda segunda"): relê no RHiD os dias lançados sem ponto e manda ao RH, com as saídas da usina para descontar.
+# Da sistemas@ para o destinatário do arquivo restrito rdo-rh-email.json. O log mostra só contagens.
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "previa (não envia) | enviar"
+        default: previa
+  schedule:
+    - cron: '0 10 * * 1'
+permissions:
+  contents: read
+concurrency:
+  group: rdo-rh-semanal
+  cancel-in-progress: false
+jobs:
+  rh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      RHID_USUARIO: ${{ secrets.RHID_USUARIO }}
+      RHID_SENHA: ${{ secrets.RHID_SENHA }}
+      SISTEMAS_SMTP_USUARIO: ${{ secrets.SISTEMAS_SMTP_USUARIO }}
+      SISTEMAS_SMTP_SENHA: ${{ secrets.SISTEMAS_SMTP_SENHA }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Dependências
+        run: cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 googleapis@144 firebase-admin@12 exceljs@4.4.0 nodemailer@6 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+      - name: Montar a leitura do RHiD
+        run: cd tools && MODO=preparar node rdo-rh-semanal.mjs
+      - name: Reler o RHiD (só leitura)
+        run: cd tools && (LOTE=lote-rhid-rhsem.json RESULTADO=res-rhid-rhsem.json node rhid-folha.mjs || { sleep 60; LOTE=lote-rhid-rhsem.json RESULTADO=res-rhid-rhsem.json node rhid-folha.mjs; } || echo "RHiD não relido")
+      - name: Montar e enviar
+        run: cd tools && MODO=${{ inputs.modo || 'enviar' }} node rdo-rh-semanal.mjs
