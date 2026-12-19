@@ -366,7 +366,7 @@ try {
           const norm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s.]+/g, ' ').trim().toLowerCase();
           const casa = m => it.justificativa.motivoTexto ? norm(m.Descricao) === norm(it.justificativa.motivoTexto) : /CATRACA\s*OFF/i.test(String(m.Descricao || ''));
           motivoJust = lista.find(m => m.Id == it.justificativa.motivoId && casa(m));
-          r.lancar.motivo = motivoJust ? { Id: motivoJust.Id, Descricao: motivoJust.Descricao } : { erro: ms.ok ? 'motivo não confere' : ms.msg, doId: (lista.find(m => m.Id == it.justificativa.motivoId) || {}).Descricao ?? null, parecidos: lista.filter(m => /libero|catraca|troca|horario|escala|gerenc|acordo/i.test(norm(m.Descricao))).map(m => ({ Id: m.Id, Descricao: m.Descricao })).slice(0, 40) };
+          r.lancar.motivo = motivoJust ? { Id: motivoJust.Id, Descricao: motivoJust.Descricao } : { erro: ms.ok ? 'motivo não confere' : ms.msg, doId: (lista.find(m => m.Id == it.justificativa.motivoId) || {}).Descricao ?? null, parecidos: lista.filter(m => /libero|catraca|troca|horario|escala|gerenc|acordo|interjorn|descanso|jornada|intervalo|folga|convoc|emergenc/i.test(norm(m.Descricao))).map(m => ({ Id: m.Id, Descricao: m.Descricao })).slice(0, 80), total: lista.length };
           if (!motivoJust || !String(it.justificativa.texto || '').trim()) { r.lancar.parou = 'motivo da justificativa não confere'; continue; }
         }
         // semAlocacao (pedido do Gustavo 14/12): pessoa sem alocação na OM é apontada digitando a matrícula na linha da OM,
