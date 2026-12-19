@@ -27,7 +27,8 @@ const hOf = m => (((m % 1440) + 1440) % 1440) / 60 | 0;
 const nk = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
 const ESC = { 4200: { dia: 'PREVINEADM', dia2: '07x17hcomp', tarde: 'PREV_16x24', noite: 'PREV_00x08' }, 4300: { dia: 'PREV-COMPE', dia2: 'PREV-COMPE', tarde: 'PREV-16X00', noite: 'PERV-00X08' } };
 const LAMINADOR = '900037128241';
-const JUST = { motivoId: 115, texto: 'CATRACA OFFLINE', aceitarHorasInferiores: true, aceitarDivergente: true };
+// motivo de catraca off-line tem Id diferente em cada matrícula (4200: 115 "CATRACA OFFLINE."; 4300: 406 "CATRACA OFFILINE")
+const JUST = m => ({ motivoId: m === '4300' ? 406 : 115, texto: 'CATRACA OFFLINE', aceitarHorasInferiores: true, aceitarDivergente: true });
 
 const cfg = await ler('rdo-diario-pessoas.json', { pessoas: [] });
 const FERIADOS = new Set(cfg.feriados || []);
@@ -192,7 +193,7 @@ if (MODO === 'decidir') {
     const tira = x => { const { chave, ...y } = x; return y; };
     if (t.restr) {
       const r = R('P'); if (!r || !r.minutos) { pend.push({ ...info, motivo: 'portal não calculou o horário do ponto: ' + String((r && ((r.calculo || {}).erro || r.erro)) || 'sem resultado').slice(0, 120), reler: true }); continue; }
-      lanc.push({ ...tira(t.variantes.P), esperado: r.minutos, justificativa: JUST, _restr: true, _info: info }); continue;
+      lanc.push({ ...tira(t.variantes.P), esperado: r.minutos, justificativa: JUST(t.mat), _restr: true, _info: info }); continue;
     }
     const a = R('A'), c = R('C'), d = R('D');
     if (!a || !a.minutos) { pend.push({ ...info, motivo: 'portal não calculou: ' + String((a && ((a.calculo || {}).erro || a.erro)) || 'sem resultado').slice(0, 120), reler: true }); continue; }
