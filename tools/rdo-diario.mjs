@@ -154,7 +154,7 @@ if (MODO === 'montar') {
       const h = hOf(E); const tur = h >= 20 || h < 3 ? 'noite' : h >= 13 ? 'tarde' : 'dia';
       const wd = new Date(a.data + 'T12:00:00Z').getUTCDay(); const fds = wd === 0 || wd === 6, sexta = wd === 5;
       const esc = tur !== 'dia' ? ESC[p.mat][tur] : (fds || p.om === LAMINADOR) ? ESC[p.mat].dia : ESC[p.mat].dia2;
-      const semAlmoco = tur !== 'dia' || sexta || (/^08:00/.test(rd.jornada || '') && (h === 7 || h === 8));
+      const semAlmoco = tur !== 'dia' || sexta || fds || (/^08:00/.test(rd.jornada || '') && (h === 7 || h === 8));
       const t = { ...info, chave: k + '|' + E, tur, esc, fds, semAlmoco, restr, E, S, rE, rS, variantes: {} };
       const base = { matricula: p.mat, om: p.om, docId: p.docId, pn: p.pn, escala: esc, data: a.data, semAlocacao: true };
       const almoco = (i, f) => { if (semAlmoco || f - i < 360) return {}; const c = fromTs(dOf(i) + 'T12:00'); if (!(i < c && c < f - 1)) return {}; const um = f - i - 60 >= 540 ? 60 : 1; return { intIni: toTs(c), intFim: toTs(c + um) }; };
