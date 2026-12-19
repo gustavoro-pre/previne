@@ -33,6 +33,9 @@ if (fresco) await salvar('rdo-diario-rh-falta.json', { geradoEm: new Date().toIS
 
 // 2) saídas da usina (roleta na Medição): só o que passou da tolerância, cada saída uma vez
 const E = await ler('rdo-rh-estado.json', { enviadas: {} });
+// só quem é lançado no Portal RDO (lista do robô); fica de fora quem foi tirado (ex.: a analista) e quem não é apontado (sócios, indiretos)
+const PES = new Set(((await ler('rdo-diario-pessoas.json', { pessoas: [] })).pessoas || []).map(p => String(p.pn)));
+const FORA = new Set((await ler('rdo-pendencias-email.json', {})).excluirPns || []);
 const sa = JSON.parse(process.env.FIREBASE_SA || '{}'); const descontos = [];
 if (sa.project_id) {
   const admin = (await import('firebase-admin')).default; admin.initializeApp({ credential: admin.credential.cert(sa) }); const db = admin.firestore();
@@ -41,6 +44,7 @@ if (sa.project_id) {
     const o = doc.data();
     for (const [dd, x] of Object.entries(o.dias || {})) {
       const r = x && x.rol; const data = mes + '-' + dd; if (!r || !(+r.desc > 0) || data >= hoje || data < addDia(hoje, -35)) continue;
+      if (!PES.has(String(o.pn)) || FORA.has(String(o.pn))) continue;
       const k = `${o.pn}|${data}`; if (E.enviadas[k]) continue;
       const sai = (r.sai || []).filter(s => +s.desc > 0);
       descontos.push({ k, pn: o.pn, nome: o.nome || '', data, saidas: sai.map(s => `${s.s}–${s.e} (${s.min} min${s.alm ? ', almoço' : ''})`).join('; '), desc: +r.desc });
