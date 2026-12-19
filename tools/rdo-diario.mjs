@@ -209,7 +209,7 @@ if (MODO === 'decidir') {
   await salvar('lote-rdo-dlanc.json', { enxuto: true, itens: lanc.map(({ _restr, _info, ...x }) => x) });
   await salvar('rdo-diario-decisao.json', { dia: DIA, lanc, pend, semReg: T.semReg });
   const n = m => lanc.filter(x => x.matricula === m).length;
-  fs.writeFileSync('/tmp/dlanc-n.txt', `${n('4200')} ${n('4300')}`);
+  fs.writeFileSync('/tmp/dlanc-n.txt', `${n('4200')} ${n('4300')}\n`);
   console.log(`[decidir] lançar 4200 ${n('4200')} · 4300 ${n('4300')} (com restrição ${lanc.filter(x => x._restr).length}) · pendências ${pend.length}`);
 }
 

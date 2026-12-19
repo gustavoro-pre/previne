@@ -57,7 +57,7 @@ jobs:
         if: ${{ inputs.lancar != 'nao' }}
         run: |
           cd tools
-          read n42 n43 < /tmp/dlanc-n.txt
+          read n42 n43 < /tmp/dlanc-n.txt || true
           for m in 4200 4300; do
             n=$n42; [ $m = 4300 ] && n=$n43
             for ((i=0; i<n; i++)); do
