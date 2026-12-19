@@ -48,6 +48,12 @@ if (MODO === 'preparar') {
     if (x.data < addDia(DIA, -6) || x.data > DIA) continue;
     add(p, x.data, (p.tipos || ['dia']).filter(t => t !== 'noite' || x.data < DIA).concat(['dia'])); rel++;
   }
+  // dias sem catraca e com falta (ou nada) no RHiD também são relidos por 7 dias: o RHiD costuma ser atualizado depois
+  for (const x of (pend.semRegistro || [])) {
+    const p = pessoa(x.pn); if (!p || p.soPendencia || !/falta no RHiD|sem catraca e sem ponto/.test(x.obs || '')) continue;
+    if (x.data < addDia(DIA, -6) || x.data >= DIA) continue;
+    add(p, x.data, (p.tipos || ['dia']).filter(t => t !== 'noite').concat(['dia'])); rel++;
+  }
   const win = { dia: [4 * 60, 23 * 60], tarde: [13 * 60, 28 * 60], noite: [18 * 60, 35 * 60] };
   const itens = [];
   for (const a of alvos.values()) {
