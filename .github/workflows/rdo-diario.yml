@@ -64,6 +64,18 @@ jobs:
               MATRICULA=$m MODO=lancar LOTE=lote-rdo-dlanc.json INDICE=$i RESULTADO=res-dlanc-$m-$i.json node rdo-lancar.mjs || { sleep 60; MATRICULA=$m MODO=lancar LOTE=lote-rdo-dlanc.json INDICE=$i RESULTADO=res-dlanc-$m-$i.json node rdo-lancar.mjs; } || echo "item $m/$i falhou"
             done
           done
+      - name: Catraca picada recusada - lançar descontando o tempo fora
+        if: ${{ inputs.lancar != 'nao' }}
+        run: |
+          cd tools
+          MODO=retentar node rdo-diario.mjs
+          read n42 n43 < /tmp/dlanc2-n.txt || true
+          for m in 4200 4300; do
+            n=${n42:-0}; [ $m = 4300 ] && n=${n43:-0}
+            for ((i=0; i<n; i++)); do
+              MATRICULA=$m MODO=lancar LOTE=lote-rdo-dlanc2.json INDICE=$i RESULTADO=res-dlanc2-$m-$i.json node rdo-lancar.mjs || echo "item $m/$i falhou"
+            done
+          done
       - name: Fechar (planilha de pendências, rascunho do de acordo, resumo)
         if: ${{ inputs.lancar != 'nao' }}
         run: cd tools && MODO=fechar node rdo-diario.mjs

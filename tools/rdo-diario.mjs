@@ -161,7 +161,7 @@ if (MODO === 'montar') {
         const big = { E: rE != null ? Math.min(E, rE) : E, S: rS != null ? Math.max(S, rS) : S };
         t.variantes.A = { ...base, ini: toTs(big.E), fim: toTs(big.S), ...almoco(big.E, big.S) };
         if (big.E !== E || big.S !== S) t.variantes.C = { ...base, ini: toTs(E), fim: toTs(S), ...almoco(E, S) };
-        if (s.fora > 0) t.variantes.F = { ...base, ini: toTs(E), fim: toTs(S - s.fora), ...almoco(E, S - s.fora) };
+        if (s.fora > 0) { const fE = fds ? E : E - 29, fS = fds ? S - s.fora : S - s.fora + 29; t.variantes.F = { ...base, ini: toTs(fE), fim: toTs(fS), ...almoco(fE, fS) }; }
         // regra dos 30 min conta a partir da catraca: nunca passar de 29 min além dela
         if (!fds) { const dE = Math.min(big.E, E - 29), dS = Math.max(big.S, S + 29); t.variantes.D = { ...base, ini: toTs(dE), fim: toTs(dS), ...almoco(dE, dS) }; }
       }
@@ -202,15 +202,34 @@ if (MODO === 'decidir') {
       else { const hn = base.r.minutos.HN || 0, falta = 540 - hn;
         if (Object.keys(base.r.minutos).length === 1 && falta > 0) { const mE = Math.max(0, 29 - (t.E - fromTs(base.x.ini))), mS = Math.max(0, 29 - (fromTs(base.x.fim) - t.S)); const e1 = Math.min(mE, falta), e2 = Math.min(mS, falta - e1); pri = { ...somar(tira(base.x), e1, e2), esperado: { HN: hn + e1 + e2 } }; } }
     }
-    lanc.push({ ...pri, _info: info });
+    const rf = R('F'); let alt = null;
+    if (t.variantes.F && rf && rf.minutos && !(rf.calculo || {}).RestricaoRonda && !hasHE(rf.minutos) && base.x !== t.variantes.F) alt = { ...tira(t.variantes.F), esperado: rf.minutos };
+    lanc.push({ ...pri, _info: info, ...(alt ? { _alt: alt } : {}) });
   }
   // nunca duas pessoas na mesma OM e dia ao mesmo tempo: os lançamentos rodam um por vez, em ordem de OM e dia
   lanc.sort((x, y) => x.matricula.localeCompare(y.matricula) || x.om.localeCompare(y.om) || x.data.localeCompare(y.data) || x.pn.localeCompare(y.pn));
-  await salvar('lote-rdo-dlanc.json', { enxuto: true, itens: lanc.map(({ _restr, _info, ...x }) => x) });
+  await salvar('lote-rdo-dlanc.json', { enxuto: true, itens: lanc.map(({ _restr, _info, _alt, ...x }) => x) });
   await salvar('rdo-diario-decisao.json', { dia: DIA, lanc, pend, semReg: T.semReg });
   const n = m => lanc.filter(x => x.matricula === m).length;
   fs.writeFileSync('/tmp/dlanc-n.txt', `${n('4200')} ${n('4300')}\n`);
   console.log(`[decidir] lançar 4200 ${n('4200')} · 4300 ${n('4300')} (com restrição ${lanc.filter(x => x._restr).length}) · pendências ${pend.length}`);
+}
+
+if (MODO === 'retentar') {
+  // catraca picada: o portal recusou o dia inteiro ("horas da catraca inferior ao informado") -> lança descontando o tempo fora (Gustavo 18/12)
+  const D = await ler('rdo-diario-decisao.json', { lanc: [] });
+  const idx = { 4200: 0, 4300: 0 }; const itens = [], mapa = [];
+  for (const x of D.lanc) {
+    const i = idx[x.matricula]++; if (!x._alt) continue;
+    let r = (((fresco(await ler(`res-dlanc-${x.matricula}-${i}.json`)) || { itens: [] }).itens || [])[0]) || null;
+    if (!r || (r.entrada || {}).pn !== x.pn || (r.entrada || {}).ini !== x.ini) continue;
+    const L = r.lancar || {};
+    if (!(L.final && L.final.NumeroConsolidacao) && /inferior ao informado/i.test(JSON.stringify(L.gravar || L))) { itens.push(x._alt); mapa.push({ mat: x.matricula, i }); }
+  }
+  await salvar('lote-rdo-dlanc2.json', { enxuto: true, itens }); await salvar('rdo-diario-retentar.json', { geradoEm: new Date().toISOString(), mapa });
+  const n = m => itens.filter(x => x.matricula === m).length;
+  fs.writeFileSync('/tmp/dlanc2-n.txt', `${n('4200')} ${n('4300')}\n`);
+  console.log(`[retentar] descontando o tempo fora: 4200 ${n('4200')} · 4300 ${n('4300')}`);
 }
 
 if (MODO === 'fechar') {
@@ -219,9 +238,16 @@ if (MODO === 'fechar') {
   const H = await ler('rdo-diario-lancados.json', { itens: [] });
   const AC = await ler('rdo-diario-de-acordo.json', { itens: [] });
   const idx = { 4200: 0, 4300: 0 }; const feitos = [], novas = D.pend.slice(); const espelho = [];
-  for (const x of D.lanc) {
+  const RT = await ler('rdo-diario-retentar.json', { mapa: [] }); const RTok = fresco(RT) || { mapa: [] };
+  const idx2 = { 4200: 0, 4300: 0 }; const j2 = {}; for (const m of RTok.mapa) j2[m.mat + '|' + m.i] = idx2[m.mat]++;
+  for (let x of D.lanc) {
     const i = idx[x.matricula]++; let r = (((fresco(await ler(`res-dlanc-${x.matricula}-${i}.json`)) || { itens: [] }).itens || [])[0]) || null;
     if (r && ((r.entrada || {}).pn !== x.pn || (r.entrada || {}).data !== x.data || (r.entrada || {}).ini !== x.ini)) r = null;
+    const k2 = x.matricula + '|' + i;
+    if (!(r && r.lancar && r.lancar.final && r.lancar.final.NumeroConsolidacao) && x._alt && k2 in j2) {
+      const r2 = (((fresco(await ler(`res-dlanc2-${x.matricula}-${j2[k2]}.json`)) || { itens: [] }).itens || [])[0]) || null;
+      if (r2 && (r2.entrada || {}).pn === x.pn && (r2.entrada || {}).ini === x._alt.ini) { r = r2; x = { ...x, ini: x._alt.ini, fim: x._alt.fim }; }
+    }
     const L = r && r.lancar; const fin = L && L.final;
     if (fin && fin.NumeroConsolidacao) {
       const f = { ...x._info, rds: fin.NumeroConsolidacao, status: fin.Status, valor: fin.ValorTotal, min: fin.TrabalhoTotal, ini: x.ini.slice(11), fim: x.fim.slice(11), restricao: !!x._restr, em: new Date().toISOString() };
