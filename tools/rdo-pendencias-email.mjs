@@ -26,7 +26,7 @@ const codigo = (tipo, chave) => { if (!E.codigos[chave]) { E.codigos[chave] = { 
 
 // 1) respostas da analista (só do endereço configurado, só códigos e as palavras RESOLVIDO / FALTA / FOLGA)
 async function lerRespostas() {
-  if (!U || !S || !para) return { lidas: 0, marcas: 0, erro: 'sem segredos ou destinatário' };
+  if (!U || !S || !para) return { lidas: 0, marcas: 0, erro: (!U || !S ? 'sem segredos' : '') + (!para ? ' sem destinatário' : '') };
   const { ImapFlow } = await import('imapflow');
   let erro = null;
   for (const host of [process.env.SISTEMAS_IMAP_HOST, 'imappro.zoho.com', 'imap.zoho.com'].filter(Boolean)) {
