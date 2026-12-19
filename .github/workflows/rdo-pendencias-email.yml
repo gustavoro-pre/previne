@@ -1,0 +1,32 @@
+name: "Portal RDO – e-mail de pendências (06h30)"
+# Pedido do Gustavo 19/12 ("Isso"): de segunda a sexta às 06h30 (Brasília) lê as respostas da analista e manda o e-mail de pendências
+# da sistemas@ para o destinatário do arquivo restrito rdo-pendencias-email.json. Às 17h só lê as respostas.
+# Nomes, e-mails e OMs ficam no Drive restrito; o log mostra só contagens.
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "previa (não envia) | respostas (só lê as respostas) | enviar"
+        default: previa
+  schedule:
+    - cron: '30 9 * * 1-5'
+    - cron: '0 20 * * 1-5'
+permissions:
+  contents: read
+concurrency:
+  group: rdo-pendencias-email
+  cancel-in-progress: false
+jobs:
+  pendencias:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          SISTEMAS_SMTP_USUARIO: ${{ secrets.SISTEMAS_SMTP_USUARIO }}
+          SISTEMAS_SMTP_SENHA: ${{ secrets.SISTEMAS_SMTP_SENHA }}
+          MODO: ${{ inputs.modo || (github.event.schedule == '0 20 * * 1-5' && 'respostas' || 'enviar') }}
+        run: cd tools && npm init -y >/dev/null && npm install googleapis@144 nodemailer@6 exceljs@4.4.0 imapflow@1 mailparser@3 --no-audit --no-fund >/dev/null && node rdo-pendencias-email.mjs

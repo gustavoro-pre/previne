@@ -42,17 +42,23 @@ if (MODO === 'preparar') {
     add(p, DIA, (p.tipos || ['dia']).filter(t => t !== 'noite').concat(['dia']));
     if ((p.tipos || []).includes('noite')) add(p, addDia(DIA, -1), ['noite']);
   }
-  // reler as pendências dos últimos 7 dias que dependem de catraca ou ponto
+  // reler as pendências dos últimos 7 dias que dependem de catraca ou ponto.
+  // Na segunda (pedido do Gustavo 19/12: o RH atualiza todo o RHiD na sexta) relê o mês inteiro para trás.
+  const segunda = new Date(Date.parse(hojeBR + 'T12:00:00Z')).getUTCDay() === 1;
+  const desde = segunda ? (+DIA.slice(8, 10) <= 7 ? addDia(DIA.slice(0, 8) + '01', -1).slice(0, 8) + '01' : DIA.slice(0, 8) + '01') : addDia(DIA, -6);
+  // dias que a analista respondeu como RESOLVIDO no e-mail de pendências (só pede para reler; nunca usa horário do e-mail)
+  const est = await ler('rdo-pendencias-estado.json', { reler: [] });
+  const pedidos = new Set((est.reler || []).map(r => r.pn + '|' + r.data));
   let rel = 0;
   for (const x of pend.itens) {
     const p = pessoa(x.pn); if (!p || p.soPendencia || !x.reler) continue;
-    if (x.data < addDia(DIA, -6) || x.data > DIA) continue;
+    if ((x.data < desde && !pedidos.has(x.pn + '|' + x.data)) || x.data < addDia(DIA, -45) || x.data > DIA) continue;
     add(p, x.data, (p.tipos || ['dia']).filter(t => t !== 'noite' || x.data < DIA).concat(['dia'])); rel++;
   }
   // dias sem catraca e com falta (ou nada) no RHiD também são relidos por 7 dias: o RHiD costuma ser atualizado depois
   for (const x of (pend.semRegistro || [])) {
     const p = pessoa(x.pn); if (!p || p.soPendencia || !/falta no RHiD|sem catraca e sem ponto/.test(x.obs || '')) continue;
-    if (x.data < addDia(DIA, -6) || x.data >= DIA) continue;
+    if ((x.data < desde && !pedidos.has(x.pn + '|' + x.data)) || x.data < addDia(DIA, -45) || x.data >= DIA) continue;
     add(p, x.data, (p.tipos || ['dia']).filter(t => t !== 'noite').concat(['dia'])); rel++;
   }
   const win = { dia: [4 * 60, 23 * 60], tarde: [13 * 60, 28 * 60], noite: [18 * 60, 35 * 60] };
@@ -70,7 +76,7 @@ if (MODO === 'preparar') {
   await salvar('lote-rdo-dsond.json', { enxuto: true, itens });
   await salvar('lote-rhid-diario.json', { enxuto: true, pessoas: pessoasRh });
   await salvar('rdo-diario-alvos.json', { dia: DIA, geradoEm: new Date().toISOString(), alvos: [...alvos.values()] });
-  console.log(`[preparar] dia ${DIA} · pessoas ${cfg.pessoas.length} · alvos ${alvos.size} (relendo pendências ${rel}) · sondagens 4200 ${itens.filter(x => x.matricula === '4200').length} · 4300 ${itens.filter(x => x.matricula === '4300').length}`);
+  console.log(`[preparar] dia ${DIA}${segunda ? ' · segunda: relendo o mês desde ' + desde.slice(8, 10) + '/' + desde.slice(5, 7) : ''} · pessoas ${cfg.pessoas.length} · alvos ${alvos.size} (relendo pendências ${rel}) · sondagens 4200 ${itens.filter(x => x.matricula === '4200').length} · 4300 ${itens.filter(x => x.matricula === '4300').length}`);
 }
 
 if (MODO === 'montar') {
