@@ -156,7 +156,13 @@ if (MODO === 'montar') {
       if (FERIADOS.has(a.data)) { pendDe(a, p, 'feriado: trabalhou, lançar só com o seu ok', { ...info, reler: false }); continue; }
       let E, S, restr = false;
       if (s.cE != null && s.cS != null) { E = s.cE; S = s.cS; } // catraca picada: primeiro o dia inteiro; o tempo fora só sai se der restrição (Gustavo 18/12)
-      else if (rE != null && rS != null) { E = rE; S = rS; restr = true; }
+      else if (rE != null && rS != null) {
+        // trava (20/12, Carlos 18/12): o ponto juntou a saída do turno anterior com a entrada do dia (00:37–10:31). Sem catraca, só lança
+        // pelo ponto se a primeira batida for entrada e a última saída, e se não começar de madrugada para quem não trabalha à noite.
+        const madrugada = hOf(rE) < 5 && !(p.tipos || []).includes('noite');
+        if (s.rr[0][1] !== 'E' || s.rr[s.rr.length - 1][1] !== 'S' || madrugada) { pendDe(a, p, 'ponto do RHiD com batidas fora de ordem ou entrada de madrugada (pode ser a saída do turno anterior): conferir o ponto', { ...info, reler: true }); continue; }
+        E = rE; S = rS; restr = true;
+      }
       else { pendDe(a, p, s.cE != null || s.cS != null ? 'catraca com só uma ponta e ponto do RHiD sem o horário completo' : 'só uma batida no ponto e nada na catraca', { ...info, reler: true }); continue; }
       if (S - E < 180) { pendDe(a, p, `dia curto (${S - E} min)`, { ...info, reler: true }); continue; }
       const h = hOf(E); const tur = h >= 20 || h < 3 ? 'noite' : h >= 13 ? 'tarde' : 'dia';
