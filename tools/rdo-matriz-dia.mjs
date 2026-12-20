@@ -86,12 +86,13 @@ for (const x of [...(H.itens || []), ...((P && P.itens) || [])]) if (String(x.da
   if (!M.estados.AB) M.estados.AB = { txt: 'AB', cor: '#fef3c7', fonte: '#92400e', nome: 'Abono', desc: 'Abono do cliente ou home office: lançar o horário previsto com restrição e pedir o de acordo' };
   let docs = []; try { docs = (await db.collection('rhid_lancamentos').where('data', '>=', MES + '-01').where('data', '<=', MES + '-31').get()).docs.map(d => d.data()); } catch (e) { console.log('rhid_lancamentos: leitura falhou'); }
   const porNomeMat = new Map(), porCod = new Map(); for (const p of M.pessoas || []) { porNomeMat.set(nk(p.nome), p); if (p.cod) porCod.set(String(p.cod), p); }
-  c.rhid = 0; const conflitos = [], fora = [];
+  c.rhid = 0; const conflitos = [], fora = [], entraram = [];
   for (const x of docs) {
     const sig = String(x.sigla || '').toUpperCase(); if (!NOME[sig] || !x.data) continue;
     if (/reprov|cancel|recus|exclu/i.test(String(x.situacao_rhid || ''))) continue;
     const p = porCod.get(String(x.pn || '')) || porNomeMat.get(nk(x.nome)); if (!p) { c.naoAchados++; fora.push({ nome: x.nome, data: x.data, sigla: sig }); continue; }
     const d = dia(x.data); const cel = p.d[d] || { e: 'FUT' };
+    entraram.push({ nome: p.nome, data: x.data, sigla: sig, antes: cel.e });
     if (LANC.has(cel.e)) conflitos.push({ nome: p.nome, data: x.data, sigla: sig, estado: cel.e, nota: String(cel.n || '').slice(0, 160) });
     const quem = x.autorizado_por ? ` Autorizado por ${x.autorizado_por}.` : '';
     const parcial = x.dia_inteiro === false && x.hora_inicio ? ` (${x.hora_inicio}–${x.hora_fim || ''})` : '';
@@ -103,7 +104,7 @@ for (const x of [...(H.itens || []), ...((P && P.itens) || [])]) if (String(x.da
   }
   c.conflitos = conflitos.length;
   // lista com nomes só na pasta restrita (repositório público): dias com afastamento no RHiD que já têm lançamento no portal
-  try { await salvarRestrito(`rdo-matriz-rhid-${MES}.json`, JSON.stringify({ geradoEm: new Date().toISOString(), registros: docs.length, conflitos, foraDaMatriz: fora }, null, 1)); } catch {}
+  try { await salvarRestrito(`rdo-matriz-rhid-${MES}.json`, JSON.stringify({ geradoEm: new Date().toISOString(), registros: docs.length, conflitos, entraram, foraDaMatriz: fora }, null, 1)); } catch {}
 }
 // 3) dias que já passaram e seguem em branco: folga se a semana anterior era folga; senão "ainda não conferido"
 for (const p of M.pessoas || []) for (let k = 1; k <= +ate.slice(8, 10); k++) { const o = p.d[String(k)]; if (o && o.e === 'FUT') { const ant = p.d[String(k - 7)]; if (ant && (ant.e === 'FG' || ant.e === 'DS')) { p.d[String(k)] = { e: ant.e }; continue; } const esp = espDe(p, k); p.d[String(k)] = Object.assign({ e: 'NL', n: 'O robô ainda não conferiu este dia' }, esp ? { esp } : {}); c.conferir++; } }
