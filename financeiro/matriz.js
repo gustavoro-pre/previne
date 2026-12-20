@@ -7,7 +7,7 @@
      erros: [{ g, nome, cod, login, om, dias: ['dd/mm'], motivo, fazer, quem }], errosGrupos: [{ g, titulo, tipo: 'portal' | 'dado' }], errosFonte }
    erros = o que não dá para lançar, da planilha única de pendências que o robô atualiza toda manhã.
    e = estado do dia (OK lançado e medido >= pago no RHiD; MP/RP medido menor que o pago; R com restrição; X falta lançar; SR sem registro;
-       FT falta; AB abono; FG folga; FER feriado; NM fora por regra; DS desligado; NL ainda não conferido; FUT dia que não chegou; OKN noite lançada no dia anterior)
+       FT falta; AB abono; AJ ausência justificada (atestado, INSS, férias, folga, home office, do RHiD); FG folga; FER feriado; NM fora por regra; DS desligado; NL ainda não conferido; FUT dia que não chegou; OKN noite lançada no dia anterior)
    s = R$ lançado sem restrição, r = R$ com restrição, esp = R$ esperado pela escala, med = minutos medidos, pago = minutos pagos pelo ponto.
    Só leitura no portal. Mesmo acesso do Resumo financeiro (Administrador, Gestão e Gerente). */
 "use strict";
@@ -18,7 +18,7 @@
   const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
   const LOGIN = { '4200': '4200 Siderurgia', '4300': '4300 Trefilaria' };
   const LANCADO = ['OK', 'OKN', 'MP', 'RP', 'R'];
-  const ORDEM_LEG = ['OK', 'MP', 'R', 'RP', 'X', 'SR', 'FT', 'AB', 'FG', 'FER', 'NM', 'DS', 'NL', 'FUT'];
+  const ORDEM_LEG = ['OK', 'MP', 'R', 'RP', 'X', 'SR', 'FT', 'AB', 'AJ', 'FG', 'FER', 'NM', 'DS', 'NL', 'FUT'];
   const F = { login: '', busca: '', pend: false, sub: 'mat' };
   let DOC = null, EL = null;
 
