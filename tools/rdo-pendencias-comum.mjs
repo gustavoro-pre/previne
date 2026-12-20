@@ -12,6 +12,7 @@ export function classe(x) {
   if (/Deu restrição/i.test(m)) return [GU, 'Lançar daria restrição de catraca.', 'O Gustavo decide se lança com restrição.'];
   if (/dia curto/i.test(m)) return [RH, 'Catraca com passagem de poucos minutos e sem batida no ponto.', 'Se a pessoa trabalhou, acertar o ponto no RHiD. Se foi falta, responder FALTA.'];
   if (/^portal não lançou/i.test(x.motivo || '')) return [GU, 'O portal não aceitou o lançamento.', 'O Gustavo vai olhar.'];
+  if (/fora de ordem|entrada de madrugada/i.test(m)) return [RH, 'Ponto do RHiD com batidas fora de ordem (pode ser a saída do turno anterior).', 'Conferir e acertar as batidas no RHiD.'];
   if (/feriado/i.test(m)) return [RH, 'Feriado sem catraca e sem batida no ponto.', 'Confirmar se foi folga. Se trabalhou, acertar o ponto no RHiD.'];
   if (/uma ponta|só a entrada|só entrada|só com a saída|só uma batida|sem o horário completo/i.test(m)) return [RH, 'Catraca ou ponto com só a entrada ou só a saída.', 'Completar a batida que falta no RHiD.'];
   return [RH, 'Sem passagem na catraca e sem batida no ponto.', 'Se a pessoa trabalhou, acertar o ponto no RHiD. Se foi falta, responder FALTA.'];
