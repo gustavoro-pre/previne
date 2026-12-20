@@ -31,6 +31,24 @@ const LAMINADOR = '900037128241';
 // motivo de catraca off-line tem Id diferente em cada matrícula (4200: 115 "CATRACA OFFLINE."; 4300: 406 "CATRACA OFFILINE")
 const JUST = m => ({ motivoId: m === '4300' ? 406 : 115, texto: 'CATRACA OFFLINE', aceitarHorasInferiores: true, aceitarDivergente: true });
 
+// justificativa do abono do cliente e do home office (Ids lidos no portal: 4200 130 / 114; 4300 421 / 404)
+const JUSTAB = (m, ab, data) => { const dm = (ab.de_acordo_em || data || '').slice(0, 10).split('-').reverse().slice(0, 2).join('/');
+  return ab.sigla === 'HOF'
+    ? { motivoId: m === '4300' ? 404 : 114, motivoTexto: 'TRABALHO REALIZADO FORA DA UNIDADE', texto: `HOME OFFICE AUTORIZADO PELA ÁREA CONFORME E-MAIL DE ${dm}`, aceitarHorasInferiores: true, aceitarDivergente: true }
+    : { motivoId: m === '4300' ? 421 : 130, motivoTexto: 'LIBERALIDADE DO CLIENTE', texto: `ÁREA LIBEROU: ABONO DO CLIENTE CONFORME E-MAIL DA ÁREA DE ${dm}`, aceitarHorasInferiores: true, aceitarDivergente: true }; };
+// registros de abono do cliente (ABN) e home office (HOF) dos últimos 30 dias, só leitura no Firestore do Portal
+async function abonosDoCliente() {
+  const sa = F(process.env.FIREBASE_SA || '{}') || {}; if (!sa.project_id) return [];
+  try {
+    const admin = (await import('firebase-admin')).default; if (!admin.apps.length) admin.initializeApp({ credential: admin.credential.cert(sa) });
+    const snap = await admin.firestore().collection('rhid_lancamentos').where('data', '>=', addDia(DIA, -30)).where('data', '<=', DIA).get();
+    const out = [];
+    for (const d of snap.docs) { const x = d.data(); if (!['ABN', 'HOF'].includes(String(x.sigla || '').toUpperCase())) continue;
+      const p = cfg.pessoas.find(q => (x.pn && q.pn === String(x.pn)) || nk(q.nome) === nk(x.nome)); if (!p) continue;
+      out.push({ ...x, sigla: String(x.sigla).toUpperCase(), pn: p.pn, id: d.id }); }
+    return out;
+  } catch (e) { console.log('::warning title=Abonos::Não consegui ler os abonos do RHiD no Firestore: ' + String(e.message || e).slice(0, 120)); return []; }
+}
 const cfg = await ler('rdo-diario-pessoas.json', { pessoas: [] });
 const FERIADOS = new Set(cfg.feriados || []);
 const pessoa = pn => cfg.pessoas.find(p => p.pn === pn);
@@ -193,13 +211,41 @@ if (MODO === 'montar') {
       turnos.push(t);
     }
   }
+  // abono do cliente (ABN) e home office (HOF) registrados pelo robô de documentos do RHiD (Firestore rhid_lancamentos), pedido do Gustavo 20/12:
+  // lança o horário previsto com restrição (só quem tem OM) e o dia entra no rascunho do de acordo para a medição, que ELE envia.
+  const AB = await abonosDoCliente(); const jaFeito = new Set(((await ler('rdo-diario-lancados.json', { itens: [] })).itens || []).filter(x => x.rds).map(x => x.pn + '|' + x.data));
+  let nAb = 0;
+  for (const ab of AB) {
+    const p = pessoa(ab.pn); const k = ab.pn + '|' + ab.data; if (!p || jaFeito.has(k)) continue;
+    const info = { pn: p.pn, nome: p.nome, mat: p.mat, om: p.om, docId: p.docId, data: ab.data, cat: '–', ponto: ab.sigla === 'HOF' ? 'home office' : 'abono do cliente', fora: 0 };
+    // o horário previsto vale no lugar do que a catraca ou o ponto mostrarem nesse dia
+    for (let j = turnos.length - 1; j >= 0; j--) if (turnos[j].pn === ab.pn && turnos[j].data === ab.data) turnos.splice(j, 1);
+    for (let j = pend.length - 1; j >= 0; j--) if (pend[j].pn === ab.pn && pend[j].data === ab.data) pend.splice(j, 1);
+    for (let j = semReg.length - 1; j >= 0; j--) if (semReg[j].pn === ab.pn && semReg[j].data === ab.data) semReg.splice(j, 1);
+    const qual = ab.sigla === 'HOF' ? 'home office' : 'abono do cliente';
+    const wd = new Date(ab.data + 'T12:00:00Z').getUTCDay();
+    if (p.soPendencia) { pend.push({ ...info, motivo: p.soPendencia, reler: false }); continue; }
+    if (wd === 0 || wd === 6 || FERIADOS.has(ab.data)) { pend.push({ ...info, motivo: `${qual} em fim de semana ou feriado: lançar só com o seu ok`, reler: false }); continue; }
+    if ((p.tipos || ['dia']).every(x => x !== 'dia')) { pend.push({ ...info, motivo: `${qual} para quem trabalha à tarde ou à noite: conferir o horário previsto`, reler: false }); continue; }
+    const hm = s => /^\d{2}:\d{2}/.test(s || '') ? +s.slice(0, 2) * 60 + +s.slice(3, 5) : null;
+    const d0 = fromTs(ab.data + 'T00:00'); const sexta = wd === 5;
+    // abono de parte do dia também vai pelo horário previsto do dia inteiro (o abono cobre a parte que faltou)
+    const E = d0 + 7 * 60, S = d0 + (sexta ? 16 : 17) * 60;
+    const esc = p.om === LAMINADOR ? ESC[p.mat].dia : ESC[p.mat].dia2;
+    const iv = !sexta && S - E > 360 && E < d0 + 12 * 60 && S > d0 + 13 * 60 ? { intIni: toTs(d0 + 12 * 60), intFim: toTs(d0 + 13 * 60) } : {};
+    const base = { matricula: p.mat, om: p.om, docId: p.docId, pn: p.pn, escala: esc, data: ab.data, semAlocacao: true };
+    turnos.push({ ...info, chave: k + '|' + E, tur: 'dia', esc, fds: false, semAlmoco: sexta, restr: true, E, S, rE: null, rS: null,
+      abono: { sigla: ab.sigla, autorizado_por: ab.autorizado_por || '', de_acordo_por: ab.de_acordo_por || '', de_acordo_em: ab.de_acordo_em || '', email_origem_id: ab.email_origem_id || '', pdf_drive_id: ab.pdf_drive_id || '', pdf_nome: ab.pdf_nome || '', id: ab.id },
+      variantes: { P: { ...base, ini: toTs(E), fim: toTs(S), ...iv } } });
+    nAb++;
+  }
   const itens = [];
   for (const [i, t] of turnos.entries()) for (const [v, x] of Object.entries(t.variantes)) itens.push({ ...x, chave: i + '|' + v });
   await salvar('lote-rdo-dsim.json', { enxuto: true, itens });
   { const ant = await ler('rdo-diario-interjornada.json', { itens: [] }); const m = new Map((ant.itens || []).filter(x => x.data >= addDia(DIA, -35)).map(x => [x.pn + '|' + x.data, x]));
     for (const x of IJ) m.set(x.pn + '|' + x.data, { ...x, vistoEm: DIA }); await salvar('rdo-diario-interjornada.json', { geradoEm: new Date().toISOString(), itens: [...m.values()] }); }
   await salvar('rdo-diario-turnos.json', { dia: DIA, turnos, pend, semReg, catraca: Object.fromEntries(Object.entries(ev).map(([pn, m]) => [pn, [...m.values()].map(([t, k]) => toTs(t) + ' ' + k)])) });
-  console.log(`[montar] dia ${DIA} · possível interjornada ${IJ.length} · turnos ${turnos.length} (pela catraca ${turnos.filter(t => !t.restr).length}, pelo ponto com restrição ${turnos.filter(t => t.restr).length}) · pendências ${pend.length} · sem registro ${semReg.length} · simulações ${itens.length}`);
+  console.log(`[montar] dia ${DIA} · abono/home office pelo horário previsto ${nAb} (registros ${AB.length}) · possível interjornada ${IJ.length} · turnos ${turnos.length} (pela catraca ${turnos.filter(t => !t.restr).length}, pelo ponto com restrição ${turnos.filter(t => t.restr).length}) · pendências ${pend.length} · sem registro ${semReg.length} · simulações ${itens.length}`);
 }
 
 if (MODO === 'decidir') {
@@ -209,11 +255,11 @@ if (MODO === 'decidir') {
   const hasHE = m => Object.keys(m || {}).some(k => /^HE/.test(k));
   const somar = (x, de, ate) => ({ ...x, ini: toTs(fromTs(x.ini) - de), fim: toTs(fromTs(x.fim) + ate) });
   for (const [i, t] of T.turnos.entries()) {
-    const R = v => sim[i + '|' + v]; const info = { pn: t.pn, nome: t.nome, mat: t.mat, om: t.om, data: t.data, cat: t.cat, ponto: t.ponto };
+    const R = v => sim[i + '|' + v]; const info = { pn: t.pn, nome: t.nome, mat: t.mat, om: t.om, data: t.data, cat: t.cat, ponto: t.ponto, ...(t.abono ? { abono: t.abono } : {}) };
     const tira = x => { const { chave, ...y } = x; return y; };
     if (t.restr) {
       const r = R('P'); if (!r || !r.minutos) { pend.push({ ...info, motivo: 'portal não calculou o horário do ponto: ' + String((r && ((r.calculo || {}).erro || r.erro)) || 'sem resultado').slice(0, 120), reler: true }); continue; }
-      lanc.push({ ...tira(t.variantes.P), esperado: r.minutos, justificativa: JUST(t.mat), _restr: true, _info: info }); continue;
+      lanc.push({ ...tira(t.variantes.P), esperado: r.minutos, justificativa: t.abono ? JUSTAB(t.mat, t.abono, t.data) : JUST(t.mat), _restr: true, _info: info }); continue;
     }
     const a = R('A'), c = R('C'), d = R('D');
     if (!a || !a.minutos) { pend.push({ ...info, motivo: 'portal não calculou: ' + String((a && ((a.calculo || {}).erro || a.erro)) || 'sem resultado').slice(0, 120), reler: true }); continue; }
@@ -290,7 +336,7 @@ if (MODO === 'fechar') {
     if (fin && fin.NumeroConsolidacao) {
       const f = { ...x._info, rds: fin.NumeroConsolidacao, status: fin.Status, valor: fin.ValorTotal, min: fin.TrabalhoTotal, ini: x.ini.slice(11), fim: x.fim.slice(11), restricao: !!x._restr, em: new Date().toISOString() };
       feitos.push(f);
-      if (x._restr) { AC.itens.push(f); espelho.push({ busca: f.nome, de: f.data, ate: f.data, arquivo: `folha-${f.pn}-${f.data}.pdf` }); }
+      if (x._restr) { AC.itens.push(f); if (!f.abono) espelho.push({ busca: f.nome, de: f.data, ate: f.data, arquivo: `folha-${f.pn}-${f.data}.pdf` }); }
     } else if (L && /já existe apontamento/.test(L.parou || '')) { feitos.push({ ...x._info, jaLancado: true }); }
     else novas.push({ ...x._info, motivo: 'portal não lançou: ' + String((L && L.parou) || (r && r.erro) || 'sem resultado').slice(0, 120), reler: true });
   }
@@ -318,7 +364,7 @@ if (MODO === 'fechar') {
   await salvar('rdo-diario-pendencias.json', P); await salvar('rdo-diario-lancados.json', H); await salvar('rdo-diario-de-acordo.json', AC);
   await salvar('lote-espelho-diario.json', { pessoas: espelho });
   // rascunho do de acordo em texto (nunca enviado pelo robô; só com o ok do Gustavo)
-  { const por = new Map(); for (const f of AC.itens) { const l = por.get(f.nome) || []; l.push(f); por.set(f.nome, l); }
+  { const por = new Map(); for (const f of AC.itens.filter(f => !f.abono)) { const l = por.get(f.nome) || []; l.push(f); por.set(f.nome, l); }
     const linhas = [...por.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([n, l]) => `${n}: ${l.sort((a, b) => a.data.localeCompare(b.data)).map(f => `${f.data.slice(8, 10)}/${f.data.slice(5, 7)} (${f.rds})`).join(', ')}.`);
     const txt = ['RASCUNHO, NÃO ENVIADO. Só sai com o ok do Gustavo.', 'Para: medicaoamsf@arcelormittal.com (quem tem ponto no RHiD) · Cc: adm@previneeletrica.com.br', 'Sem ponto no RHiD (abono ou falta): deixar sem destinatário.', '',
       'Assunto: De acordo - apontamentos com restrição de catraca (catraca off-line)', '', 'Prezados,', '', 'Seguem os apontamentos lançados com restrição de catraca off-line, conforme as folhas de ponto em anexo, para o de acordo:', '', ...linhas, '',

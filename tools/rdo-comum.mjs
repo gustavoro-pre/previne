@@ -127,3 +127,13 @@ export async function lerRestritoBuffer(nome) {
   const r = await d.files.get({ fileId: ex[0].id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' });
   return Buffer.from(r.data);
 }
+// Lê um arquivo do Drive pelo id (ex.: PDF do de acordo gravado por outro robô); devolve { nome, buf } ou null.
+export async function lerDrivePorId(id) {
+  if (!/^[\w-]{10,}$/.test(String(id || ''))) return null;
+  const d = driveApi();
+  try {
+    const m = (await d.files.get({ fileId: id, fields: 'name,mimeType', supportsAllDrives: true })).data;
+    const r = await d.files.get({ fileId: id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' });
+    return { nome: m.name, mime: m.mimeType, buf: Buffer.from(r.data) };
+  } catch { return null; }
+}

@@ -36,7 +36,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
       - name: Instalar
-        run: cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 googleapis@144 firebase-admin@12 exceljs@4 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+        run: cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 googleapis@144 firebase-admin@12 exceljs@4 nodemailer@6 imapflow@1 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
       - name: Preparar (quem e quais dias)
         run: cd tools && MODO=preparar node rdo-diario.mjs
       - name: Ler a catraca no portal (sondar, nada é gravado)
@@ -79,6 +79,12 @@ jobs:
       - name: Fechar (planilha de pendências, rascunho do de acordo, resumo)
         if: ${{ inputs.lancar != 'nao' }}
         run: cd tools && MODO=fechar node rdo-diario.mjs
+      - name: Rascunho do de acordo de abono e home office (só rascunho na sistemas@, nunca enviado)
+        if: ${{ inputs.lancar != 'nao' }}
+        env:
+          SISTEMAS_SMTP_USUARIO: ${{ secrets.SISTEMAS_SMTP_USUARIO }}
+          SISTEMAS_SMTP_SENHA: ${{ secrets.SISTEMAS_SMTP_SENHA }}
+        run: cd tools && node rdo-abono-rascunho.mjs || echo "rascunho do abono falhou"
       - name: Folhas de ponto dos dias com restrição (RHiD, só leitura)
         if: ${{ inputs.lancar != 'nao' }}
         run: cd tools && if [ "$(cat /tmp/espelho-n.txt 2>/dev/null || echo 0)" != "0" ]; then LOTE=lote-espelho-diario.json node rhid-espelho.mjs || echo "folhas falharam"; fi
