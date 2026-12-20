@@ -82,8 +82,8 @@ for (const x of [...(H.itens || []), ...((P && P.itens) || [])]) if (String(x.da
 //     Gustavo 20/12: "Esses atestados/afastamentos e abonos tem que ter um link com a matriz de apontamentos".
 { const NOME = { ATM: 'Atestado médico', AFI: 'Afastamento INSS', FER: 'Férias', FOL: 'Folga (banco de horas)', HOF: 'Home office', ABN: 'Abono do cliente' };
   M.estados = M.estados || {};
-  if (!M.estados.AJ) M.estados.AJ = { txt: 'AJ', cor: '#e0e7ff', fonte: '#3730a3', nome: 'Ausência justificada', desc: 'Atestado, afastamento INSS, férias, folga de banco de horas ou home office lançado no RHiD' };
-  if (!M.estados.AB) M.estados.AB = { txt: 'AB', cor: '#fef3c7', fonte: '#92400e', nome: 'Abono', desc: 'Abono do cliente: lançar o horário previsto com restrição e pedir o de acordo' };
+  if (!M.estados.AJ) M.estados.AJ = { txt: 'AJ', cor: '#e0e7ff', fonte: '#3730a3', nome: 'Ausência justificada', desc: 'Atestado, afastamento INSS, férias ou folga de banco de horas lançado no RHiD' };
+  if (!M.estados.AB) M.estados.AB = { txt: 'AB', cor: '#fef3c7', fonte: '#92400e', nome: 'Abono', desc: 'Abono do cliente ou home office: lançar o horário previsto com restrição e pedir o de acordo' };
   let docs = []; try { docs = (await db.collection('rhid_lancamentos').where('data', '>=', MES + '-01').where('data', '<=', MES + '-31').get()).docs.map(d => d.data()); } catch (e) { console.log('rhid_lancamentos: leitura falhou'); }
   const porNomeMat = new Map(), porCod = new Map(); for (const p of M.pessoas || []) { porNomeMat.set(nk(p.nome), p); if (p.cod) porCod.set(String(p.cod), p); }
   c.rhid = 0;
@@ -94,7 +94,8 @@ for (const x of [...(H.itens || []), ...((P && P.itens) || [])]) if (String(x.da
     const quem = x.autorizado_por ? ` Autorizado por ${x.autorizado_por}.` : '';
     const parcial = x.dia_inteiro === false && x.hora_inicio ? ` (${x.hora_inicio}–${x.hora_fim || ''})` : '';
     if (LANC.has(cel.e)) { if (!String(cel.n || '').includes(NOME[sig])) cel.n = `${cel.n || ''} ${NOME[sig]} no RHiD${parcial}.`.trim(); c.rhid++; continue; }
-    if (sig === 'ABN') p.d[d] = Object.assign({ e: 'AB', n: `Abono do cliente${parcial} no RHiD.${quem} Lançar o horário previsto com restrição e pedir o de acordo.` }, cel.esp ? { esp: cel.esp } : {});
+    // abono do cliente e home office (Gustavo 20/12): lançar o horário previsto com restrição e pedir o de acordo
+    if (sig === 'ABN' || sig === 'HOF') p.d[d] = Object.assign({ e: 'AB', n: `${NOME[sig]}${parcial} no RHiD.${quem} Lançar o horário previsto com restrição e pedir o de acordo.` }, cel.esp ? { esp: cel.esp } : {});
     else p.d[d] = { e: 'AJ', n: `${NOME[sig]}${parcial} no RHiD.` };
     c.rhid++;
   }
