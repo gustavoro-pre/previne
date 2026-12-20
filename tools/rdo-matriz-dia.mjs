@@ -96,7 +96,7 @@ for (const x of [...(H.itens || []), ...((P && P.itens) || [])]) if (String(x.da
     const sig = String(x.sigla || '').toUpperCase(); if (!NOME[sig] || !x.data) continue;
     if (/reprov|cancel|recus|exclu/i.test(String(x.situacao_rhid || ''))) continue;
     const pref = () => { const n = nk(x.nome); if (n.length < 12) return null; const l = (M.pessoas || []).filter(q => nk(q.nome).startsWith(n)); return l.length === 1 ? l[0] : null; }; // RHiD corta nomes longos
-    const p = porCod.get(String(x.pn || '')) || porNomeMat.get(nk(x.nome)) || pref(); if (!p) { c.naoAchados++; fora.push({ nome: x.nome, data: x.data, sigla: sig }); continue; }
+    const p = porCod.get(String(x.pn || '')) || porNomeMat.get(nk(x.nome)) || pref(); if (!p) { c.naoAchados++; fora.push({ nome: x.nome, data: x.data, sigla: sig, cod: String(x.pn || x.matCliente || '') }); continue; }
     const d = dia(x.data); const cel = p.d[d] || { e: 'FUT' };
     entraram.push({ nome: p.nome, data: x.data, sigla: sig, antes: cel.e });
     if (LANC.has(cel.e)) conflitos.push({ nome: p.nome, data: x.data, sigla: sig, estado: cel.e, nota: String(cel.n || '').slice(0, 160) });
@@ -109,6 +109,17 @@ for (const x of [...(H.itens || []), ...((P && P.itens) || [])]) if (String(x.da
     c.rhid++;
   }
   c.conflitos = conflitos.length;
+  // quem passou o mês (ou boa parte dele) afastado e não tem linha na matriz ganha uma linha só com os dias justificados
+  // (Gustavo 20/12: "Sim, pôr a linha"), no grupo "Afastados no mês", para ficar claro por que não há lançamento
+  { const g = new Map(); for (const x of fora) if (NOME[x.sigla] && x.sigla !== 'ABN' && x.sigla !== 'HOF') { const l = g.get(x.nome) || []; l.push(x); g.set(x.nome, l); }
+    c.afastLinhas = 0;
+    for (const [nome, l] of g) {
+      if (l.length < 5) continue; l.sort((a, b) => a.data.localeCompare(b.data));
+      const sig = [...new Set(l.map(x => x.sigla))].map(k => NOME[k]).join(' e ');
+      const row = { nome, om: `${sig} ${l[0].data.slice(8, 10)}/${l[0].data.slice(5, 7)}–${l[l.length - 1].data.slice(8, 10)}/${l[l.length - 1].data.slice(5, 7)}`, login: 'Afastados no mês', cod: l[0].cod, afast: true, d: {} };
+      for (const x of l) row.d[dia(x.data)] = { e: 'AJ', n: `${NOME[x.sigla]} no RHiD.` };
+      M.pessoas.push(row); c.afastLinhas++; c.rhid += l.length; c.naoAchados -= l.length;
+    } }
   // lista com nomes só na pasta restrita (repositório público): dias com afastamento no RHiD que já têm lançamento no portal
   try { await salvarRestrito(`rdo-matriz-rhid-${MES}.json`, JSON.stringify({ geradoEm: new Date().toISOString(), registros: docs.length, conflitos, entraram, foraDaMatriz: fora }, null, 1)); } catch {}
 }
@@ -125,7 +136,7 @@ if (P && Array.isArray(P.itens)) {
     fonte: 'Planilha única de pendências do robô, atualizada em ' + new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 16).replace(/(\d{4})-(\d\d)-(\d\d)T/, '$3/$2 às ') });
 }
 const bytes = Buffer.byteLength(JSON.stringify(M));
-console.log(`Matriz ${MES}: ${c.rhid || 0} do RHiD (atestado/abono/férias…; ${c.conflitos || 0} já com lançamento no mesmo dia), ${c.excluidos || 0} exclusões, ${c.lancados} dias lançados novos, ${c.somados} somados, ${c.pendentes} pendentes marcados, ${c.conferir} a conferir, ${c.naoAchados} fora da matriz; pendências ${(M.pend && M.pend.linhas || []).length}; dados até ${ate}; ${bytes} bytes`);
+console.log(`Matriz ${MES}: ${c.rhid || 0} do RHiD (atestado/abono/férias…; ${c.conflitos || 0} já com lançamento no mesmo dia; ${c.afastLinhas || 0} linha(s) de afastados), ${c.excluidos || 0} exclusões, ${c.lancados} dias lançados novos, ${c.somados} somados, ${c.pendentes} pendentes marcados, ${c.conferir} a conferir, ${c.naoAchados} fora da matriz; pendências ${(M.pend && M.pend.linhas || []).length}; dados até ${ate}; ${bytes} bytes`);
 if (bytes > 950000) { console.log('Documento grande demais; nada gravado.'); process.exit(1); }
 if (!GRAVAR) { console.log('Só conferência (GRAVAR=0): nada gravado.'); process.exit(0); }
 await ref.set(M);
