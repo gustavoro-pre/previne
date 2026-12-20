@@ -43,7 +43,7 @@ async function abonosDoCliente() {
     const admin = (await import('firebase-admin')).default; if (!admin.apps.length) admin.initializeApp({ credential: admin.credential.cert(sa) });
     const snap = await admin.firestore().collection('rhid_lancamentos').where('data', '>=', addDia(DIA, -30)).where('data', '<=', DIA).get();
     const out = [];
-    for (const d of snap.docs) { const x = d.data(); if (!['ABN', 'HOF'].includes(String(x.sigla || '').toUpperCase())) continue;
+    for (const d of snap.docs) { const x = d.data(); if (!['ABN', 'HOF'].includes(String(x.sigla || '').toUpperCase())) continue; if (/reprov|cancel|recus|exclu/i.test(String(x.situacao_rhid || ''))) continue;
       const p = cfg.pessoas.find(q => (x.pn && q.pn === String(x.pn)) || nk(q.nome) === nk(x.nome)); if (!p) continue;
       out.push({ ...x, sigla: String(x.sigla).toUpperCase(), pn: p.pn, id: d.id }); }
     return out;

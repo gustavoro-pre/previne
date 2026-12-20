@@ -4,7 +4,7 @@
 // os dias pendentes (falta lançamento) e troca a lista de "Erros para lançar" pela planilha única atual.
 // O log mostra só contagens (repositório público).
 import admin from 'firebase-admin';
-import { lerRestrito, listarRestritos } from './rdo-comum.mjs';
+import { lerRestrito, listarRestritos, salvarRestrito } from './rdo-comum.mjs';
 
 const sa = JSON.parse(process.env.FIREBASE_SA || '{}');
 if (!sa.project_id) { console.log('Segredo FIREBASE_SA não configurado.'); process.exit(0); }
@@ -86,11 +86,13 @@ for (const x of [...(H.itens || []), ...((P && P.itens) || [])]) if (String(x.da
   if (!M.estados.AB) M.estados.AB = { txt: 'AB', cor: '#fef3c7', fonte: '#92400e', nome: 'Abono', desc: 'Abono do cliente ou home office: lançar o horário previsto com restrição e pedir o de acordo' };
   let docs = []; try { docs = (await db.collection('rhid_lancamentos').where('data', '>=', MES + '-01').where('data', '<=', MES + '-31').get()).docs.map(d => d.data()); } catch (e) { console.log('rhid_lancamentos: leitura falhou'); }
   const porNomeMat = new Map(), porCod = new Map(); for (const p of M.pessoas || []) { porNomeMat.set(nk(p.nome), p); if (p.cod) porCod.set(String(p.cod), p); }
-  c.rhid = 0;
+  c.rhid = 0; const conflitos = [], fora = [];
   for (const x of docs) {
     const sig = String(x.sigla || '').toUpperCase(); if (!NOME[sig] || !x.data) continue;
-    const p = porCod.get(String(x.pn || '')) || porNomeMat.get(nk(x.nome)); if (!p) { c.naoAchados++; continue; }
+    if (/reprov|cancel|recus|exclu/i.test(String(x.situacao_rhid || ''))) continue;
+    const p = porCod.get(String(x.pn || '')) || porNomeMat.get(nk(x.nome)); if (!p) { c.naoAchados++; fora.push({ nome: x.nome, data: x.data, sigla: sig }); continue; }
     const d = dia(x.data); const cel = p.d[d] || { e: 'FUT' };
+    if (LANC.has(cel.e)) conflitos.push({ nome: p.nome, data: x.data, sigla: sig, estado: cel.e, nota: String(cel.n || '').slice(0, 160) });
     const quem = x.autorizado_por ? ` Autorizado por ${x.autorizado_por}.` : '';
     const parcial = x.dia_inteiro === false && x.hora_inicio ? ` (${x.hora_inicio}–${x.hora_fim || ''})` : '';
     if (LANC.has(cel.e)) { if (!String(cel.n || '').includes(NOME[sig])) cel.n = `${cel.n || ''} ${NOME[sig]} no RHiD${parcial}.`.trim(); c.rhid++; continue; }
@@ -99,6 +101,9 @@ for (const x of [...(H.itens || []), ...((P && P.itens) || [])]) if (String(x.da
     else p.d[d] = { e: 'AJ', n: `${NOME[sig]}${parcial} no RHiD.` };
     c.rhid++;
   }
+  c.conflitos = conflitos.length;
+  // lista com nomes só na pasta restrita (repositório público): dias com afastamento no RHiD que já têm lançamento no portal
+  try { await salvarRestrito(`rdo-matriz-rhid-${MES}.json`, JSON.stringify({ geradoEm: new Date().toISOString(), registros: docs.length, conflitos, foraDaMatriz: fora }, null, 1)); } catch {}
 }
 // 3) dias que já passaram e seguem em branco: folga se a semana anterior era folga; senão "ainda não conferido"
 for (const p of M.pessoas || []) for (let k = 1; k <= +ate.slice(8, 10); k++) { const o = p.d[String(k)]; if (o && o.e === 'FUT') { const ant = p.d[String(k - 7)]; if (ant && (ant.e === 'FG' || ant.e === 'DS')) { p.d[String(k)] = { e: ant.e }; continue; } const esp = espDe(p, k); p.d[String(k)] = Object.assign({ e: 'NL', n: 'O robô ainda não conferiu este dia' }, esp ? { esp } : {}); c.conferir++; } }
@@ -113,7 +118,7 @@ if (P && Array.isArray(P.itens)) {
     fonte: 'Planilha única de pendências do robô, atualizada em ' + new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 16).replace(/(\d{4})-(\d\d)-(\d\d)T/, '$3/$2 às ') });
 }
 const bytes = Buffer.byteLength(JSON.stringify(M));
-console.log(`Matriz ${MES}: ${c.rhid || 0} do RHiD (atestado/abono/férias…), ${c.excluidos || 0} exclusões, ${c.lancados} dias lançados novos, ${c.somados} somados, ${c.pendentes} pendentes marcados, ${c.conferir} a conferir, ${c.naoAchados} fora da matriz; pendências ${(M.pend && M.pend.linhas || []).length}; dados até ${ate}; ${bytes} bytes`);
+console.log(`Matriz ${MES}: ${c.rhid || 0} do RHiD (atestado/abono/férias…; ${c.conflitos || 0} já com lançamento no mesmo dia), ${c.excluidos || 0} exclusões, ${c.lancados} dias lançados novos, ${c.somados} somados, ${c.pendentes} pendentes marcados, ${c.conferir} a conferir, ${c.naoAchados} fora da matriz; pendências ${(M.pend && M.pend.linhas || []).length}; dados até ${ate}; ${bytes} bytes`);
 if (bytes > 950000) { console.log('Documento grande demais; nada gravado.'); process.exit(1); }
 if (!GRAVAR) { console.log('Só conferência (GRAVAR=0): nada gravado.'); process.exit(0); }
 await ref.set(M);
