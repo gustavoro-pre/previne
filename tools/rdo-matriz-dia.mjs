@@ -22,7 +22,12 @@ const LANC = new Set(['OK', 'OKN', 'MP', 'RP', 'R']);
 const ABERTO = new Set(['FUT', 'X', 'SR', 'NL']);
 
 const ref = db.doc('rdo_matriz/' + MES); const snap = await ref.get();
-if (!snap.exists) { console.log('Sem matriz de ' + MES + ' no Firestore; nada a atualizar.'); process.exit(0); }
+if (!snap.exists) {
+  // sem matriz do mês: ainda assim deixa na pasta restrita os afastamentos/abonos do RHiD desse mês (para conferir conflito com o portal)
+  try { const ds = (await db.collection('rhid_lancamentos').where('data', '>=', MES + '-01').where('data', '<=', MES + '-31').get()).docs.map(d => d.data());
+    if (ds.length) await salvarRestrito(`rdo-matriz-rhid-${MES}.json`, JSON.stringify({ geradoEm: new Date().toISOString(), semMatriz: true, registros: ds.length,
+      itens: ds.map(x => ({ nome: x.nome, pn: x.pn || '', mat: x.matCliente || '', data: x.data, sigla: x.sigla, situacao: x.situacao_rhid || '' })) }, null, 1)); } catch {}
+  console.log('Sem matriz de ' + MES + ' no Firestore; nada a atualizar.'); process.exit(0); }
 const M = snap.data();
 const H = (await J('rdo-diario-lancados.json')) || { itens: [] };
 const P = await J('rdo-diario-pendencias.json');
