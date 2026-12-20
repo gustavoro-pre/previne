@@ -95,7 +95,8 @@ for (const x of [...(H.itens || []), ...((P && P.itens) || [])]) if (String(x.da
   for (const x of docs) {
     const sig = String(x.sigla || '').toUpperCase(); if (!NOME[sig] || !x.data) continue;
     if (/reprov|cancel|recus|exclu/i.test(String(x.situacao_rhid || ''))) continue;
-    const p = porCod.get(String(x.pn || '')) || porNomeMat.get(nk(x.nome)); if (!p) { c.naoAchados++; fora.push({ nome: x.nome, data: x.data, sigla: sig }); continue; }
+    const pref = () => { const n = nk(x.nome); if (n.length < 12) return null; const l = (M.pessoas || []).filter(q => nk(q.nome).startsWith(n)); return l.length === 1 ? l[0] : null; }; // RHiD corta nomes longos
+    const p = porCod.get(String(x.pn || '')) || porNomeMat.get(nk(x.nome)) || pref(); if (!p) { c.naoAchados++; fora.push({ nome: x.nome, data: x.data, sigla: sig }); continue; }
     const d = dia(x.data); const cel = p.d[d] || { e: 'FUT' };
     entraram.push({ nome: p.nome, data: x.data, sigla: sig, antes: cel.e });
     if (LANC.has(cel.e)) conflitos.push({ nome: p.nome, data: x.data, sigla: sig, estado: cel.e, nota: String(cel.n || '').slice(0, 160) });
