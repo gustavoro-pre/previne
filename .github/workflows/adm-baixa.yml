@@ -1,0 +1,28 @@
+name: "Baixa das admissões pelos documentos da contabilidade"
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "teste (só confere) ou gravar (aplica decisões aprovadas)"
+        required: true
+        default: teste
+      dec:
+        description: "ID do JSON de decisões aprovadas no Drive"
+        required: true
+permissions:
+  contents: read
+jobs:
+  baixa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: ${{ github.event.inputs.modo }}
+          DEC: ${{ github.event.inputs.dec }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && node adm-baixa.mjs
