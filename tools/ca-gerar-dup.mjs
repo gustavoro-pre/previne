@@ -19,6 +19,16 @@ const moda = a => { const c = {}; for (const x of a) if (x) c[x] = (c[x] || 0) +
 const detalhe = {}; const contaDe = async ids => { const r = []; for (const id of ids.slice(0, 5)) { if (!(id in detalhe)) { const d = await caGet(tk, '/v1/financeiro/eventos-financeiros/parcelas/' + id); detalhe[id] = d.status === 200 ? d.j : null; await new Promise(r => setTimeout(r, 250)); } const cf = detalhe[id]?.conta_financeira; if (cf?.id && cf.ativo !== false) r.push(cf.id + '|' + cf.nome); } return moda(r); };
 const COMB = x => (x.cfops || []).some(c => /^[56]65[0-9]/.test(c)) || /POSTO|COMBUST/.test(sem(x.fornecedor));
 const postos = todas.filter(c => /POSTO/.test(sem(c.fornecedor?.nome)) && /COMBUST/.test(sem(c.categorias?.[0]?.nome)));
+// Notas aprovadas pelo Gustavo no portal (fin_aprov, status aprovado, título "NF-e série-número"): categoria do item (código) ou, sem código, pelo nome na ação.
+const CATNOME = [[/UNIFORME|EPI|EQUIP.*SEGURAN/, '3.2.2.04.025'], [/COMBUST/, '3.2.2.04.019'], [/MAT[EÉ]RIA-?PRIMA/, '3.1.1.01.001'], [/USO E CONSUMO/, '3.2.2.04.016'], [/LANCHE|REFEI/, '3.2.2.04.018'], [/VE[IÍ]CULO/, '3.2.2.04.021'], [/PEQUENO VALOR/, '3.2.2.04.022'], [/COPA|COZINHA/, '3.2.2.04.024']];
+const aprovCat = {};
+for (const d of (await db.collection('fin_aprov').where('status', '==', 'aprovado').get()).docs) {
+  const a = d.data(), m = /NF-?e\s+(\d+)-(\d+)/i.exec(a.titulo || ''); if (!m) continue;
+  let cod = /\d\.\d\.\d\.\d{2}\.\d{3}/.exec(a.catGerar || a.categoria || '')?.[0];
+  if (!cod) { const t = sem(a.nota || '') + ' ' + sem(a.acao || ''); cod = CATNOME.find(([rx]) => rx.test(t))?.[1]; }
+  if (cod) aprovCat[(+m[1]) + '-' + (+m[2])] = cod;
+}
+console.log('notas com categoria aprovada no portal:', Object.keys(aprovCat).length);
 const out = {}; let ok = 0;
 for (const x of (plano.pendentes || [])) {
   const r = { numero: x.numero, serie: x.serie, valor: x.valor, emissao: dia(x.emissao) };
@@ -34,6 +44,7 @@ for (const x of (plano.pendentes || [])) {
   let cat = moda(hist.filter(c => c.categorias?.length === 1 && !/IDENTIFICAR/.test(sem(c.categorias[0].nome))).map(c => c.categorias[0].id + '|' + c.categorias[0].nome)), origem = 'histórico do fornecedor';
   let conta = await contaDe(hist.slice().sort((a, b) => (b.data_vencimento || '').localeCompare(a.data_vencimento || '')).map(c => c.id));
   if (COMB(x)) { const cc = moda(postos.map(c => c.categorias[0].id + '|' + c.categorias[0].nome)); if (!cat || !/COMBUST/.test(sem(cat))) { cat = cc; origem = 'combustível (outros postos)'; } if (!conta) conta = await contaDe(postos.slice().sort((a, b) => (b.data_vencimento || '').localeCompare(a.data_vencimento || '')).map(c => c.id)); }
+  if (!cat && aprovCat[(+x.serie || 0) + '-' + n]) { cat = '|' + aprovCat[(+x.serie || 0) + '-' + n]; origem = 'categoria aprovada pelo Gustavo no portal'; }
   if (!cat) { out[x.invoiceId] = { ...r, ok: false, motivo: 'fornecedor sem histórico de categoria' }; continue; }
   const [catId, catNome] = cat.split('|'), [contaId, contaNome] = (conta || '|').split('|'); // a tela da compra não pede conta: só informativo
   out[x.invoiceId] = { ...r, ok: true, categoriaId: catId, categoria: catNome, contaId, conta: contaNome, origem }; ok++;
