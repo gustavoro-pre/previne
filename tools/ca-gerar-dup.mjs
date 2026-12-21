@@ -24,7 +24,7 @@ const CATNOME = [[/UNIFORME|EPI|EQUIP.*SEGURAN/, '3.2.2.04.025'], [/COMBUST/, '3
 const aprovCat = {};
 for (const d of (await db.collection('fin_aprov').where('status', '==', 'aprovado').get()).docs) {
   const a = d.data(), m = /NF-?e\s+(\d+)-(\d+)/i.exec(a.titulo || ''); if (!m) continue;
-  let cod = /\d\.\d\.\d\.\d{2}\.\d{3}/.exec(a.catGerar || a.categoria || '')?.[0];
+  let cod = /\d\.\d\.\d\.\d{2}\.\d{3}/.exec((a.catGerar || '') + ' ' + (a.nota || '') + ' ' + (a.categoria || ''))?.[0];
   if (!cod) { const t = sem(a.nota || '') + ' ' + sem(a.acao || ''); cod = CATNOME.find(([rx]) => rx.test(t))?.[1]; }
   if (cod) aprovCat[(+m[1]) + '-' + (+m[2])] = cod;
 }
