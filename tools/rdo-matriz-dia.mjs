@@ -140,4 +140,5 @@ console.log(`Matriz ${MES}: ${c.rhid || 0} do RHiD (atestado/abono/férias…; $
 if (bytes > 950000) { console.log('Documento grande demais; nada gravado.'); process.exit(1); }
 if (!GRAVAR) { console.log('Só conferência (GRAVAR=0): nada gravado.'); process.exit(0); }
 await ref.set(M);
+try { await salvarRestrito(`matriz-atual-${MES}.json`, JSON.stringify(M)); } catch {} // cópia só para conferência (pasta restrita)
 console.log('Gravado rdo_matriz/' + MES);
