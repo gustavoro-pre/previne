@@ -358,7 +358,7 @@ if (MODO === 'fechar') {
   // dias lançados à mão (fora da rodada) também saem da planilha: o registro rdo-manual-* vem do rdo-lancar (Karen e Matheus 18/12 ficaram presos aqui)
   try { const { listarRestritos } = await import('./rdo-comum.mjs'); const apag = new Set(), lm = [];
     for (const f of await listarRestritos('rdo-manual-')) { const r = await ler(f.name, null); if (!r) continue; lm.push(...(r.itens || [])); for (const e of r.excluidos || []) apag.add(e.rds); }
-    for (const x of lm) if (x.rds && !apag.has(x.rds) && x.pn && x.data) ok.add(x.pn + '|' + x.data); } catch (e) { console.log('[fechar] registros manuais: leitura falhou'); }
+    for (const x of [...lm, ...(H.itens || [])]) if (x.rds && !apag.has(x.rds) && x.pn && x.data) ok.add(x.pn + '|' + x.data); } catch (e) { console.log('[fechar] registros manuais: leitura falhou'); }
   const mapa = new Map(P.itens.filter(x => !ok.has(kk(x))).map(x => [kk(x) + '|' + (x.om || ''), x]));
   for (const x of novas) mapa.set(kk(x) + '|' + (x.om || ''), { ...x, atualizadoEm: DIA });
   // fora da planilha quem foi tirado da lista (ex.: a analista; arquivo restrito rdo-pendencias-email.json)
