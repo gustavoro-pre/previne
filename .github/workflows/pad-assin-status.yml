@@ -1,0 +1,24 @@
+name: "Situação das assinaturas de padrões e checklists (só leitura)"
+on:
+  workflow_dispatch:
+    inputs:
+      desde:
+        description: "Contar assinaturas pelo portal a partir de (ISO, UTC)"
+        required: false
+        default: "2026-12-19T23:39:00Z"
+permissions:
+  contents: read
+jobs:
+  st:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          DESDE: ${{ github.event.inputs.desde }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && node pad-assin-status.mjs
