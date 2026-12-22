@@ -4,6 +4,7 @@ export const RH = 'Ponto no RHiD', CAD = 'Cadastro no portal', GU = 'Gustavo dec
 export const ORDEM = { [RH]: 0, [CAD]: 1, [GU]: 2 };
 export function classe(x) {
   const m = `${x.motivo || ''} ${x.oQueFalta || ''}`;
+  if (/hora extra real/i.test(m)) return [GU, 'Dia lançado como normal, com hora extra de verdade. Na escala certa o portal cobra o dia inteiro como hora extra.', 'O Gustavo decide como cobrar a hora extra.'];
   if (/interjornada/i.test(m)) return [GU, 'Possível interjornada: saiu tarde no dia anterior e entrou tarde.', 'O Gustavo decide se lança desde as 07h com a justificativa de interjornada.'];
   if (/contrato/i.test(m)) return [CAD, 'O portal recusa: o contrato no cadastro da pessoa é diferente do contrato da OM.', 'Acertar o contrato no cadastro. Depois disso o robô lança.'];
   if (/alteração do cadastro/i.test(m)) return [CAD, 'O cadastro precisa ser alterado para outra OM.', 'Alterar o cadastro. Depois disso o robô lança na OM certa.'];
