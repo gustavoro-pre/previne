@@ -359,8 +359,10 @@ if (MODO === 'fechar') {
   try { const { listarRestritos } = await import('./rdo-comum.mjs'); const apag = new Set(), lm = [];
     for (const f of await listarRestritos('rdo-manual-')) { const r = await ler(f.name, null); if (!r) continue; lm.push(...(r.itens || [])); for (const e of r.excluidos || []) apag.add(e.rds); }
     for (const x of [...lm, ...(H.itens || [])]) if (x.rds && !apag.has(x.rds) && x.pn && x.data) ok.add(x.pn + '|' + x.data); } catch (e) { console.log('[fechar] registros manuais: leitura falhou'); }
-  const mapa = new Map(P.itens.filter(x => x.fixa || !ok.has(kk(x))).map(x => [kk(x) + '|' + (x.om || ''), x]));
+  const mapa = new Map(P.itens.filter(x => !x.fixa && !ok.has(kk(x))).map(x => [kk(x) + '|' + (x.om || ''), x]));
   for (const x of novas) mapa.set(kk(x) + '|' + (x.om || ''), { ...x, atualizadoEm: DIA });
+  // pendências postas à mão (arquivo restrito rdo-pendencias-fixas.json, Gustavo 22/12): ficam até sair desse arquivo, mesmo com o dia lançado
+  { const FX = await ler('rdo-pendencias-fixas.json', { itens: [] }); for (const x of FX.itens || []) mapa.set(kk(x) + '|' + (x.om || ''), { ...x, fixa: true, reler: false }); }
   // fora da planilha quem foi tirado da lista (ex.: a analista; arquivo restrito rdo-pendencias-email.json)
   const cfgE = await ler('rdo-pendencias-email.json', {}); const fora = new Set(cfgE.excluirPns || []);
   P.itens = [...mapa.values()].filter(x => !fora.has(x.pn)).sort((a, b) => (a.nome || '').localeCompare(b.nome || '') || a.data.localeCompare(b.data));
