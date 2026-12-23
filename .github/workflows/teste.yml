@@ -17,7 +17,17 @@ jobs:
       - name: Sintaxe dos scripts
         run: |
           for f in $(git ls-files '*.js' | grep -v '^tools/' | grep -v '^fb.js$' | grep -v 'firebase-config.js'); do node --check "$f" || exit 1; done
+          node tools/apad-teste.mjs
       - name: Abrir cada página no navegador
         run: |
           cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
           cd .. && node tools/teste-paginas.mjs
+          node tools/teste-apad.mjs
+      - name: Fotos do Apadrinhamento (dados inventados)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fotos-apad
+          path: fotos-apad
+          if-no-files-found: ignore
+          retention-days: 7

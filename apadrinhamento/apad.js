@@ -1,87 +1,326 @@
-/* Apadrinhamento: o novato (apadrinhado) trabalha acompanhado por um padrinho experiente até ser liberado.
-   apadrinhamento/{id} = { fid, nome, funcao, area, padrinhoId, padrinho, inicio, dias, fimPrevisto, ident, obs, acomp:[{data, por, texto, ok}], status:'andamento'|'liberado'|'encerrado', fim, resultado, obsFim }
-   O formulário oficial (modelo do Gustavo) entra depois: por enquanto o registro guarda as informações e gera o relatório. */
+/* Apadrinhamento de novatos pelo padrão da ArcelorMittal para terceiras (SSTSF ST PO 0058 Rev. 3). Contas e regras em regras.js (window.APR).
+   apadrinhamento/{id} = { v:2, fid, nome, funcao, area, unidade, mot, vin, inicio (entrada), padrinhoId, padrinho, exc, conf:{ por, em, itens }, local (responsável local),
+     padHist:[{ id, nome, ate, motivo, por, arq }], et:{ <etapa>:{ data, por, em, arq, arqNome, fiori:{ em, por }|null, res:'sim'|'nao', pontos, teste, obs } },
+     desf:[etapas desfeitas, com quem e quando], acomp:[{ data, por, texto, ok }], obs, status:'andamento'|'liberado'|'encerrado', fim, resultado, obsFim, encerradoPor }
+   apadrinhamento/_cfg = { avisos:[perfis], fiori, tc2, gestores:[{ area, nome, fid, uid }], pad:{ <fid>:{ posto, afIni, afFim } } }  (mesma coleção: não precisa de regra nova no Firestore)
+   Papéis assinados vão para arquivos/{id} (em partes), como nos treinamentos. Registro antigo (sem mot) continua abrindo e pode ser passado para as etapas.
+   Os modelos dos Anexos 1 a 4 ainda não chegaram: a tela guarda o papel assinado e o resultado, não os itens do formulário. */
 "use strict";
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const R = window.APR;
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const str = v => v == null ? '' : String(v);
 const norm = s => str(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 const hoje = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
-const addDias = (d, n) => { const x = new Date(str(d).slice(0, 10) + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-const diasAte = d => Math.round((Date.parse(str(d).slice(0, 10) + 'T12:00:00Z') - Date.parse(hoje() + 'T12:00:00Z')) / 864e5);
-const fmtD = s => { const p = str(s).slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : '—'; };
-let tt; const toast = (t, k) => { const e = $('#toast'); e.textContent = t; e.className = 'show ' + (k || ''); clearTimeout(tt); tt = setTimeout(() => e.className = '', 3200); };
+const addDias = R.addDias, fmtD = R.fmt;
+let tt; const toast = (t, k) => { const e = $('#toast'); e.textContent = t; e.className = 'show ' + (k || ''); clearTimeout(tt); tt = setTimeout(() => e.className = '', 3600); };
 const sheet = h => { $('#sheet').innerHTML = h; $('#modal').hidden = false; $('#sheet').scrollTop = 0; };
-const fechar = () => { $('#modal').hidden = true; $('#sheet').innerHTML = ''; render(); };
-const kpi = (t, n, k) => `<div class="kpi ${k || ''}"><div class="n">${n}</div><div class="t">${t}</div></div>`;
-const inp = 'width:100%;padding:9px;border:1px solid #cfd4dc;border-radius:8px;margin:2px 0 10px';
-const D = { ap: [], func: [] }; const V = { tab: 'and', busca: '' }; let db = null, MEU = '', PODE = false;
+const topo = t => `<div class="top"><h2>${esc(t)}</h2><button class="btn sm ghost" data-a="fechar" type="button">Fechar</button></div>`;
+const fechar = () => { $('#modal').hidden = true; $('#sheet').innerHTML = ''; F = null; render(); };
+const D = { ap: [], func: [], adv: null, tt: null, trU: null, tc: new Map(), cfg: {}, prontoAp: false };
+const V = { tab: 'nov', busca: '', filtro: '', id: '', bp: '' };
+let db = null, MEU = '', PODE = false, CFG = false, F = null;
+const bd = (k, l) => `<span class="badge b-${k}">${esc(l)}</span>`;
 const ativos = () => D.func.filter(f => f.ativo !== false).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt'));
-const fDe = n => D.func.find(f => norm(f.nome) === norm(n));
-function render() {
-  $$('#seg button').forEach(b => b.classList.toggle('on', b.dataset.tab === V.tab));
-  const and = D.ap.filter(a => a.status === 'andamento'), enc = D.ap.filter(a => a.status !== 'andamento');
-  const venc = and.filter(a => diasAte(a.fimPrevisto) < 0).length, prox = and.filter(a => { const d = diasAte(a.fimPrevisto); return d >= 0 && d <= 7; }).length;
-  const hj = hoje(); const novatos = D.func.filter(f => f.ativo !== false && f.admissao && f.admissao >= addDias(hj, -60) && !D.ap.some(a => a.fid === f.id));
-  const L = (V.tab === 'and' ? and : enc).filter(a => !V.busca || norm(a.nome + ' ' + a.padrinho).includes(norm(V.busca)))
-    .sort((a, b) => V.tab === 'and' ? str(a.fimPrevisto).localeCompare(str(b.fimPrevisto)) : str(b.fim).localeCompare(str(a.fim)));
-  $('#body').innerHTML = `<div class="kpis">${kpi('Em apadrinhamento', and.length)}${kpi('Terminam em 7 dias', prox, prox ? 'warn' : '')}${kpi('Prazo vencido', venc, venc ? 'bad' : '')}${kpi('Admitidos (60 dias) sem padrinho', novatos.length, novatos.length ? 'warn' : '')}</div>
-    ${novatos.length && V.tab === 'and' ? `<div class="card"><div class="ct">Admitidos nos últimos 60 dias sem padrinho</div>${novatos.map(f => `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span style="flex:1"><b>${esc(f.nome)}</b> <span class="cs">${esc(f.funcao || '')} · admitido em ${fmtD(f.admissao)}</span></span>${PODE ? `<button class="btn sm primary" data-novo="${esc(f.id)}" type="button">Definir padrinho</button>` : ''}</div>`).join('')}</div>` : ''}
-    <div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input id="busca" placeholder="Buscar apadrinhado ou padrinho" value="${esc(V.busca)}" style="flex:1;min-width:180px;padding:9px;border:1px solid #cfd4dc;border-radius:8px">${PODE ? '<button class="btn primary" id="novo" type="button">+ Novo apadrinhamento</button>' : ''}<button class="btn sm ghost" id="exp" type="button">Exportar</button></div></div>
-    <div class="card">${L.map(a => { const d = diasAte(a.fimPrevisto);
-      const b = a.status !== 'andamento' ? `<span class="badge ${a.status === 'liberado' ? 'b-ok' : 'b-mut'}">${a.status === 'liberado' ? 'Liberado' : 'Encerrado'} ${fmtD(a.fim)}</span>` : d < 0 ? `<span class="badge b-bad">Venceu há ${-d} dia(s)</span>` : d <= 7 ? `<span class="badge b-warn">Faltam ${d} dia(s)</span>` : `<span class="badge b-mut">até ${fmtD(a.fimPrevisto)}</span>`;
-      return `<button data-ap="${esc(a.id)}" type="button" style="display:flex;gap:8px;align-items:center;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:9px 0;cursor:pointer"><div style="flex:1"><b>${esc(a.nome)}</b> <span class="cs">${esc(a.funcao || '')}</span><br><span style="font-size:12px;color:var(--muted)">Padrinho: ${esc(a.padrinho)} · ${esc(a.area || '')} · desde ${fmtD(a.inicio)} · ${(a.acomp || []).length} acompanhamento(s)</span></div>${b}</button>`; }).join('') || '<p class="cs">Nada aqui.</p>'}</div>
-    <p class="cs">O formulário oficial de apadrinhamento entra aqui assim que o modelo for aprovado.</p>`;
-  const bu = $('#busca'); bu.oninput = () => { clearTimeout(bu._t); bu._t = setTimeout(() => { V.busca = bu.value; render(); const n = $('#busca'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
-  const nv = $('#novo'); if (nv) nv.onclick = () => form();
-  $('#exp').onclick = () => PrevRel.escolher({ modelo: 'rel_painel', titulo: 'Apadrinhamento', cols: [{ t: 'Apadrinhado' }, { t: 'Função' }, { t: 'Área' }, { t: 'Padrinho' }, { t: 'Início', tipo: 'data' }, { t: 'Fim previsto', tipo: 'data' }, { t: 'Situação' }, { t: 'Acompanhamentos', tipo: 'int' }, { t: 'Resultado' }],
-    linhas: L.map(a => [a.nome, a.funcao, a.area, a.padrinho, a.inicio, a.fimPrevisto, a.status === 'andamento' ? 'Em andamento' : a.status === 'liberado' ? 'Liberado' : 'Encerrado', (a.acomp || []).length, a.resultado || '']), filtros: V.tab === 'and' ? 'Em andamento' : 'Encerrados', arquivo: 'Apadrinhamento' });
+const fDe = n => { const L = D.func.filter(f => norm(f.nome) === norm(n)); return L.find(f => f.ativo !== false) || L[0]; };
+const fId = id => D.func.find(f => f.id === id);
+const areaDe = f => f ? [f.area, f.subarea].filter(Boolean).join(' / ') : '';
+const andamento = () => D.ap.filter(a => a.status === 'andamento');
+const novo = a => !!a.mot;
+const areaBase = a => { const f = fId(a.fid); return str((f && f.area) || str(a.area).split(' / ')[0]).trim(); };
+const gestorDe = area => (D.cfg.gestores || []).find(g => norm(g.area) === norm(area));
+const QUEM = { gestor: 'Gestor imediato', padrinho: 'Padrinho', rh: 'RH', tst: 'Segurança do trabalho' };
+const PERFIS = [['rh', 'RH'], ['gestor', 'Gestor imediato da área'], ['tst', 'Segurança do trabalho (TST)'], ['gerente', 'Gerente'], ['gestao', 'Gestão'], ['admin', 'Administrador']];
+const handle = (e, t) => { console.warn(e); toast((e && e.userMsg) || t || 'Não foi possível salvar.', 'bad'); };
+
+/* ---------- padrinho: junta cadastro, treinamentos, medidas disciplinares e afastamento ---------- */
+function trein(f) {
+  if (!D.tt || !D.trU) return { vencidos: [], faltam: ['treinamentos (não carregados)'] };
+  const h = hoje(), vencidos = [], faltam = [];
+  D.tt.filter(t => t.ativo !== false && (t.obrig || []).includes(str(f.funcao))).forEach(t => { const v = D.trU.get(f.id + '|' + t.id), n = str(t.norma || t.nome); if (v === undefined) faltam.push(n); else if (v && v < h) vencidos.push(n); });
+  return { vencidos, faltam };
 }
-function form(fid) {
-  const f = D.func.find(x => x.id === fid) || {};
-  sheet(`<div class="top"><h2>Novo apadrinhamento</h2><button class="btn sm ghost" id="m-x" type="button">Fechar</button></div>
-    <datalist id="dl-f">${ativos().map(x => `<option value="${esc(x.nome)}">`).join('')}</datalist>
-    <label>Apadrinhado (novato)</label><input id="a-ap" list="dl-f" value="${esc(f.nome || '')}" style="${inp}">
-    <label>Padrinho (funcionário experiente)</label><input id="a-pd" list="dl-f" style="${inp}">
-    <label>Área / local de trabalho</label><input id="a-ar" value="${esc([f.area, f.subarea].filter(Boolean).join(' / '))}" style="${inp}">
-    <div style="display:flex;gap:10px"><div style="flex:1"><label>Início</label><input type="date" id="a-in" value="${esc(f.admissao && f.admissao > addDias(hoje(), -30) ? f.admissao : hoje())}" style="${inp}"></div><div style="flex:1"><label>Duração (dias)</label><input type="number" id="a-di" value="90" min="1" style="${inp}"></div></div>
-    <label><input type="checkbox" id="a-id"> Identificação visual de apadrinhado entregue (adesivo / colete)</label>
-    <label style="display:block;margin-top:8px">Observações</label><textarea id="a-ob" rows="2" style="${inp}"></textarea>
-    <button class="btn big primary" id="a-ok" type="button">Salvar</button>`);
-  $('#m-x').onclick = fechar;
-  $('#a-ok').onclick = async () => {
-    const ap = fDe($('#a-ap').value), pd = fDe($('#a-pd').value);
-    if (!ap) return toast('Escolha o apadrinhado da lista.', 'bad'); if (!pd) return toast('Escolha o padrinho da lista.', 'bad'); if (ap.id === pd.id) return toast('Padrinho e apadrinhado não podem ser a mesma pessoa.', 'bad');
-    const ini = $('#a-in').value || hoje(), dias = Math.max(1, +$('#a-di').value || 90);
-    try { await db.collection('apadrinhamento').doc().set({ fid: ap.id, nome: str(ap.nome), funcao: str(ap.funcao), area: $('#a-ar').value.trim(), padrinhoId: pd.id, padrinho: str(pd.nome), inicio: ini, dias, fimPrevisto: addDias(ini, dias), ident: $('#a-id').checked, obs: $('#a-ob').value.trim(), acomp: [], status: 'andamento', criadoPor: MEU, criadoEm: new Date().toISOString() });
-      toast('Apadrinhamento registrado.', 'ok'); fechar(); } catch (e) { toast('Não foi possível salvar (publique a regra apadrinhamento).', 'bad'); }
+const SEG = /seguran[çc]a|\bEPI\b/i;
+function checa(f, o) {
+  o = o || {}; const p = (D.cfg.pad || {})[f.id] || {}, t = trein(f);
+  return R.padrinho({ hoje: hoje(), ativo: f.ativo, admissao: f.admissao, situacao: f.situacao, area: str(f.area), areaNovato: o.area || '', posto: p.posto, afIni: p.afIni, afFim: p.afFim,
+    afilhados: andamento().filter(a => a.padrinhoId === f.id && a.id !== o.id).length, exc: o.exc, ja: o.ja, vencidos: t.vencidos, faltam: t.faltam,
+    adv: D.adv && D.adv.filter(a => a.fid === f.id).map(a => ({ data: a.data, seg: SEG.test(str(a.motivo)) })) });
+}
+function todosAvisos() {
+  const h = hoje(); let L = []; andamento().forEach(a => { L = L.concat(R.avisos(a, D.cfg, h)); });
+  const por = new Map(); andamento().filter(a => a.padrinhoId).forEach(a => { if (!por.has(a.padrinhoId)) por.set(a.padrinhoId, []); por.get(a.padrinhoId).push(a); });
+  por.forEach((q, fid) => { const f = fId(fid); if (!f) return; const c = checa(f, { ja: true, exc: q.every(a => a.exc) }); if (!c.bloqueia.length) return;
+    const p = (D.cfg.pad || {})[fid] || {}, fora = p.afIni && p.afIni <= h && (!p.afFim || h < p.afFim), nm = q.map(a => a.nome).join(', ');
+    L.push({ o: 1, k: 'bad', tipo: 'padrinho', t: `${f.nome} não pode seguir como padrinho agora`, x: `${c.bloqueia.join('. ')}. ${fora ? R.trocaPor(p.afIni, p.afFim) + ' ' : ''}O gestor imediato acompanha ${nm} até haver outro padrinho.`, id: q[0].id }); });
+  return L.sort((x, y) => x.o - y.o);
+}
+
+/* ---------- telas ---------- */
+function render() {
+  const av = D.prontoAp ? todosAvisos() : [], n = av.filter(a => a.k !== 'info').length;
+  $('#seg').innerHTML = [['nov', 'Novatos'], ['pad', 'Padrinhos'], ['avi', 'Avisos' + (n ? ` (${n})` : '')], ['enc', 'Encerrados'], ['aju', 'Ajustes']].map(([k, t]) => `<button data-tab="${k}" class="${V.tab === k ? 'on' : ''}" type="button">${t}</button>`).join('');
+  const a = V.id && D.ap.find(x => x.id === V.id);
+  if (V.id && !a && D.prontoAp) V.id = '';
+  $('#body').innerHTML = a ? (novo(a) ? tFicha(a) : tAntigo(a)) : V.tab === 'pad' ? tPad() : V.tab === 'avi' ? tAvisos(av) : V.tab === 'enc' ? tEnc() : V.tab === 'aju' ? tAjustes() : tNovatos();
+}
+const sitDe = a => novo(a) ? R.geral(a, D.cfg, hoje()) : R.dif(hoje(), a.fimPrevisto || hoje()) < 0 ? 'bad' : R.dif(hoje(), a.fimPrevisto) <= R.AVISO ? 'warn' : 'ok';
+const passa = a => !V.busca || norm([a.nome, a.padrinho, a.area, a.funcao].join(' ')).includes(norm(V.busca));
+function tNovatos() {
+  const and = andamento(), h = hoje(), c = { bad: 0, warn: 0, ok: 0, fi: 0 };
+  and.forEach(a => { const s = sitDe(a); c[s === 'fim' ? 'ok' : s]++; if (novo(a) && R.semFiori(a, D.cfg).length) c.fi++; });
+  const sem = D.func.filter(f => f.ativo !== false && f.admissao && f.admissao >= addDias(h, -60) && !D.ap.some(a => a.fid === f.id));
+  return `<div class="kpis k4">${[['bad', 'Vencidos', 'bad'], ['warn', 'Chegando', 'warn'], ['ok', 'Em dia', 'ok'], ['fi', 'Sem Fiori', 'info']].map(([k, t, q]) => `<button class="kpi ${c[k] ? q : ''} ${V.filtro === k ? 'on' : ''}" data-a="filtro" data-v="${k}" aria-pressed="${V.filtro === k}" type="button"><span class="n">${c[k]}</span><span class="t">${t}</span></button>`).join('')}</div>
+    <div class="top2" style="margin-top:12px"><input id="busca" type="search" placeholder="Buscar novato, padrinho ou área" aria-label="Buscar" value="${esc(V.busca)}" style="flex:1;min-width:180px">${PODE ? '<button class="btn primary" data-a="novo" type="button">+ Cadastrar</button>' : ''}<button class="btn ghost" data-a="exportar" type="button">Exportar</button></div>
+    ${sem.length ? `<details class="card"><summary>${sem.length} admitido(s) nos últimos 60 dias sem apadrinhamento</summary>${sem.map(f => `<div class="ritem"><div class="main"><b>${esc(f.nome)}</b><div class="t2">${esc(f.funcao || '')} · admitido em ${fmtD(f.admissao)}</div></div>${PODE ? `<button class="btn sm primary" data-a="novo" data-v="${esc(f.id)}" type="button">Cadastrar</button>` : ''}</div>`).join('')}</details>` : ''}
+    <div class="list" id="lst">${lista()}</div>`;
+}
+function lista() {
+  if (!D.prontoAp) return '<div class="empty">Carregando…</div>';
+  const o = { bad: 0, warn: 1, ok: 2, fim: 3 }, h = hoje();
+  const L = andamento().filter(passa).filter(a => !V.filtro || (V.filtro === 'fi' ? novo(a) && R.semFiori(a, D.cfg).length : (sitDe(a) === 'fim' ? 'ok' : sitDe(a)) === V.filtro))
+    .map(a => ({ a, s: sitDe(a), p: novo(a) ? R.proxima(a, D.cfg, h) : null })).sort((x, y) => o[x.s] - o[y.s] || ((x.p && x.p.b) || '9').localeCompare((y.p && y.p.b) || '9'));
+  return L.map(({ a, s, p }) => {
+    if (!novo(a)) return `<button class="item ${s === 'bad' ? 'late' : ''}" data-a="abre" data-v="${esc(a.id)}" type="button"><div class="main"><div class="t1">${esc(a.nome)}</div><div class="t2">${esc(a.funcao || '')} · padrinho ${esc(a.padrinho)}</div><div class="t2">Registro antigo, até ${fmtD(a.fimPrevisto)}. Abra para passar às etapas do PO 0058.</div></div>${bd('mut', 'Antigo')}</button>`;
+    const T = R.tarefas(a, D.cfg), k = T.filter(e => (a.et || {})[e.id]).length, si = p && R.situacao(p, a, h), sf = R.semFiori(a, D.cfg).length;
+    return `<button class="item ${s === 'bad' ? 'late' : ''}" data-a="abre" data-v="${esc(a.id)}" type="button"><div class="main"><div class="t1">${esc(a.nome)}</div><div class="t2">${esc(a.funcao || '')} · ${esc(a.area || '')}</div>
+      <div class="nx">${p ? `<b>${esc(p.t)}</b> ${p.b ? 'até ' + fmtD(p.b) : p.aConfirmar ? 'com prazo a confirmar' : 'sem prazo'}` : 'Todas as etapas registradas'}</div>
+      <div class="t2">${esc(R.fase(a, D.cfg, h)[0])} · ${a.padrinho ? 'padrinho ' + esc(a.padrinho) : 'sem padrinho'}${sf ? ` · <b class="ci">${sf} sem Fiori</b>` : ''}</div>
+      <div class="bb" role="img" aria-label="${k} de ${T.length} etapas"><i style="width:${Math.round(100 * k / T.length)}%;background:var(--ink)"></i></div></div>${p ? bd(si.k === 'mut' ? 'ok' : si.k, si.k === 'mut' ? 'Em dia' : si.l) : bd('ok', 'Completo')}</button>`;
+  }).join('') || `<div class="empty">${V.busca || V.filtro ? 'Ninguém neste filtro.' : 'Nenhum novato em apadrinhamento.'}</div>`;
+}
+const CK = '<svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2.2" aria-hidden="true"><path d="M2 6.5 5 9l5-6"/></svg>';
+const LIVRE = /^(ini|tre|tc1|tc2|s8|bvi)$/; // treinamento pode ter sido feito antes da semana prevista
+function tFicha(a) {
+  const h = hoje(), and = a.status === 'andamento', fs = R.fase(a, D.cfg, h), m = R.motivo(a.mot), f = fId(a.padrinhoId), c = and && f ? checa(f, { ja: true, exc: a.exc, id: a.id }) : null, pc = f && ((D.cfg.pad || {})[f.id] || {}), g = gestorDe(areaBase(a));
+  const reprov = a.et && a.et.av4 && a.et.av4.res === 'nao', ed = and && PODE;
+  return `<button class="link" data-a="volta" type="button">‹ ${a.status === 'andamento' ? 'Novatos' : 'Encerrados'}</button><div class="head"><h2>${esc(a.nome)}</h2></div>
+    <div class="rgrid"><div>
+    ${and ? `<div class="card onb"><div class="t2" style="color:#c9d1e0">Hoje, na ${Math.max(1, R.semana(a, h))}ª semana</div><div class="fz">${esc(fs[0])}</div><div style="opacity:.85">${esc(fs[1])}</div></div>`
+      : `<div class="card"><b>${a.status === 'liberado' ? 'Liberado' : 'Encerrado'} em ${fmtD(a.fim)}</b>${a.encerradoPor ? ' por ' + esc(a.encerradoPor) : ''}${a.obsFim ? '<br>' + esc(a.obsFim) : ''}</div>`}
+    <div class="card"><dl class="kv"><dt>Função</dt><dd>${esc(a.funcao || '—')}</dd><dt>Área</dt><dd>${esc(a.area || '—')}${a.unidade ? ' · ' + esc(a.unidade) : ''}</dd><dt>Motivo</dt><dd>${esc(m.nome)}</dd><dt>Entrada</dt><dd>${fmtD(a.inicio)}</dd>
+      <dt>Padrinho</dt><dd>${a.padrinho ? esc(a.padrinho) : 'Não exigido' + (a.local ? '. Responsável local: ' + esc(a.local) : '')}</dd><dt>Gestor</dt><dd>${g ? esc(g.nome) : 'A definir em Ajustes'}</dd><dt>Guardar papéis</dt><dd>até ${fmtD(R.guardarAte(a))}</dd></dl>
+      ${c && c.bloqueia.length ? `<div class="av bad"><b>Padrinho impedido.</b> ${esc(c.bloqueia.join('. '))}. ${esc(pc.afIni ? R.trocaPor(pc.afIni, pc.afFim) : '')} O gestor imediato acompanha até haver outro.</div>` : ''}
+      ${a.exc ? '<div class="av info">Padrinho aceito por exceção: o histórico do comitê precisa constar no termo.</div>' : ''}
+      ${(a.padHist || []).map(x => `<div class="t2" style="margin-top:6px">Antes: ${esc(x.nome)}, até ${fmtD(x.ate)}${x.motivo ? ' (' + esc(x.motivo) + ')' : ''}${x.arq ? ` <button class="link" data-a="arq" data-v="${esc(x.arq)}" type="button">Abrir termo</button>` : ''}</div>`).join('')}
+      ${a.obs ? `<div class="t2" style="margin-top:6px">${esc(a.obs)}</div>` : ''}
+      ${ed && a.padrinho ? `<div class="actions"><button class="btn ghost" data-a="trocar" type="button">Trocar padrinho</button></div>` : ''}</div>
+    ${tAcomp(a, ed)}
+    ${ed ? `<div class="card"><div class="ct">Encerrar</div><p class="cs">${R.completo(a, D.cfg) ? 'Todas as etapas foram registradas.' : 'Para liberar, todas as etapas precisam estar registradas.'}</p><textarea id="e-ob" rows="2" placeholder="Observação" aria-label="Observação do encerramento"></textarea><div class="actions"><button class="btn primary" data-a="encerra" data-v="liberado" type="button" ${R.completo(a, D.cfg) ? '' : 'disabled'}>Liberar</button><button class="btn ghost" data-a="encerra" data-v="encerrado" type="button">Encerrar sem liberar</button></div><p class="tip">Encerrar sem liberar é para quem saiu da empresa ou foi transferido.</p><button class="link" data-a="exclui" type="button" style="color:var(--bad)">Excluir registro</button></div>` : ''}
+    </div><div><h3 style="margin-top:4px">Linha do tempo</h3><ol class="tl">${R.etapas(a, D.cfg).map(e => {
+      if (e.fase) { const on = and && e.a <= h && h <= e.b; return `<li><span class="dot fs ${on ? 'on' : ''}"></span><div class="fase ${on ? 'on' : ''}">${esc(e.t)}<br>${fmtD(e.a).slice(0, 5)} a ${fmtD(e.b)}</div></li>`; }
+      const o = (a.et || {})[e.id], s = R.situacao(e, a, h), jaPode = e.id === 'rit' ? e.a <= h && a.et && a.et.av4 && a.et.av4.res !== 'nao' : LIVRE.test(e.id) || e.a <= h, tcn = { tc1: 1, tc2: 2 }[e.id], tc = !o && tcn && D.tc.get(a.fid + '|' + tcn);
+      return `<li><span class="dot ${o ? o.res === 'nao' ? 'bad' : 'ok' : s.k === 'bad' ? 'bad' : s.k === 'warn' ? 'warn' : ''}">${o && o.res !== 'nao' ? CK : ''}</span><div class="card"><div class="lt"><b>${esc(e.t)}</b>${bd(s.k, s.l)}</div>
+        <div class="t2">${o ? 'Feita em ' + fmtD(o.data) + (o.pontos != null && o.pontos !== '' ? ' · ' + esc(o.pontos) + ' pontos' : '') + (o.por ? ' · registrada por ' + esc(o.por) : '') : e.b ? e.a === e.b ? fmtD(e.a) : fmtD(e.a).slice(0, 5) + ' a ' + fmtD(e.b) : e.aConfirmar ? '' : 'A partir de ' + fmtD(e.a)}</div>
+        ${o ? `${o.teste ? `<div class="t2">Teste de percepção de risco aplicado por: ${esc(o.teste)}</div>` : ''}${o.obs ? `<div class="t2">${esc(o.obs)}</div>` : ''}
+          ${o.res === 'nao' ? `<div class="av bad">Resultado não satisfatório. ${e.id === 'av4' ? 'O gestor imediato e o gestor do contrato definem o que fazer.' : 'Defina o reforço e refaça a avaliação.'}</div>` : ''}
+          <label class="fi"><input type="checkbox" data-a="fiori" data-v="${e.id}" ${o.fiori ? 'checked' : ''} ${ed ? '' : 'disabled'}><span>Lançado no Fiori${o.fiori ? ' em ' + fmtD(o.fiori.em) + (o.fiori.por ? ' por ' + esc(o.fiori.por) : '') : D.cfg.fiori ? ' (quem lança: ' + QUEM[D.cfg.fiori].toLowerCase() + ')' : ''}</span></label>
+          <div class="actions">${o.arq ? `<button class="btn sm ghost" data-a="arq" data-v="${esc(o.arq)}" type="button">Abrir papel assinado</button>` : ''}${ed ? `<button class="btn sm ghost" data-a="desfaz" data-v="${e.id}" type="button">${o.res === 'nao' ? 'Refazer avaliação' : 'Corrigir registro'}</button>` : ''}</div>`
+        : `<ul class="docs">${e.docs.map(x => `<li>${esc(x)}</li>`).join('')}</ul><div class="t2" style="margin-top:6px">${esc(e.quem)}</div>${e.nota ? `<div class="t2" style="margin-top:6px">${esc(e.nota)}</div>` : ''}
+          ${tc ? `<div class="av info">Em Treinamentos consta Take Care ${tcn} em ${fmtD(tc)}.</div>` : ''}${e.id === 'rit' && reprov ? '<div class="av bad">Bloqueado: a avaliação final não foi satisfatória.</div>' : ''}
+          ${ed && jaPode ? `<div class="actions"><button class="btn sm ${s.k === 'bad' || s.k === 'warn' ? 'primary' : 'ghost'}" data-a="reg" data-v="${e.id}" type="button">Registrar etapa</button></div>` : ''}`}</div></li>`; }).join('')}</ol></div></div>`;
+}
+function tAcomp(a, ed) {
+  return `<div class="card"><div class="ct">Conversas com o padrinho</div>${(a.acomp || []).map(x => `<div class="ritem"><div class="main"><b>${fmtD(x.data)}</b> · ${esc(x.por)}<br>${esc(x.texto)}</div>${x.ok ? bd('ok', 'Evoluindo bem') : bd('warn', 'Precisa de atenção')}</div>`).join('') || '<p class="cs">Nenhuma conversa registrada.</p>'}
+    ${ed ? '<textarea id="c-tx" rows="2" placeholder="O que foi conversado" aria-label="O que foi conversado"></textarea><label class="fi"><input type="checkbox" id="c-ok" checked><span>Evoluindo bem</span></label><div class="actions"><button class="btn sm ghost" data-a="acomp" type="button">Registrar conversa</button></div>' : ''}</div>`;
+}
+/* registro feito antes das etapas do PO 0058 */
+function tAntigo(a) {
+  const ed = a.status === 'andamento' && PODE;
+  return `<button class="link" data-a="volta" type="button">‹ ${a.status === 'andamento' ? 'Novatos' : 'Encerrados'}</button><div class="head"><h2>${esc(a.nome)}</h2></div>
+    <div class="card"><dl class="kv"><dt>Padrinho</dt><dd>${esc(a.padrinho)}</dd><dt>Função</dt><dd>${esc(a.funcao || '—')}</dd><dt>Área</dt><dd>${esc(a.area || '—')}</dd><dt>Período</dt><dd>${fmtD(a.inicio)} a ${fmtD(a.fimPrevisto)}</dd><dt>Adesivo</dt><dd>${a.ident ? 'Entregue' : 'Sem registro de entrega'}</dd></dl>${a.obs ? `<p class="t2">${esc(a.obs)}</p>` : ''}
+      ${a.status !== 'andamento' ? `<div class="av info">${a.status === 'liberado' ? 'Liberado' : 'Encerrado'} em ${fmtD(a.fim)}${a.encerradoPor ? ' por ' + esc(a.encerradoPor) : ''}. ${esc(a.obsFim || '')}</div>` : ''}</div>
+    ${ed ? `<div class="card"><div class="ct">Passar para as etapas do PO 0058</div><p class="cs">As datas são calculadas pela entrada, e nada do registro atual se perde. Depois você registra o que já foi feito.</p>${sel('o-mot', 'Motivo', R.MOTIVOS.map(m => [m.id, m.nome]), 'adm')}<label for="o-ent">Data de entrada</label><input type="date" id="o-ent" value="${esc(a.inicio)}"><div class="actions"><button class="btn primary" data-a="migra" type="button">Passar para as etapas</button></div></div>` : ''}
+    ${tAcomp(a, ed)}
+    ${ed ? '<div class="card"><div class="ct">Encerrar</div><textarea id="e-ob" rows="2" placeholder="Observação" aria-label="Observação do encerramento"></textarea><div class="actions"><button class="btn primary" data-a="encerra" data-v="liberado" type="button">Liberar</button><button class="btn ghost" data-a="encerra" data-v="encerrado" type="button">Encerrar sem liberar</button></div><button class="link" data-a="exclui" type="button" style="color:var(--bad)">Excluir registro</button></div>' : ''}`;
+}
+function tPad() {
+  const cont = new Map(); andamento().forEach(a => { if (a.padrinhoId) { if (!cont.has(a.padrinhoId)) cont.set(a.padrinhoId, []); cont.get(a.padrinhoId).push(a); } });
+  const q = norm(V.bp), base = ativos().filter(f => q ? norm(f.nome + ' ' + f.funcao + ' ' + areaDe(f)).includes(q) : cont.has(f.id) || ((D.cfg.pad || {})[f.id] || {}).posto).slice(0, 30);
+  D.func.filter(f => cont.has(f.id) && f.ativo === false && (!q || norm(f.nome).includes(q))).forEach(f => base.unshift(f));
+  return `<p class="note" style="margin-top:0">Critérios do PO 0058: 2 anos no posto, sem medida disciplinar de segurança no último ano, treinamentos em dia e até 3 afilhados. Busque qualquer funcionário para ver se ele pode ser padrinho.</p>
+    <div class="top2"><input id="bp" type="search" placeholder="Buscar funcionário" aria-label="Buscar funcionário" value="${esc(V.bp)}" style="flex:1;min-width:180px"></div>
+    <div class="list">${base.map(f => { const L = cont.get(f.id) || [], c = checa(f, { ja: true }), cheio = L.length >= 3, p = (D.cfg.pad || {})[f.id] || {};
+      return `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(f.nome)}</div><div class="t2">${esc(f.funcao || '')} · ${esc(areaDe(f))}${p.posto ? ' · no posto desde ' + fmtD(p.posto) : ''}</div>
+        <div class="nx">${L.length} de 3 afilhados${L.length ? ': ' + L.map(a => `<button class="link" data-a="abre" data-v="${esc(a.id)}" type="button">${esc(a.nome)}</button>`).join(' ') : ''}</div>
+        ${c.bloqueia.length ? `<div class="av bad">${c.bloqueia.map(esc).join('<br>')}</div>` : ''}${c.confere.length ? `<div class="av warn">${c.confere.map(esc).join('<br>')}</div>` : ''}
+        ${PODE ? `<div class="actions" style="justify-content:flex-start"><button class="btn sm ghost" data-a="dpad" data-v="${esc(f.id)}" type="button" style="flex:none">Data no posto e afastamento</button></div>` : ''}</div>${c.bloqueia.length ? bd('bad', 'Bloqueado') : cheio ? bd('warn', 'Completo') : c.confere.length ? bd('warn', 'Conferir') : bd('ok', 'Pode apadrinhar')}</div>`; }).join('') || `<div class="empty">${q ? 'Ninguém com esse nome.' : 'Nenhum padrinho ainda.'}</div>`}</div>`;
+}
+function tAvisos(L) {
+  const q = D.cfg.avisos || [];
+  return `<p class="note" style="margin-top:0">A tela avisa ${R.AVISO} dias antes do prazo e quando ele vence. ${q.length ? 'No celular, recebem: ' + PERFIS.filter(p => q.includes(p[0])).map(p => p[1]).join(', ') + '.' : 'Ninguém recebe no celular ainda: escolha em Ajustes.'}</p>
+    <div class="list">${L.map(a => `<button class="item ${a.k === 'bad' ? 'late' : ''}" data-a="abre" data-v="${esc(a.id)}" type="button"><div class="main"><div class="t1">${esc(a.t)}</div><div class="t2">${esc(a.x)}</div></div>${bd(a.k, a.k === 'bad' ? 'Agir agora' : a.k === 'warn' ? 'Chegando' : 'Fiori')}</button>`).join('') || '<div class="empty">Nenhum aviso.</div>'}</div>`;
+}
+function tEnc() {
+  const L = D.ap.filter(a => a.status !== 'andamento').sort((a, b) => str(b.fim).localeCompare(str(a.fim)));
+  return `<div class="top2"><span style="flex:1" class="note">Guarde os papéis por 24 meses a partir da entrada.</span><button class="btn ghost" data-a="exportar" type="button">Exportar</button></div><div class="list">${L.map(a => `<button class="item" data-a="abre" data-v="${esc(a.id)}" type="button"><div class="main"><div class="t1">${esc(a.nome)}</div><div class="t2">${esc(a.funcao || '')} · ${a.padrinho ? 'padrinho ' + esc(a.padrinho) : 'sem padrinho'} · entrada ${fmtD(a.inicio)}</div></div>${bd(a.status === 'liberado' ? 'ok' : 'mut', (a.status === 'liberado' ? 'Liberado ' : 'Encerrado ') + fmtD(a.fim))}</button>`).join('') || '<div class="empty">Nenhum encerrado.</div>'}</div>`;
+}
+const sel = (id, l, o, v, dis) => `<label for="${id}">${l}</label><select id="${id}" ${dis ? 'disabled' : ''}>${o.map(([a, b]) => `<option value="${esc(a)}" ${a === v ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>`;
+function tAjustes() {
+  const c = D.cfg, d = !CFG, areas = [...new Set(ativos().map(f => str(f.area).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt')), U = usuarios();
+  return `${d ? '<div class="ro-banner">Só Administrador e Gestão mudam os ajustes.</div>' : ''}
+    <div class="card"><div class="ct">Quem recebe os avisos no celular</div><p class="cs">Sem ninguém marcado, os avisos ficam só na aba Avisos. O padrinho não aparece aqui porque não tem usuário no portal.</p>${PERFIS.map(([k, t]) => `<label class="fi"><input type="checkbox" data-cfg="avisos" value="${k}" ${(c.avisos || []).includes(k) ? 'checked' : ''} ${d ? 'disabled' : ''}><span>${t}</span></label>`).join('')}</div>
+    <div class="card"><div class="ct">Quem lança no Fiori</div><p class="cs">O PO 0058 dá essa tarefa ao gestor imediato e deixa o padrinho lançar se a liderança definir.</p>${sel('cfg-fiori', 'Responsável', [['', 'Ainda não definido']].concat(Object.entries(QUEM)), c.fiori || '', d)}</div>
+    <div class="card"><div class="ct">Prazo do Take Care 2</div><p class="cs">Os dois padrões da ArcelorMittal divergem. Até escolher, a etapa fica sem prazo e não gera aviso.</p>${sel('cfg-tc2', 'Regra', [['', 'A confirmar com a ArcelorMittal'], ['0058', 'PO 0058: da 13ª à 24ª semana'], ['0050', 'Manual de contratadas: 6 meses depois do Take Care 1']], c.tc2 || '', d)}</div>
+    <div class="card"><div class="ct">Gestor imediato de cada área</div><p class="cs">Ele faz as avaliações com o padrinho e acompanha o novato quando falta padrinho.</p><datalist id="dl-g">${ativos().map(f => `<option value="${esc(f.nome)}">`).join('')}</datalist>${areas.map((a, i) => { const g = gestorDe(a); return `<label for="g-${i}">${esc(a)}</label><input id="g-${i}" list="dl-g" data-gest="${esc(a)}" value="${esc(g ? g.nome : '')}" placeholder="A definir" ${d ? 'disabled' : ''}>${g && !U.some(u => u.uid === g.uid) ? '<div class="tip">Sem usuário no portal: não recebe aviso no celular.</div>' : ''}`; }).join('') || '<p class="cs">Nenhuma área no cadastro.</p>'}</div>
+    <div class="card"><div class="ct">De onde vem cada informação</div><ul class="docs"><li><b>Medida disciplinar:</b> Avaliação de desempenho, aba Advertências. O motivo de segurança bloqueia o padrinho por 1 ano.</li><li><b>Treinamentos do padrinho:</b> módulo Treinamentos, pelos obrigatórios da função. Vencido bloqueia; o que não consta pede conferência.</li><li><b>Prazo das avaliações:</b> o padrão dá só a semana em que começam. A tela dá 7 dias para fazer.</li><li><b>Formulários:</b> faltam os modelos atuais dos Anexos 1 a 4. Por enquanto a tela guarda o papel assinado.</li></ul></div>`;
+}
+const usuarios = () => { const u = (window.__FB && window.__FB.users && window.__FB.users()) || {}; return Object.keys(u).map(uid => ({ uid, nome: u[uid].nome, papel: u[uid].papel, ativo: u[uid].ativo })).filter(x => x.ativo !== false && x.papel !== 'funcionario'); };
+async function salvaCfg(d) { try { await db.doc('apadrinhamento/_cfg').set(Object.assign({}, d, { em: new Date().toISOString(), por: MEU }), { merge: true }); toast('Ajuste salvo.', 'ok'); } catch (e) { handle(e); render(); } }
+
+/* ---------- cadastro e troca de padrinho ---------- */
+function opcoes(area) {
+  const q = norm(F.q), L = ativos().filter(f => f.id !== F.fid && f.id !== F.atual && (q ? norm(f.nome + ' ' + f.funcao).includes(q) : area && norm(f.area) === norm(area))).map(f => ({ f, c: checa(f, { area, exc: F.exc }) }))
+    .sort((a, b) => a.c.bloqueia.length - b.c.bloqueia.length || a.c.confere.length - b.c.confere.length || str(a.f.nome).localeCompare(str(b.f.nome), 'pt'));
+  const s = F.p && !L.slice(0, 12).some(x => x.f.id === F.p) && fId(F.p); const M = (s ? [{ f: s, c: checa(s, { area, exc: F.exc }) }] : []).concat(L.slice(0, 12));
+  return (M.map(({ f, c }) => { const n = andamento().filter(a => a.padrinhoId === f.id).length, b = c.bloqueia.length, on = F.p === f.id && !b;
+    return `<button type="button" class="opt ${on ? 'on' : ''}" data-a="pega" data-v="${esc(f.id)}" aria-pressed="${on}" ${b ? 'disabled' : ''}><span class="main"><b>${esc(f.nome)}</b><br><span class="t2">${esc(f.funcao || '')} · ${esc(areaDe(f))} · ${n} de 3 afilhados</span>${b ? `<br><span class="t2 cb">${c.bloqueia.map(esc).join('<br>')}</span>` : c.confere.length ? `<br><span class="t2 cw">${c.confere.map(esc).join('<br>')}</span>` : ''}</span>${bd(b ? 'bad' : on ? 'info' : c.confere.length ? 'warn' : 'ok', b ? 'Bloqueado' : on ? 'Escolhido' : c.confere.length ? 'Conferir' : 'Apto')}</button>`; }).join('') || `<div class="empty">${q ? 'Ninguém com esse nome.' : 'Busque o padrinho pelo nome.'}</div>`) + (L.length > 12 ? `<p class="tip">Mostrando 12 de ${L.length}. Busque pelo nome para achar os outros.</p>` : '');
+}
+const confere = area => { const f = F.p && fId(F.p); return f ? checa(f, { area, exc: F.exc }).confere : []; };
+const blocoConf = area => { const L = confere(area); return L.length ? `<div class="av warn">${L.map(esc).join('<br>')}<label class="fi"><input type="checkbox" id="k-conf" ${F.conf ? 'checked' : ''}><span>Conferi os pontos acima</span></label></div>` : ''; };
+const areaN = () => { const f = F.fid && fId(F.fid); return f ? str(f.area).trim() : ''; };
+function jNovo() {
+  const f = F.fid && fId(F.fid), v = R.VINCULOS.find(x => x.id === F.vin), m = R.motivo(F.mot), pd = R.pedePadrinho(F.mot);
+  return topo('Cadastrar novato') + `<datalist id="dl-f">${ativos().map(x => `<option value="${esc(x.nome)}">`).join('')}</datalist><label for="k-nome">Funcionário</label><input id="k-nome" list="dl-f" value="${esc(F.nome)}" placeholder="Escolha da lista" autocomplete="off">${f ? `<div class="tip">${esc(f.funcao || 'sem função')} · ${esc(areaDe(f) || 'sem área')} · admissão ${fmtD(f.admissao)}</div>` : ''}
+    ${sel('k-vin', 'Vínculo na ArcelorMittal', R.VINCULOS.map(x => [x.id, x.nome]), F.vin)}
+    ${!v.dentro ? `<div class="av info">${F.vin === 'mv' ? 'O PO 0058 vale para terceiros fixos e temporários. O móvel fica fora do apadrinhamento.' : 'O PO 0058 só alcança o terceiro fixo que faz atividade crítica. Aqui não é preciso cadastrar.'}</div>` : `
+    ${sel('k-mot', 'Motivo', R.MOTIVOS.map(x => [x.id, x.nome]), F.mot)}<label for="k-ini">${F.mot === 'tmp' ? 'Início como temporário' : /^r/.test(F.mot) ? 'Data do retorno' : 'Data de entrada'}</label><input type="date" id="k-ini" value="${esc(F.inicio)}">
+    <h3>Datas calculadas</h3><div class="card">${F.inicio ? R.tarefas({ inicio: F.inicio, mot: F.mot, et: {} }, D.cfg).map(e => `<div class="dl"><span>${esc(e.t)}</span><span>${e.b ? e.a === e.b ? fmtD(e.a) : fmtD(e.a).slice(0, 5) + ' a ' + fmtD(e.b) : e.aConfirmar ? 'a confirmar' : e.a > F.inicio ? 'a partir de ' + fmtD(e.a) : 'sem prazo'}</span></div>`).join('') : 'Preencha a data.'}</div>
+    ${pd ? `<h3>Padrinho</h3><label class="fi"><input type="checkbox" id="k-exc" ${F.exc ? 'checked' : ''}><span>Empresa recém-mobilizada ou operação nova</span></label><input id="k-q" type="search" placeholder="Buscar padrinho pelo nome ou função" aria-label="Buscar padrinho" value="${esc(F.q)}"><div class="list" id="k-ops" style="margin-top:8px">${opcoes(areaN())}</div><div id="k-cf">${blocoConf(areaN())}</div>`
+      : m.tipo === 'sf' ? `<div class="av info">Não precisa de padrinho: um responsável local acompanha por pelo menos 1 semana.</div><label for="k-loc">Responsável local</label><input id="k-loc" list="dl-f" value="${esc(F.local)}">` : '<div class="av info">Este motivo não pede padrinho.</div>'}
+    <label for="k-obs">Observações</label><textarea id="k-obs" rows="2">${esc(F.obs)}</textarea><button class="btn big primary" data-a="salva" type="button" style="margin-top:12px">Salvar cadastro</button>`}`;
+}
+const jTrocar = () => { const a = D.ap.find(x => x.id === V.id), p = (D.cfg.pad || {})[a.padrinhoId] || {};
+  return topo('Trocar padrinho') + `<p style="margin:0 0 8px">${esc(a.nome)} está com ${esc(a.padrinho)}.</p>${p.afIni ? `<div class="av warn">${esc(R.trocaPor(p.afIni, p.afFim))}</div>` : ''}
+    ${sel('t-mot', 'Motivo da troca', [['Afastamento do padrinho', 'Afastamento do padrinho'], ['Deixou de atender aos critérios', 'Deixou de atender aos critérios'], ['Saiu da empresa', 'Saiu da empresa'], ['Mudança de área ou turno', 'Mudança de área ou turno']], F.tmot)}
+    <label for="k-q">Novo padrinho</label><input id="k-q" type="search" placeholder="Buscar pelo nome ou função" value="${esc(F.q)}"><div class="list" id="k-ops" style="margin-top:8px">${opcoes(areaBase(a))}</div><div id="k-cf">${blocoConf(areaBase(a))}</div>
+    <label for="t-arq">Termo assinado ou e-mail ao RH</label><input type="file" id="t-arq" accept="application/pdf,image/*"><button class="btn big primary" data-a="troca" type="button" style="margin-top:12px">Confirmar troca</button>`; };
+const redes = () => { const s = $('#sheet'), y = s.scrollTop; s.innerHTML = F.t === 'novo' ? jNovo() : jTrocar(); s.scrollTop = y; };
+const redesPad = () => { const ar = F.t === 'novo' ? areaN() : areaBase(D.ap.find(x => x.id === V.id)); $('#k-ops').innerHTML = opcoes(ar); $('#k-cf').innerHTML = blocoConf(ar); };
+function valPad(area) {
+  const f = F.p && fId(F.p); if (!f) { toast('Escolha o padrinho.', 'bad'); return null; }
+  const c = checa(f, { area, exc: F.exc }); if (c.bloqueia.length) { toast('Esse padrinho está bloqueado: ' + c.bloqueia[0] + '.', 'bad'); return null; }
+  if (c.confere.length && !F.conf) { toast('Confira os pontos do padrinho e marque a caixa.', 'bad'); return null; }
+  return { f, conf: c.confere.length ? { por: MEU, em: new Date().toISOString(), itens: c.confere.map(t => /disciplinar/i.test(t) ? 'Medidas disciplinares conferidas' : t) } : null }; // sem detalhe: a equipe toda lê este registro
+}
+
+/* ---------- papel assinado (arquivos/{id} em partes, igual aos treinamentos) ---------- */
+const PARTE = 700000, MAX = 12 * 1024 * 1024;
+const lerURL = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(f); });
+async function guardaArq(file, ref) {
+  const img = /^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type), pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  if (!img && !pdf) throw { userMsg: 'Anexe uma foto ou um PDF.' }; if (file.size > MAX) throw { userMsg: 'Arquivo maior que 12 MB. Reduza o PDF ou mande uma foto.' };
+  if (!navigator.onLine) throw { userMsg: 'Anexar o papel precisa de internet.' };
+  let url = await lerURL(file);
+  if (img) { const im = new Image(); await new Promise((ok, no) => { im.onload = ok; im.onerror = () => no({ userMsg: 'Não consegui abrir essa foto. Tente em JPG ou PDF.' }); im.src = url; }); const k = Math.min(1, 1800 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); url = c.toDataURL('image/jpeg', .82); }
+  const b = url.slice(url.indexOf(',') + 1), partes = Math.max(1, Math.ceil(b.length / PARTE)), r = db.collection('arquivos').doc();
+  try { for (let i = 0; i < partes; i++) await db.doc(`arquivos/${r.id}/p/${i}`).set({ i, d: b.slice(i * PARTE, (i + 1) * PARTE) });
+    await r.set({ nome: str(file.name) || 'papel assinado', tipo: img ? 'image/jpeg' : 'application/pdf', tam: Math.round(b.length * .75), partes, ref, criadoEm: new Date().toISOString(), por: (window.__FB || {}).uid || '' }); }
+  catch (e) { throw { userMsg: 'Não foi possível guardar o papel. Seu perfil pode não ter permissão em Treinamentos.' }; }
+  return r.id;
+}
+async function abreArq(id) {
+  const w = window.open('', '_blank'); if (w) w.document.write('<p style="font:16px system-ui;padding:20px">Abrindo o arquivo…</p>');
+  try { const m = await db.doc('arquivos/' + id).get(); if (!m.exists) throw { userMsg: 'Arquivo não encontrado.' }; const meta = m.data(); let b = ''; for (let i = 0; i < +meta.partes; i++) { const p = await db.doc(`arquivos/${id}/p/${i}`).get(); if (!p.exists) throw { userMsg: 'Arquivo incompleto. Tente de novo em instantes.' }; b += p.data().d; }
+    const bin = atob(b), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); const url = URL.createObjectURL(new Blob([u], { type: meta.tipo === 'image/jpeg' ? 'image/jpeg' : 'application/pdf' }));
+    if (w && !w.closed) w.location.href = url; else { const l = document.createElement('a'); l.href = url; l.download = meta.nome; document.body.appendChild(l); l.click(); l.remove(); } setTimeout(() => URL.revokeObjectURL(url), 120000);
+  } catch (e) { if (w) w.close(); handle(e, 'Não foi possível abrir o arquivo.'); }
+}
+function jReg(a, e) {
+  const tcn = { tc1: 1, tc2: 2 }[e.id], tc = tcn && D.tc.get(a.fid + '|' + tcn);
+  sheet(topo(e.t) + `<p class="t2" style="margin:0">${esc(a.nome)} · ${esc(e.quem)}</p><label for="r-data">Data em que foi feita</label><input type="date" id="r-data" max="${hoje()}" value="${esc(tc || (e.id === 'ini' && a.inicio <= hoje() ? a.inicio : hoje()))}">
+    ${e.av ? sel('r-res', 'Resultado', [['', 'Escolha'], ['sim', 'Satisfatório'], ['nao', 'Não satisfatório']], '') : ''}
+    ${e.av >= 3 ? '<label for="r-pt">Pontos da avaliação do afilhado (se o formulário tiver)</label><input type="number" id="r-pt" min="0" max="100" inputmode="numeric">' : ''}
+    ${e.av === 2 ? sel('r-tst', 'Quem aplicou o teste de percepção de risco', [['', 'Escolha'], ['ArcelorMittal', 'ArcelorMittal'], ['Segurança da Previne', 'Segurança da Previne']], '') + '<div class="tip">O PO 0058 cita os dois em partes diferentes.</div>' : ''}
+    <label for="r-arq">Papel assinado (foto ou PDF)</label><input type="file" id="r-arq" accept="application/pdf,image/*"><ul class="docs">${e.docs.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    <label for="r-obs">Observação</label><textarea id="r-obs" rows="2"></textarea><label class="fi"><input type="checkbox" id="r-fi"><span>Já lançado no Fiori</span></label><button class="btn big primary" id="r-ok" type="button" style="margin-top:10px">Registrar etapa</button>`);
+  $('#r-ok').onclick = async ev => {
+    const d = $('#r-data').value, res = $('#r-res') && $('#r-res').value, tst = $('#r-tst') && $('#r-tst').value, fl = $('#r-arq').files[0];
+    if (!d) return toast('Preencha a data.', 'bad'); if (d > hoje()) return toast('A data não pode ser futura.', 'bad');
+    if (!LIVRE.test(e.id) && d < e.a) return toast('Esta etapa só pode ser feita a partir de ' + fmtD(e.a) + '.', 'bad');
+    if (e.av && !res) return toast('Escolha o resultado.', 'bad'); if (e.av === 2 && !tst) return toast('Informe quem aplicou o teste.', 'bad'); if (!fl) return toast('Anexe o papel assinado.', 'bad');
+    const b = ev.target; b.disabled = true; b.textContent = 'Salvando…';
+    try { const arq = await guardaArq(fl, `apadrinhamento/${a.id}/${e.id}`), agora = new Date().toISOString();
+      const o = { data: d, por: MEU, em: agora, arq, arqNome: str(fl.name), fiori: $('#r-fi').checked ? { em: hoje(), por: MEU } : null, obs: $('#r-obs').value.trim() }; if (e.av) o.res = res; if (tst) o.teste = tst; const pt = $('#r-pt') && $('#r-pt').value; if (pt) o.pontos = +pt;
+      await db.doc('apadrinhamento/' + a.id).update({ ['et.' + e.id]: o }); a.et = Object.assign({}, a.et, { [e.id]: o }); toast('Etapa registrada.', 'ok'); fechar();
+    } catch (x) { b.disabled = false; b.textContent = 'Registrar etapa'; handle(x); }
   };
 }
-function ver(id) {
-  const a = D.ap.find(x => x.id === id); if (!a) return; const and = a.status === 'andamento';
-  sheet(`<div class="top"><h2>${esc(a.nome)}</h2><button class="btn sm ghost" id="m-x" type="button">Fechar</button></div>
-    <div class="card"><p style="margin:0">Padrinho: <b>${esc(a.padrinho)}</b><br>${esc(a.funcao || '')} · ${esc(a.area || '')}<br>De ${fmtD(a.inicio)} a ${fmtD(a.fimPrevisto)} (${a.dias} dias)${a.ident ? ' · identificação visual entregue' : ' · <b style="color:var(--bad)">sem identificação visual</b>'}${a.obs ? '<br>' + esc(a.obs) : ''}</p></div>
-    <div class="card"><div class="ct">Acompanhamento</div>${(a.acomp || []).map(x => `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${fmtD(x.data)}</b> · ${esc(x.por)} · ${x.ok ? '<span class="badge b-ok">Evoluindo bem</span>' : '<span class="badge b-warn">Precisa de atenção</span>'}<br>${esc(x.texto)}</div>`).join('') || '<p class="cs">Nenhum acompanhamento registrado.</p>'}
-      ${and && PODE ? `<label style="display:block;margin-top:8px">Novo acompanhamento (conversa com o padrinho)</label><textarea id="c-tx" rows="2" style="${inp}"></textarea><label><input type="checkbox" id="c-ok" checked> Evoluindo bem</label><div class="actions"><button class="btn sm primary" id="c-add" type="button">Registrar</button></div>` : ''}</div>
-    ${and && PODE ? `<div class="card"><div class="ct">Encerrar</div><select id="e-res" style="${inp}"><option value="liberado">Liberado para trabalhar sem padrinho</option><option value="encerrado">Encerrado sem liberação (desligado / transferido)</option></select><textarea id="e-ob" rows="2" placeholder="Observação" style="${inp}"></textarea><div class="actions"><button class="btn sm ghost" id="e-pro" type="button">Prorrogar 30 dias</button><button class="btn sm primary" id="e-ok" type="button">Encerrar</button></div></div>`
-      : !and ? `<div class="card"><b>${a.status === 'liberado' ? 'Liberado' : 'Encerrado'} em ${fmtD(a.fim)}</b> por ${esc(a.encerradoPor || '')}${a.obsFim ? '<br>' + esc(a.obsFim) : ''}</div>` : ''}
-    ${PODE ? '<div class="actions"><button class="btn danger sm" id="a-del" type="button">Excluir registro</button></div>' : ''}`);
-  $('#m-x').onclick = fechar; const ref = db.doc('apadrinhamento/' + id);
-  const add = $('#c-add'); if (add) add.onclick = async () => { const t = $('#c-tx').value.trim(); if (!t) return toast('Escreva o acompanhamento.', 'bad');
-    const acomp = (a.acomp || []).concat([{ data: hoje(), por: MEU, texto: t, ok: $('#c-ok').checked }]); try { await ref.update({ acomp }); a.acomp = acomp; toast('Registrado.', 'ok'); ver(id); } catch (e) { toast('Não foi possível salvar.', 'bad'); } };
-  const pro = $('#e-pro'); if (pro) pro.onclick = async () => { const fim = addDias(a.fimPrevisto, 30); try { await ref.update({ fimPrevisto: fim, dias: (+a.dias || 0) + 30 }); a.fimPrevisto = fim; a.dias = (+a.dias || 0) + 30; toast('Prorrogado até ' + fmtD(fim) + '.', 'ok'); ver(id); } catch (e) { toast('Não foi possível salvar.', 'bad'); } };
-  const ok = $('#e-ok'); if (ok) ok.onclick = async () => { const st = $('#e-res').value; try { await ref.update({ status: st, fim: hoje(), resultado: st === 'liberado' ? 'Liberado' : 'Encerrado sem liberação', obsFim: $('#e-ob').value.trim(), encerradoPor: MEU }); toast('Encerrado.', 'ok'); fechar(); } catch (e) { toast('Não foi possível salvar.', 'bad'); } };
-  const del = $('#a-del'); if (del) del.onclick = async () => { if (!confirm('Excluir o apadrinhamento de ' + a.nome + '?')) return; try { await ref.delete(); fechar(); } catch (e) { toast('Não foi possível excluir.', 'bad'); } };
+function exportar() {
+  const enc = V.tab === 'enc', h = hoje(), L = D.ap.filter(a => (a.status === 'andamento') !== enc).filter(a => enc || passa(a));
+  PrevRel.escolher({ modelo: 'rel_painel', titulo: 'Apadrinhamento', cols: [{ t: 'Novato' }, { t: 'Função' }, { t: 'Área' }, { t: 'Motivo' }, { t: 'Entrada', tipo: 'data' }, { t: 'Padrinho' }, { t: 'Situação' }, { t: 'Próxima etapa' }, { t: 'Prazo', tipo: 'data' }, { t: 'Etapas feitas' }, { t: 'Sem Fiori', tipo: 'int' }],
+    linhas: L.map(a => { const n = novo(a), p = n && !enc && R.proxima(a, D.cfg, h), T = n ? R.tarefas(a, D.cfg) : []; return [a.nome, a.funcao, a.area, n ? R.motivo(a.mot).nome : 'Registro antigo', a.inicio, a.padrinho || '', enc ? (a.status === 'liberado' ? 'Liberado' : 'Encerrado') + ' em ' + fmtD(a.fim) : { bad: 'Vencido', warn: 'Chegando', ok: 'Em dia', fim: 'Completo' }[sitDe(a)], p ? p.t : '', p ? p.b : n ? '' : a.fimPrevisto, n ? T.filter(e => (a.et || {})[e.id]).length + ' de ' + T.length : '', n ? R.semFiori(a, D.cfg).length : null]; }), filtros: enc ? 'Encerrados' : V.busca || 'Em andamento', arquivo: 'Apadrinhamento' });
 }
+
+/* ---------- ações ---------- */
+const reg = () => D.ap.find(x => x.id === V.id), refA = () => db.doc('apadrinhamento/' + V.id);
+const A = {
+  fechar, exportar,
+  filtro(b) { V.filtro = V.filtro === b.dataset.v ? '' : b.dataset.v; render(); },
+  abre(b) { V.id = b.dataset.v; const a = reg(); V.tab = a && a.status !== 'andamento' ? 'enc' : 'nov'; render(); scrollTo(0, 0); },
+  volta() { V.id = ''; render(); scrollTo(0, 0); },
+  novo(b) { const f = fId(b.dataset.v); F = { t: 'novo', fid: f ? f.id : '', nome: f ? f.nome : '', vin: 'fc', mot: 'adm', inicio: (f && f.admissao) || hoje(), exc: false, q: '', p: '', conf: false, local: '', obs: '' }; sheet(jNovo()); },
+  pega(b) { F.p = b.dataset.v; F.conf = false; redesPad(); },
+  async salva(b) {
+    const f = F.fid && fId(F.fid); if (!f) return toast('Escolha o funcionário da lista.', 'bad'); if (!F.inicio) return toast('Preencha a data.', 'bad');
+    if (andamento().some(a => a.fid === f.id)) return toast(f.nome + ' já está em apadrinhamento.', 'bad'); if (F.p === f.id) return toast('O padrinho não pode ser o próprio novato.', 'bad');
+    const m = R.motivo(F.mot); let pd = null; if (R.pedePadrinho(F.mot)) { pd = valPad(areaN()); if (!pd) return; } if (m.tipo === 'sf' && !F.local.trim()) return toast('Informe o responsável local.', 'bad');
+    const d = { v: 2, fid: f.id, nome: str(f.nome), funcao: str(f.funcao), area: areaDe(f), unidade: str(f.unidade), mot: F.mot, vin: F.vin, inicio: F.inicio, padrinhoId: pd ? pd.f.id : '', padrinho: pd ? str(pd.f.nome) : '', exc: !!(pd && F.exc), conf: pd ? pd.conf : null, local: m.tipo === 'sf' ? F.local.trim() : '', padHist: [], et: {}, acomp: [], obs: F.obs.trim(), status: 'andamento', criadoPor: MEU, criadoEm: new Date().toISOString() };
+    b.disabled = true; try { const r = db.collection('apadrinhamento').doc(); await r.set(d); V.id = r.id; V.tab = 'nov'; if (!D.ap.some(a => a.id === r.id)) D.ap.push(Object.assign({ id: r.id }, d)); toast('Novato cadastrado.', 'ok'); fechar(); scrollTo(0, 0); } catch (e) { b.disabled = false; handle(e); }
+  },
+  trocar() { const a = reg(); F = { t: 'trocar', fid: a.fid, atual: a.padrinhoId, exc: false, q: '', p: '', conf: false, tmot: 'Afastamento do padrinho' }; sheet(jTrocar()); },
+  async troca(b) { const a = reg(), pd = valPad(areaBase(a)); if (!pd) return; const fl = $('#t-arq').files[0]; b.disabled = true;
+    try { const arq = fl ? await guardaArq(fl, `apadrinhamento/${a.id}/troca`) : ''; const u = { padrinhoId: pd.f.id, padrinho: str(pd.f.nome), conf: pd.conf, exc: false, padHist: (a.padHist || []).concat([{ id: a.padrinhoId, nome: a.padrinho, ate: hoje(), motivo: F.tmot, por: MEU, arq }]) }; await refA().update(u); Object.assign(a, u); toast('Padrinho trocado.', 'ok'); fechar(); } catch (e) { b.disabled = false; handle(e); } },
+  reg(b) { const a = reg(), e = R.tarefas(a, D.cfg).find(x => x.id === b.dataset.v); if (e) jReg(a, e); },
+  arq(b) { abreArq(b.dataset.v); },
+  async fiori(b) { const a = reg(), k = b.dataset.v, v = b.checked ? { em: hoje(), por: MEU } : null; try { await refA().update({ ['et.' + k + '.fiori']: v }); a.et[k].fiori = v; toast(v ? 'Marcado como lançado no Fiori.' : 'Marca do Fiori retirada.', 'ok'); } catch (e) { handle(e); } render(); },
+  async desfaz(b) { const a = reg(), k = b.dataset.v, o = a.et[k], nao = o.res === 'nao'; if (!confirm((nao ? 'Refazer a avaliação?' : 'Corrigir este registro?') + ' A etapa volta a ficar aberta, e o registro atual fica guardado no histórico.')) return;
+    const et = Object.assign({}, a.et); delete et[k]; const desf = (a.desf || []).concat([Object.assign({ etapa: k, desfPor: MEU, desfEm: new Date().toISOString() }, o)]); try { await refA().update({ et, desf }); Object.assign(a, { et, desf }); toast('Etapa reaberta.', 'ok'); } catch (e) { handle(e); } render(); },
+  async acomp() { const a = reg(), t = $('#c-tx').value.trim(); if (!t) return toast('Escreva o que foi conversado.', 'bad'); const acomp = (a.acomp || []).concat([{ data: hoje(), por: MEU, texto: t, ok: $('#c-ok').checked }]); try { await refA().update({ acomp }); a.acomp = acomp; toast('Conversa registrada.', 'ok'); render(); } catch (e) { handle(e); } },
+  async encerra(b) { const a = reg(), s = b.dataset.v; if (s === 'liberado' && novo(a) && !R.completo(a, D.cfg)) return toast('Ainda há etapas sem registro.', 'bad'); if (!confirm(s === 'liberado' ? 'Liberar ' + a.nome + '?' : 'Encerrar sem liberar ' + a.nome + '?')) return;
+    const u = { status: s, fim: hoje(), resultado: s === 'liberado' ? 'Liberado' : 'Encerrado sem liberação', obsFim: $('#e-ob').value.trim(), encerradoPor: MEU }; try { await refA().update(u); Object.assign(a, u); V.id = ''; toast('Encerrado.', 'ok'); render(); } catch (e) { handle(e); } },
+  async exclui() { const a = reg(); if (!confirm('Excluir de forma definitiva o apadrinhamento de ' + a.nome + '?')) return; try { await refA().delete(); D.ap = D.ap.filter(x => x.id !== a.id); V.id = ''; toast('Registro excluído.', 'ok'); render(); } catch (e) { handle(e); } },
+  async migra() { const a = reg(), i = $('#o-ent').value; if (!i) return toast('Preencha a data de entrada.', 'bad'); const mot = $('#o-mot').value; const u = { v: 2, mot, vin: 'fc', inicio: i, et: a.et || {}, padHist: a.padHist || [], antigo: { inicio: a.inicio || '', dias: a.dias || 0, fimPrevisto: a.fimPrevisto || '' } }; try { await refA().update(u); Object.assign(a, u); toast('Agora o registro segue as etapas.', 'ok'); render(); } catch (e) { handle(e); } },
+  dpad(b) { const f = fId(b.dataset.v), p = (D.cfg.pad || {})[f.id] || {}; sheet(topo(f.nome) + `<p class="t2" style="margin:0">Admissão ${fmtD(f.admissao)}</p><label for="p-posto">No posto de trabalho desde</label><input type="date" id="p-posto" max="${hoje()}" value="${esc(p.posto || '')}"><div class="grid2"><div><label for="p-ai">Afastado desde</label><input type="date" id="p-ai" value="${esc(p.afIni || '')}"></div><div><label for="p-af">Volta em</label><input type="date" id="p-af" value="${esc(p.afFim || '')}"></div></div><p class="tip">Não escreva o motivo do afastamento. Deixe as datas em branco quando a pessoa voltar.</p><button class="btn big primary" id="p-ok" type="button" style="margin-top:10px">Salvar</button>`);
+    $('#p-ok').onclick = async () => { const d = { posto: $('#p-posto').value, afIni: $('#p-ai').value, afFim: $('#p-af').value }; if (d.afFim && (!d.afIni || d.afFim <= d.afIni)) return toast('A volta precisa ser depois do início do afastamento.', 'bad'); await salvaCfg({ pad: { [f.id]: d } }); D.cfg.pad = Object.assign({}, D.cfg.pad, { [f.id]: d }); fechar(); }; }
+};
 document.addEventListener('click', e => {
-  const t = e.target.closest('#seg [data-tab]'); if (t) { V.tab = t.dataset.tab; render(); return; }
-  const n = e.target.closest('[data-novo]'); if (n) { form(n.dataset.novo); return; }
-  const a = e.target.closest('[data-ap]'); if (a) { ver(a.dataset.ap); return; }
-  if (e.target.id === 'modal') fechar();
+  const t = e.target.closest('#seg [data-tab]'); if (t) { V.tab = t.dataset.tab; V.id = ''; render(); return; }
+  if (e.target.id === 'modal') { if (!F && !$('#r-ok') && !$('#p-ok')) fechar(); return; }
+  const b = e.target.closest('[data-a]'); if (b && b.type !== 'checkbox' && !b.disabled) A[b.dataset.a](b);
 });
+document.addEventListener('input', e => {
+  const i = e.target.id, v = e.target.value;
+  if (i === 'busca') { V.busca = v; $('#lst').innerHTML = lista(); }
+  else if (i === 'bp') { clearTimeout(V.t); V.t = setTimeout(() => { V.bp = v; render(); const n = $('#bp'); n.focus(); n.setSelectionRange(v.length, v.length); }, 250); }
+  else if (F && i === 'k-q') { F.q = v; redesPad(); } else if (F && i === 'k-obs') F.obs = v; else if (F && i === 'k-loc') F.local = v;
+});
+document.addEventListener('change', e => {
+  const x = e.target, i = x.id;
+  if (x.dataset.a === 'fiori') return A.fiori(x);
+  if (x.dataset.cfg === 'avisos') return salvaCfg({ avisos: $$('[data-cfg="avisos"]').filter(c => c.checked).map(c => c.value) });
+  if (i === 'cfg-fiori') return salvaCfg({ fiori: x.value }); if (i === 'cfg-tc2') return salvaCfg({ tc2: x.value });
+  if (x.dataset.gest !== undefined) { const ar = x.dataset.gest, n = x.value.trim(), f = n && fDe(n); if (n && !f) return toast('Escolha o gestor da lista.', 'bad'); const u = f && usuarios().find(q => norm(q.nome) === norm(f.nome)); return salvaCfg({ gestores: (D.cfg.gestores || []).filter(g => norm(g.area) !== norm(ar)).concat(f ? [{ area: ar, nome: str(f.nome), fid: f.id, uid: u ? u.uid : '' }] : []) }); }
+  if (!F) return;
+  if (i === 'k-conf') F.conf = x.checked;
+  else if (i === 't-mot') F.tmot = x.value;
+  else if (i === 'k-nome') { const f = fDe(x.value); F.nome = x.value; F.fid = f ? f.id : ''; if (f && f.admissao && F.mot === 'adm') F.inicio = f.admissao; F.p = ''; F.conf = false; redes(); }
+  else if (i === 'k-vin') { F.vin = x.value; redes(); } else if (i === 'k-mot') { F.mot = x.value; redes(); } else if (i === 'k-ini') { F.inicio = x.value; redes(); }
+  else if (i === 'k-exc') { F.exc = x.checked; F.p = ''; F.conf = false; redesPad(); }
+});
+/* Voltar do cabeçalho: fecha a janela ou a ficha antes de sair do módulo */
+window.addEventListener('prev-voltar', e => { if (!$('#modal').hidden) { e.preventDefault(); fechar(); } else if (V.id) { e.preventDefault(); A.volta(); } });
+
 (async () => {
-  db = await claude.use('db'); const F = window.__FB || {}; MEU = F.nome || ''; PODE = ['admin', 'gerente', 'gestao', 'tst', 'rh'].includes(F.papelGeral);
-  db.collection('apadrinhamento').onSnapshot(s => { D.ap = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); render(); }, () => toast('Sem permissão (publique a regra apadrinhamento no Firestore).', 'bad'));
-  db.cached('funcionarios', L => { D.func = L; render(); }, () => {});
+  db = await claude.use('db'); const B = window.__FB || {}; MEU = B.nome || ''; PODE = ['admin', 'gerente', 'gestao', 'tst', 'rh'].includes(B.papelGeral); CFG = ['admin', 'gestao'].includes(B.papelGeral);
+  const re = () => { if ($('#modal').hidden && !(document.activeElement && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox' && $('#body').contains(document.activeElement))) render(); };
+  db.collection('apadrinhamento').onSnapshot(s => { const L = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); D.cfg = L.find(x => x.id === '_cfg') || {}; D.ap = L.filter(x => x.id !== '_cfg'); D.prontoAp = true; re(); }, () => toast('Sem permissão para ver o apadrinhamento.', 'bad'));
+  db.cached('funcionarios', L => { D.func = L; re(); }, () => {});
+  if (['admin', 'gerente', 'gestao', 'rh'].includes(B.papelGeral)) db.collection('advertencias').onSnapshot(s => { D.adv = s.docs.map(d => { const a = d.data(); return { fid: a.fid, data: a.data, motivo: a.motivo }; }); re(); }, () => { D.adv = null; });
+  window.addEventListener('fb-users', re);
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; render();
+  try { const g = k => db.cachedGet(k); const [t, r, x] = await Promise.all([g('trein_tipos'), g('treinamentos'), g('trein_ext').catch(() => [])]), m = new Map();
+    r.concat(x).forEach(a => { if (!a.funcionarioId || !a.tipoId || a.desconsiderar) return; const k = a.funcionarioId + '|' + a.tipoId, v = str(a.validade), u = m.get(k); if (u === undefined || (u && (!v || v > u))) m.set(k, v);
+      if (a.tipoId === 'takecare' && +a.nivel > 0) { const q = a.funcionarioId + '|' + a.nivel, d = str(a.termino).slice(0, 10); if (d && d > str(D.tc.get(q))) D.tc.set(q, d); } });
+    D.tt = t; D.trU = m; re(); } catch (e) { console.warn('treinamentos', e); }
 })();

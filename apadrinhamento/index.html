@@ -200,17 +200,38 @@ main{padding-bottom:40px}
 .omrow{display:flex;gap:8px;margin-top:8px}.omrow input{flex:1}
 .dnav{display:flex;gap:6px;align-items:center}.dnav input{width:auto}
 </style>
+<style>
+.k4{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}@media(min-width:760px){.kpis.k4{grid-template-columns:repeat(4,1fr)}}
+button.kpi{text-align:left;cursor:pointer;padding:10px 8px}button.kpi .n,button.kpi .t{display:block}button.kpi.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.nx{margin-top:4px;font-size:14px}.ci{color:var(--info)}.cb{color:var(--bad)}.cw{color:var(--warn)}
+.item .badge,.lt .badge,.opt .badge,.ritem .badge{flex:none}
+details.card{padding:0 14px}details.card summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+.fz{font-size:18px;font-weight:700;line-height:1.25;margin:2px 0 4px}
+.av{border-radius:10px;padding:9px 12px;font-size:13.5px;margin-top:10px}.av.bad{background:var(--bad-bg);color:var(--bad)}.av.warn{background:var(--warn-bg);color:#6b4300}.av.info{background:var(--info-bg);color:#1f4a7d}
+.fi{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;color:var(--ink);font-size:14.5px;cursor:pointer}
+.docs{margin:8px 0 0;padding-left:18px;font-size:13.5px}.docs li{margin:2px 0}
+.tl{list-style:none;margin:0;padding:0}.tl>li{position:relative;padding:0 0 12px 32px}.tl .card{margin:0}
+.tl>li::before{content:"";position:absolute;left:10px;top:20px;bottom:-14px;width:2px;background:#cfd4dc}.tl>li:last-child::before{display:none}
+.dot{position:absolute;left:0;top:14px;width:22px;height:22px;border-radius:50%;background:#fff;border:2px solid #aab2bf;display:grid;place-items:center}.dot svg{width:12px;height:12px}
+.dot.ok{background:var(--ok);border-color:var(--ok)}.dot.bad{background:var(--bad);border-color:var(--bad)}.dot.warn{background:var(--accent);border-color:var(--accent)}
+.dot.fs{width:12px;height:12px;left:5px;top:5px;background:#aab2bf;border:0}.dot.fs.on{background:var(--ink);box-shadow:0 0 0 4px #d5dbe7}
+.fase{font-size:13.5px;color:var(--muted)}.fase.on{color:var(--ink);font-weight:600}
+.lt{display:flex;gap:8px;justify-content:space-between;align-items:flex-start}
+.dl{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}.dl:last-child{border-bottom:0}.dl span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.opt{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;background:#fff;border:1px solid #cfd4dc;border-radius:10px;padding:10px 12px;cursor:pointer;min-height:44px}.opt .main{flex:1;min-width:0}.opt.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}.opt:disabled{cursor:not-allowed;background:#f7f8f9}
+.nx .link{padding:2px 4px}.item{align-items:flex-start}
+</style>
 </head>
 <body>
 <header><div class="hwrap">
   <div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3a2a00" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
-  <div><div class="htitle">Apadrinhamento</div><div class="hsub">Novato acompanhado por um padrinho experiente</div></div>
+  <div><div class="htitle">Apadrinhamento</div><div class="hsub">Etapas e prazos dos novatos</div></div>
   <div class="conn" id="conn">Conectando…</div>
   <button id="tovoltar" type="button" title="Voltar à página anterior" onclick="(function(){var e=new CustomEvent('prev-voltar',{cancelable:true});if(!window.dispatchEvent(e))return;if(history.length>1)history.back();else location.href='../';})()">‹ Voltar</button><a id="toportal" href="../" title="Voltar ao portal PREVINE">⌂ Portal</a>
   <button id="usermenu" hidden type="button"><b></b><span>Sair</span></button>
 </div></header>
 <main>
-  <div class="seg" id="seg"><button data-tab="and" class="on">Em andamento</button><button data-tab="enc">Encerrados</button></div>
+  <div class="seg" id="seg"></div>
   <div id="body"></div>
 </main>
 <div class="modal" id="modal" hidden><div class="sheet" id="sheet"></div></div>
@@ -223,6 +244,7 @@ window.claude = { use: n => new Promise(r => { const go = () => window.__fbUse ?
 </script>
 <script type="module" src="../fb.js"></script>
 <script src="../rel.js?v=4" defer></script>
-<script src="apad.js?v=2" defer></script>
+<script src="regras.js?v=1" defer></script>
+<script src="apad.js?v=3" defer></script>
 </body>
 </html>

@@ -281,3 +281,10 @@ Pedidos novos de 27/11 22h10:
   a do último apontamento da pessoa na OM; RESULTADO = nome fixo sim-auto-<mat>-<data>.json); config/rdo_auto (historico, manhasOkSeguidas). lancar=false: SÓ SIMULA;
   ligar o lançamento só depois de 3 manhãs sem erro E novo ok do Gustavo.
 
+## Feito em 23/12 — Apadrinhamento pelas etapas do PO 0058 (rascunho até o Gustavo mandar publicar)
+- apadrinhamento/: `regras.js` (contas, usado também no GitHub) + `apad.js` (tela). Etapas e datas saem da entrada e do motivo; a fase não avança sem o registro.
+  Papel assinado em `arquivos/{id}`; ajustes, data no posto e afastamento do padrinho em `apadrinhamento/_cfg` (não é registro: ignorar ao listar). Não precisa de regra nova no Firestore.
+- Padrinho: 2 anos no posto, advertência de segurança no último ano (coleção advertencias), treinamentos obrigatórios da função, até 3 afilhados.
+- `tools/apad-avisos.mjs` + `apad-avisos.yml` (dias úteis, 7h17): só manda para quem estiver marcado em Ajustes; sem ninguém marcado, não manda nada.
+- Testes: `tools/apad-teste.mjs` (contas) e `tools/teste-apad.mjs` (telas com dados inventados, com fotos na rodada do teste.yml).
+- Aguardando o Gustavo: quem recebe avisos, gestor imediato por área, quem lança no Fiori, prazo do Take Care 2 (PO 0058 × manual de contratadas) e os modelos atuais dos Anexos 1 a 4.
