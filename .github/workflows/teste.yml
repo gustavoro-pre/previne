@@ -22,10 +22,20 @@ jobs:
         run: |
           cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
           cd .. && node tools/teste-paginas.mjs
-          node tools/teste-apad.mjs
-      - name: Fotos do Apadrinhamento (dados inventados)
+  apadrinhamento:   # telas do Apadrinhamento com dados inventados; as fotos ficam no resultado da rodada
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Percorrer as telas
+        run: |
+          cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          cd .. && node tools/teste-apad.mjs
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
           name: fotos-apad
           path: fotos-apad

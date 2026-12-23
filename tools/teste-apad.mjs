@@ -26,7 +26,12 @@ for (const [ap, width, height] of [['celular', 390, 844], ['estreito', 340, 700]
   pg.on('pageerror', e => { falhas++; console.log('✗ erro:', e.message); });
   await pg.route('**/fb.js', r => r.fulfill({ contentType: 'text/javascript', body: FB })); await pg.clock.setFixedTime(new Date('2026-12-23T15:00:00Z'));
   await pg.goto('http://localhost:8798/apadrinhamento/', { waitUntil: 'load' }); await pg.waitForSelector('#lst .item');
-  const foto = async nome => { await pg.waitForTimeout(250); const [l, w] = await pg.evaluate(() => { const m = document.getElementById('modal'), s = m.hidden ? document.scrollingElement : document.getElementById('sheet'); return [s.scrollWidth, s.clientWidth]; }); if (l > w + 1) { falhas++; console.log(`✗ ${ap}/${nome}: ${l}px numa tela de ${w}px`); } else console.log(`✓ ${ap}/${nome}`); await pg.screenshot({ path: `fotos-apad/${ap}-${nome}.png`, fullPage: await pg.evaluate(() => document.getElementById('modal').hidden) }); };
+  const foto = async nome => { await pg.waitForTimeout(250); const [l, w, quem] = await pg.evaluate(() => { const m = document.getElementById('modal'), s = m.hidden ? document.scrollingElement : document.getElementById('sheet'), lim = s.getBoundingClientRect().left + s.clientWidth + 1;
+      const seg = document.getElementById('seg'), vis = [...s.querySelectorAll('*')].filter(e => e.getClientRects().length && !e.closest('[hidden]') && !(seg.contains(e) && e !== seg));
+      // sobra para o lado, ou texto cortado dentro de botão, selo ou título
+      const ruim = vis.filter(e => e.getBoundingClientRect().right > lim || (e.matches('button,.badge,h2,b,dd') && e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).display !== 'inline'));
+      return [s.scrollWidth, s.clientWidth, ruim.slice(0, 4).map(e => e.tagName + '.' + e.className + ' "' + e.textContent.trim().slice(0, 30) + '"')]; });
+    if (quem.length) { falhas++; console.log(`✗ ${ap}/${nome}: não cabe: ${quem.join(' · ')}`); } if (l > w + 1) { falhas++; console.log(`✗ ${ap}/${nome}: ${l}px numa tela de ${w}px`); } else console.log(`✓ ${ap}/${nome}`); await pg.screenshot({ path: `fotos-apad/${ap}-${nome}.png`, fullPage: await pg.evaluate(() => document.getElementById('modal').hidden) }); };
   await foto('1-novatos'); await pg.click('[data-a=abre][data-v=a1]'); await foto('2-ficha');
   await pg.click('[data-a=reg][data-v=av1]'); await foto('3-registrar'); await pg.click('[data-a=fechar]');
   await pg.click('[data-tab=nov]'); await pg.click('.top2 [data-a=novo]'); await pg.fill('#k-nome', 'Jaci Exemplo'); await pg.dispatchEvent('#k-nome', 'change'); await pg.fill('#k-q', 'eletricista'); await foto('4-cadastro');
