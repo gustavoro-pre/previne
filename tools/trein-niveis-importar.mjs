@@ -43,7 +43,7 @@ for (const x of ITENS) {
   const mesmo = L.filter(r => +r.nivel === x.nivel);
   if (mesmo.some(r => r.termino)) { R.jaTem.push({ ...base, portal: mesmo.map(resumo) }); continue; }
   if (mesmo.length) { R.jaTemSemData.push({ ...base, portal: mesmo.map(resumo) }); continue; }
-  const sn = L.filter(r => !(+r.nivel > 0)), perto = sn.filter(r => r.termino && dias(r.termino, x.data) <= 7);
+  const sn = L.filter(r => !(+r.nivel > 0)), perto = sn.filter(r => r.termino && dias(r.termino, x.data) <= 7 && !/\/ PONTO( |$)/.test(str((r.arquivoDrive || {}).caminho))); // folha de ponto guardada como treinamento não é certificado
   if (perto.length) { R.semNivelMesmaData.push({ ...base, portal: perto.map(resumo) }); continue; }
   if (sn.length) R.outrosSemNivel.push({ ...base, portal: sn.map(resumo) });
   const id = `tcs_${f.id}_${x.tipo}_${x.nivel}`; R.criar.push({ ...base, id });
