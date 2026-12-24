@@ -1,25 +1,43 @@
-name: "Backup do banco (rascunho)"
-# Sem agendamento. "contar" só conta; "copiar" exige config_priv/backup { ligado: true, pasta }.
+name: "Backup do banco do portal"
+# Todo dia de madrugada: cópia do dia (30 dias) e, na primeira do mês, a mensal (12 meses), numa pasta restrita do Drive.
+# Todo dia 2, e quando pedido: prova de volta num banco de teste. O log só mostra contagens.
 on:
+  schedule:
+    - cron: '20 5 * * *'
   workflow_dispatch:
     inputs:
-      modo:
-        description: "contar ou copiar"
-        default: "contar"
+      prova:
+        description: "sim = também faz a prova de volta"
+        default: "sim"
 permissions:
   contents: read
+concurrency:
+  group: backup-banco
+  cancel-in-progress: false
 jobs:
   backup:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
+    env:
+      DRIVE_ID: 0ACuRCZbhwVvDUk9PVA
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - env:
+      - name: Copiar
+        env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
-          MODO: ${{ github.event.inputs.modo == 'copiar' && 'copiar' || 'contar' }}
         run: |
           cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
-          node backup-banco.mjs
+          mkdir -p "$RUNNER_TEMP/copia" "$RUNNER_TEMP/prova"
+          DIR="$RUNNER_TEMP/copia" MODO=rodar node backup-banco.mjs
+          if [ "$(date -u +%d)" = "02" ] || [ "${{ github.event.inputs.prova }}" = "sim" ]; then DIR="$RUNNER_TEMP/prova" MODO=baixar node backup-banco.mjs; echo "PROVA=1" >> "$GITHUB_ENV"; fi
+      - name: Prova de volta no banco de teste
+        if: env.PROVA == '1'
+        run: |
+          cd tools && npm install firebase-tools@13 --no-audit --no-fund >/dev/null
+          echo '{"emulators":{"firestore":{"port":8085,"host":"127.0.0.1"},"ui":{"enabled":false},"singleProjectMode":false}}' > firebase.json
+          export JAVA_TOOL_OPTIONS=-Xmx5g
+          DIR="$RUNNER_TEMP/prova" MODO=conferir npx firebase emulators:exec --only firestore --project demo-prova "node backup-banco.mjs" 2>&1 | grep -E "^::|rror" | cut -c1-200
+          exit "${PIPESTATUS[0]}"
