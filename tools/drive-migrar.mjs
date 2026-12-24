@@ -18,6 +18,8 @@ const PORTAL = '1Ku5Qjo0J1Di1i_9B6VYk5XOcLbZ5hW0o';    // DOCUMENTAÇÃO PORTAL 
 const MODO = process.env.MODO === 'copiar' ? 'copiar' : 'simular';
 const SENSIVEL = process.env.SENSIVEL === 'sim';
 const MAX = Math.max(0, +(process.env.MAX_ARQ || 0)), TETO = +(process.env.TETO_GB || 28) * 1e9;
+const TARDE = process.env.TARDE === 'sim'; // música, instalador, pacotes de modelos baixados e arquivo acima de 1 GB: só depois de decidido
+const RX_TARDE = /Brindes_ePlanilhas|Gestao_e_Negocios|Pessoal_e_Diversas|Planilhas_Principais|\.mp3$|\.exe$/i;
 const T0 = Date.now(), LIMITE = +(process.env.LIMITE_MIN || 320) * 60e3, tempo = () => Date.now() - T0 < LIMITE;
 const PASTA = 'application/vnd.google-apps.folder', ATALHO = 'application/vnd.google-apps.shortcut';
 const A = { supportsAllDrives: true, includeItemsFromAllDrives: true };
@@ -89,6 +91,7 @@ lista.sort((a, b) => a.cam.length - b.cam.length || a.f.id.localeCompare(b.f.id)
 for (const a of lista) {
   const { f } = a;
   a.sens = RX_SENS.test(norm(a.cam.join(' / ') + ' / ' + f.name));
+  a.tarde = RX_TARDE.test(a.cam.join(' / ') + ' / ' + f.name) || +f.size > 1e9;
   if (f.md5Checksum) {
     if (md5Dest.has(f.md5Checksum)) a.sit = 'ja_esta';
     else if (primeiro.has(f.md5Checksum)) { a.sit = 'repetido'; a.de = primeiro.get(f.md5Checksum); }
@@ -124,7 +127,7 @@ if (MODO === 'simular') {
   await tenta(() => drive.files.create({ requestBody: { name: `_lista_migracao_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tsv.gz`, parents: [LISTAS] }, media: { mimeType: 'application/gzip', body: Readable.from(zlib.gzipSync(txt, { level: 9 })) }, fields: 'id', supportsAllDrives: true }));
   console.log('Lista gravada:', linhas.length, 'linhas');
 } else {
-  const fazer = lista.filter(a => (a.sit === 'falta' || a.sit === 'google') && (SENSIVEL || !a.sens)).sort((a, b) => a.sens - b.sens || String(b.f.modifiedTime).localeCompare(String(a.f.modifiedTime))).slice(0, MAX || undefined);
+  const fazer = lista.filter(a => (a.sit === 'falta' || a.sit === 'google') && (SENSIVEL || !a.sens)).filter(a => a.tarde === TARDE).sort((a, b) => (+a.f.size || 0) - (+b.f.size || 0)).slice(0, MAX || undefined);
   let ok = 0, difere = 0, ja = 0, erros = 0, copBytes = 0, i = 0, parou = ''; const porMotivo = {};
   await Promise.all(Array.from({ length: 10 }, async () => {
     while (i < fazer.length && !parou) {

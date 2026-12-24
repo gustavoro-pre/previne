@@ -6,6 +6,7 @@ on:
       modo: { description: 'simular | copiar', default: 'simular' }
       max: { description: 'máximo de arquivos (0 = todos)', default: '20' }
       sensivel: { description: 'incluir sensíveis (sim/não)', default: 'não' }
+      tarde: { description: 'copiar os deixados para depois (sim/não)', default: 'não' }
       teto_gb: { description: 'parar se o destino passar deste total em GB', default: '28' }
 permissions:
   contents: read
@@ -27,6 +28,7 @@ jobs:
           MODO: ${{ github.event.inputs.modo }}
           MAX_ARQ: ${{ github.event.inputs.max }}
           SENSIVEL: ${{ github.event.inputs.sensivel }}
+          TARDE: ${{ github.event.inputs.tarde }}
           TETO_GB: ${{ github.event.inputs.teto_gb }}
         run: |
           cd tools
