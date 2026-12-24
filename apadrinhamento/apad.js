@@ -4,10 +4,11 @@
      desf:[etapas desfeitas, com quem e quando], acomp:[{ data, por, texto, ok }], obs, status:'andamento'|'liberado'|'encerrado', fim, resultado, obsFim, encerradoPor }
    apadrinhamento/_cfg = { avisos:[perfis], fiori, tc2, gestores:[{ area, nome, fid, uid }], pad:{ <fid>:{ posto, afIni, afFim } } }  (mesma coleção: não precisa de regra nova no Firestore)
    Papéis assinados vão para arquivos/{id} (em partes), como nos treinamentos. Registro antigo (sem mot) continua abrindo e pode ser passado para as etapas.
-   Os modelos dos Anexos 1 a 4 ainda não chegaram: a tela guarda o papel assinado e o resultado, não os itens do formulário. */
+   Formulários para baixar já com os dados do novato: papeis.js (window.APPAPEIS); os arquivos ficam em arquivos/{id} e _cfg.modelos diz qual vale. A tela guarda o papel assinado e o resultado, não os itens do formulário.
+   origem:'contratacao' = nasceu ao concluir a admissão de um fixo (id adm_<admissão>), ainda sem padrinho. et.<etapa>.antes = feita antes de a pessoa entrar no portal (sem papel anexado). */
 "use strict";
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const R = window.APR;
+const R = window.APR, PP = window.APPAPEIS;
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const str = v => v == null ? '' : String(v);
 const norm = s => str(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
@@ -17,7 +18,7 @@ let tt; const toast = (t, k) => { const e = $('#toast'); e.textContent = t; e.cl
 const sheet = h => { $('#sheet').innerHTML = h; $('#modal').hidden = false; $('#sheet').scrollTop = 0; };
 const topo = t => `<div class="top"><h2>${esc(t)}</h2><button class="btn sm ghost" data-a="fechar" type="button">Fechar</button></div>`;
 const fechar = () => { $('#modal').hidden = true; $('#sheet').innerHTML = ''; F = null; render(); };
-const D = { ap: [], func: [], adv: null, tt: null, trU: null, tc: new Map(), cfg: {}, prontoAp: false };
+const D = { ap: [], func: [], adv: null, tt: null, trU: null, tc: new Map(), cfg: {}, emp: '', prontoAp: false };
 const V = { tab: 'nov', busca: '', filtro: '', id: '', bp: '' };
 let db = null, MEU = '', PODE = false, CFG = false, F = null;
 const bd = (k, l) => `<span class="badge b-${k}">${esc(l)}</span>`;
@@ -59,20 +60,20 @@ function todosAvisos() {
 /* ---------- telas ---------- */
 function render() {
   const av = D.prontoAp ? todosAvisos() : [], n = av.filter(a => a.k !== 'info').length;
-  $('#seg').innerHTML = [['nov', 'Novatos'], ['pad', 'Padrinhos'], ['avi', 'Avisos' + (n ? ` (${n})` : '')], ['enc', 'Encerrados'], ['aju', 'Ajustes']].map(([k, t]) => `<button data-tab="${k}" class="${V.tab === k ? 'on' : ''}" type="button">${t}</button>`).join('');
+  $('#seg').innerHTML = [['nov', 'Novatos'], ['age', 'Agenda'], ['pad', 'Padrinhos'], ['avi', 'Avisos' + (n ? ` (${n})` : '')], ['enc', 'Encerrados'], ['aju', 'Ajustes']].map(([k, t]) => `<button data-tab="${k}" class="${V.tab === k ? 'on' : ''}" type="button">${t}</button>`).join('');
   const a = V.id && D.ap.find(x => x.id === V.id);
   if (V.id && !a && D.prontoAp) V.id = '';
-  $('#body').innerHTML = a ? (novo(a) ? tFicha(a) : tAntigo(a)) : V.tab === 'pad' ? tPad() : V.tab === 'avi' ? tAvisos(av) : V.tab === 'enc' ? tEnc() : V.tab === 'aju' ? tAjustes() : tNovatos();
+  $('#body').innerHTML = a ? (novo(a) ? tFicha(a) : tAntigo(a)) : V.tab === 'age' ? tAgenda() : V.tab === 'pad' ? tPad() : V.tab === 'avi' ? tAvisos(av) : V.tab === 'enc' ? tEnc() : V.tab === 'aju' ? tAjustes() : tNovatos();
 }
 const sitDe = a => novo(a) ? R.geral(a, D.cfg, hoje()) : R.dif(hoje(), a.fimPrevisto || hoje()) < 0 ? 'bad' : R.dif(hoje(), a.fimPrevisto) <= R.AVISO ? 'warn' : 'ok';
 const passa = a => !V.busca || norm([a.nome, a.padrinho, a.area, a.funcao].join(' ')).includes(norm(V.busca));
 function tNovatos() {
   const and = andamento(), h = hoje(), c = { bad: 0, warn: 0, ok: 0, fi: 0 };
   and.forEach(a => { const s = sitDe(a); c[s === 'fim' ? 'ok' : s]++; if (novo(a) && R.semFiori(a, D.cfg).length) c.fi++; });
-  const sem = D.func.filter(f => f.ativo !== false && f.admissao && f.admissao >= addDias(h, -60) && !D.ap.some(a => a.fid === f.id));
+  const sem = D.func.filter(f => f.ativo !== false && f.fixoSpot === 'fixo' && !D.ap.some(a => a.fid === f.id)); // rede de segurança: fixo contratado cujo registro não abriu sozinho
   return `<div class="kpis k4">${[['bad', 'Vencidos', 'bad'], ['warn', 'Chegando', 'warn'], ['ok', 'Em dia', 'ok'], ['fi', 'Sem Fiori', 'info']].map(([k, t, q]) => `<button class="kpi ${c[k] ? q : ''} ${V.filtro === k ? 'on' : ''}" data-a="filtro" data-v="${k}" aria-pressed="${V.filtro === k}" type="button"><span class="n">${c[k]}</span><span class="t">${t}</span></button>`).join('')}</div>
     <div class="top2" style="margin-top:12px"><input id="busca" type="search" placeholder="Buscar novato, padrinho ou área" aria-label="Buscar" value="${esc(V.busca)}" style="flex:1;min-width:180px">${PODE ? '<button class="btn primary" data-a="novo" type="button">+ Cadastrar</button>' : ''}<button class="btn ghost" data-a="exportar" type="button">Exportar</button></div>
-    ${sem.length ? `<details class="card"><summary>${sem.length} admitido(s) nos últimos 60 dias sem apadrinhamento</summary>${sem.map(f => `<div class="ritem"><div class="main"><b>${esc(f.nome)}</b><div class="t2">${esc(f.funcao || '')} · admitido em ${fmtD(f.admissao)}</div></div>${PODE ? `<button class="btn sm primary" data-a="novo" data-v="${esc(f.id)}" type="button">Cadastrar</button>` : ''}</div>`).join('')}</details>` : ''}
+    ${sem.length ? `<details class="card"><summary>${sem.length} fixo(s) sem apadrinhamento aberto</summary>${sem.map(f => `<div class="ritem"><div class="main"><b>${esc(f.nome)}</b><div class="t2">${esc(f.funcao || '')} · admitido em ${fmtD(f.admissao)}</div></div>${PODE ? `<button class="btn sm primary" data-a="novo" data-v="${esc(f.id)}" type="button">Cadastrar</button>` : ''}</div>`).join('')}</details>` : ''}
     <div class="list" id="lst">${lista()}</div>`;
 }
 function lista() {
@@ -85,8 +86,8 @@ function lista() {
     const T = R.tarefas(a, D.cfg), k = T.filter(e => (a.et || {})[e.id]).length, si = p && R.situacao(p, a, h), sf = R.semFiori(a, D.cfg).length;
     return `<button class="item ${s === 'bad' ? 'late' : ''}" data-a="abre" data-v="${esc(a.id)}" type="button"><div class="main"><div class="t1">${esc(a.nome)}</div><div class="t2">${esc(a.funcao || '')} · ${esc(a.area || '')}</div>
       <div class="nx">${p ? `<b>${esc(p.t)}</b> ${p.b ? 'até ' + fmtD(p.b) : p.aConfirmar ? 'com prazo a confirmar' : 'sem prazo'}` : 'Todas as etapas registradas'}</div>
-      <div class="t2">${esc(R.fase(a, D.cfg, h)[0])} · ${a.padrinho ? 'padrinho ' + esc(a.padrinho) : 'sem padrinho'}${sf ? ` · <b class="ci">${sf} sem Fiori</b>` : ''}</div>
-      <div class="bb" role="img" aria-label="${k} de ${T.length} etapas"><i style="width:${Math.round(100 * k / T.length)}%;background:var(--ink)"></i></div></div>${p ? bd(si.k === 'mut' ? 'ok' : si.k, si.k === 'mut' ? 'Em dia' : si.l) : bd('ok', 'Completo')}</button>`;
+      <div class="t2">${esc(R.fase(a, D.cfg, h)[0])} · ${a.padrinho ? 'padrinho ' + esc(a.padrinho) : R.semPadrinho(a) ? '<b class="cb">falta o padrinho</b>' : 'sem padrinho'}${sf ? ` · <b class="ci">${sf} sem Fiori</b>` : ''}</div>
+      <div class="bb" role="img" aria-label="${k} de ${T.length} etapas"><i style="width:${Math.round(100 * k / T.length)}%;background:var(--ink)"></i></div></div>${R.semPadrinho(a) ? bd(s, 'Escolher padrinho') : p ? bd(si.k === 'mut' ? 'ok' : si.k, si.k === 'mut' ? 'Em dia' : si.l) : bd('ok', 'Completo')}</button>`;
   }).join('') || `<div class="empty">${V.busca || V.filtro ? 'Ninguém neste filtro.' : 'Nenhum novato em apadrinhamento.'}</div>`;
 }
 const CK = '<svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2.2" aria-hidden="true"><path d="M2 6.5 5 9l5-6"/></svg>';
@@ -99,15 +100,15 @@ function tFicha(a) {
     ${and ? `<div class="card onb"><div class="t2" style="color:#c9d1e0">Hoje, na ${Math.max(1, R.semana(a, h))}ª semana</div><div class="fz">${esc(fs[0])}</div><div style="opacity:.85">${esc(fs[1])}</div></div>`
       : `<div class="card"><b>${a.status === 'liberado' ? 'Liberado' : 'Encerrado'} em ${fmtD(a.fim)}</b>${a.encerradoPor ? ' por ' + esc(a.encerradoPor) : ''}${a.obsFim ? '<br>' + esc(a.obsFim) : ''}</div>`}
     <div class="card"><dl class="kv"><dt>Função</dt><dd>${esc(a.funcao || '—')}</dd><dt>Área</dt><dd>${esc(a.area || '—')}${a.unidade ? ' · ' + esc(a.unidade) : ''}</dd><dt>Motivo</dt><dd>${esc(m.nome)}</dd><dt>Entrada</dt><dd>${fmtD(a.inicio)}</dd>
-      <dt>Padrinho</dt><dd>${a.padrinho ? esc(a.padrinho) : 'Não exigido' + (a.local ? '. Responsável local: ' + esc(a.local) : '')}</dd><dt>Gestor</dt><dd>${g ? esc(g.nome) : 'A definir em Ajustes'}</dd><dt>Guardar papéis</dt><dd>até ${fmtD(R.guardarAte(a))}</dd></dl>
+      <dt>Padrinho</dt><dd>${a.padrinho ? esc(a.padrinho) : R.semPadrinho(a) ? '<b class="cb">Falta escolher</b>' : 'Não exigido' + (a.local ? '. Responsável local: ' + esc(a.local) : '')}</dd><dt>Gestor</dt><dd>${g ? esc(g.nome) : 'A definir em Ajustes'}</dd><dt>Guardar papéis</dt><dd>até ${fmtD(R.guardarAte(a))}</dd></dl>
       ${c && c.bloqueia.length ? `<div class="av bad"><b>Padrinho impedido.</b> ${esc(c.bloqueia.join('. '))}. ${esc(pc.afIni ? R.trocaPor(pc.afIni, pc.afFim) : '')} O gestor imediato acompanha até haver outro.</div>` : ''}
       ${a.exc ? '<div class="av info">Padrinho aceito por exceção: o histórico do comitê precisa constar no termo.</div>' : ''}
       ${(a.padHist || []).map(x => `<div class="t2" style="margin-top:6px">Antes: ${esc(x.nome)}, até ${fmtD(x.ate)}${x.motivo ? ' (' + esc(x.motivo) + ')' : ''}${x.arq ? ` <button class="link" data-a="arq" data-v="${esc(x.arq)}" type="button">Abrir termo</button>` : ''}</div>`).join('')}
       ${a.obs ? `<div class="t2" style="margin-top:6px">${esc(a.obs)}</div>` : ''}
-      ${ed && a.padrinho ? `<div class="actions"><button class="btn ghost" data-a="trocar" type="button">Trocar padrinho</button></div>` : ''}</div>
+      ${ed && a.padrinho ? `<div class="actions"><button class="btn ghost" data-a="trocar" type="button">Trocar padrinho</button></div>` : ''}${ed && R.semPadrinho(a) ? '<div class="actions"><button class="btn primary" data-a="escolhe" type="button">Escolher padrinho</button></div>' : ''}</div>
     ${tAcomp(a, ed)}
     ${ed ? `<div class="card"><div class="ct">Encerrar</div><p class="cs">${R.completo(a, D.cfg) ? 'Todas as etapas foram registradas.' : 'Para liberar, todas as etapas precisam estar registradas.'}</p><textarea id="e-ob" rows="2" placeholder="Observação" aria-label="Observação do encerramento"></textarea><div class="actions"><button class="btn primary" data-a="encerra" data-v="liberado" type="button" ${R.completo(a, D.cfg) ? '' : 'disabled'}>Liberar</button><button class="btn ghost" data-a="encerra" data-v="encerrado" type="button">Encerrar sem liberar</button></div><p class="tip">Encerrar sem liberar é para quem saiu da empresa ou foi transferido.</p><button class="link" data-a="exclui" type="button" style="color:var(--bad)">Excluir registro</button></div>` : ''}
-    </div><div><h3 style="margin-top:4px">Linha do tempo</h3><ol class="tl">${R.etapas(a, D.cfg).map(e => {
+    </div><div><div class="lt" style="margin:4px 0 10px"><h3 style="margin:0">Agenda de ${esc(str(a.nome).split(' ')[0])}</h3><button class="btn sm ghost" data-a="agenda1" type="button" style="flex:none">Baixar agenda</button></div><ol class="tl">${R.etapas(a, D.cfg).map(e => {
       if (e.fase) { const on = and && e.a <= h && h <= e.b; return `<li><span class="dot fs ${on ? 'on' : ''}"></span><div class="fase ${on ? 'on' : ''}">${esc(e.t)}<br>${fmtD(e.a).slice(0, 5)} a ${fmtD(e.b)}</div></li>`; }
       const o = (a.et || {})[e.id], s = R.situacao(e, a, h), jaPode = e.id === 'rit' ? e.a <= h && a.et && a.et.av4 && a.et.av4.res !== 'nao' : LIVRE.test(e.id) || e.a <= h, tcn = { tc1: 1, tc2: 2 }[e.id], tc = !o && tcn && D.tc.get(a.fid + '|' + tcn);
       return `<li><span class="dot ${o ? o.res === 'nao' ? 'bad' : 'ok' : s.k === 'bad' ? 'bad' : s.k === 'warn' ? 'warn' : ''}">${o && o.res !== 'nao' ? CK : ''}</span><div class="card"><div class="lt"><b>${esc(e.t)}</b>${bd(s.k, s.l)}</div>
@@ -115,10 +116,23 @@ function tFicha(a) {
         ${o ? `${o.teste ? `<div class="t2">Teste de percepção de risco aplicado por: ${esc(o.teste)}</div>` : ''}${o.obs ? `<div class="t2">${esc(o.obs)}</div>` : ''}
           ${o.res === 'nao' ? `<div class="av bad">Resultado não satisfatório. ${e.id === 'av4' ? 'O gestor imediato e o gestor do contrato definem o que fazer.' : 'Defina o reforço e refaça a avaliação.'}</div>` : ''}
           <label class="fi"><input type="checkbox" data-a="fiori" data-v="${e.id}" ${o.fiori ? 'checked' : ''} ${ed ? '' : 'disabled'}><span>Lançado no Fiori${o.fiori ? ' em ' + fmtD(o.fiori.em) + (o.fiori.por ? ' por ' + esc(o.fiori.por) : '') : D.cfg.fiori ? ' (quem lança: ' + QUEM[D.cfg.fiori].toLowerCase() + ')' : ''}</span></label>
-          <div class="actions">${o.arq ? `<button class="btn sm ghost" data-a="arq" data-v="${esc(o.arq)}" type="button">Abrir papel assinado</button>` : ''}${ed ? `<button class="btn sm ghost" data-a="desfaz" data-v="${e.id}" type="button">${o.res === 'nao' ? 'Refazer avaliação' : 'Corrigir registro'}</button>` : ''}</div>`
-        : `<ul class="docs">${e.docs.map(x => `<li>${esc(x)}</li>`).join('')}</ul><div class="t2" style="margin-top:6px">${esc(e.quem)}</div>${e.nota ? `<div class="t2" style="margin-top:6px">${esc(e.nota)}</div>` : ''}
+          ${o.arq ? '' : `<div class="t2">${o.antes ? 'Feita antes de entrar no portal. ' : ''}Papel assinado ainda não anexado.</div>`}<div class="actions">${o.arq ? `<button class="btn sm ghost" data-a="arq" data-v="${esc(o.arq)}" type="button">Abrir papel assinado</button>` : ed ? `<button class="btn sm ghost" data-a="anexa" data-v="${e.id}" type="button">Anexar papel</button>` : ''}${ed ? `<button class="btn sm ghost" data-a="desfaz" data-v="${e.id}" type="button">${o.res === 'nao' ? 'Refazer avaliação' : 'Corrigir registro'}</button>` : ''}</div>`
+        : `${tPapeis(a, e)}${lDocs(e)}<div class="t2" style="margin-top:6px">${esc(e.quem)}</div>${e.nota ? `<div class="t2" style="margin-top:6px">${esc(e.nota)}</div>` : ''}
           ${tc ? `<div class="av info">Em Treinamentos consta Take Care ${tcn} em ${fmtD(tc)}.</div>` : ''}${e.id === 'rit' && reprov ? '<div class="av bad">Bloqueado: a avaliação final não foi satisfatória.</div>' : ''}
-          ${ed && jaPode ? `<div class="actions"><button class="btn sm ${s.k === 'bad' || s.k === 'warn' ? 'primary' : 'ghost'}" data-a="reg" data-v="${e.id}" type="button">Registrar etapa</button></div>` : ''}`}</div></li>`; }).join('')}</ol></div></div>`;
+          ${ed && jaPode ? `<div class="actions"><button class="btn sm ${s.k === 'bad' || s.k === 'warn' ? 'primary' : 'ghost'}" data-a="reg" data-v="${e.id}" type="button" ${e.id === 'ini' && R.semPadrinho(a) ? 'disabled' : ''}>Registrar etapa</button></div>` : ''}`}</div></li>`; }).join('')}</ol></div></div>`;
+}
+/* formulários da etapa, prontos para imprimir e assinar */
+const lDocs = e => e.docs.length ? `<ul class="docs">${e.docs.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+const tPapeis = (a, e) => (e.pap || []).map(k => { const m = PP.modelo(k), tem = (D.cfg.modelos || {})[k], cont = k === 'checklist' && e.id !== 'ini';
+  return `<div class="pap"><div class="main"><b>${esc(m.nome)}</b><div class="t2">${esc(m.ref)}${cont ? '. Continua a folha aberta no início' : ''}${k === 'termo' && R.semPadrinho(a) ? '. Sai sem o padrinho até você escolher' : ''}</div></div>${tem ? `<button class="btn sm ghost" data-a="papel" data-v="${k}" type="button">Baixar</button>` : bd('warn', 'Falta o modelo')}</div>`; }).join('');
+function tAgenda() {
+  const h = hoje(), G = R.agenda(andamento().filter(novo).filter(passa), D.cfg, h);
+  return `<div class="top2"><input id="buscag" type="search" placeholder="Buscar novato, padrinho ou área" aria-label="Buscar" value="${esc(V.busca)}" style="flex:1;min-width:180px"><button class="btn ghost" data-a="agendaT" type="button">Baixar agenda</button></div><div id="ag">${lAgenda(G)}</div>`;
+}
+const lAgenda = G => G.map(q => `<h3>${esc(q.g)} <span class="t2">(${q.L.length})</span></h3><div class="list">${q.L.map(i => `<button class="item ${i.s.k === 'bad' ? 'late' : ''}" data-a="abre" data-v="${esc(i.r.id)}" type="button"><div class="dd"><b>${i.d.slice(8, 10)}</b><span>${['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][+i.d.slice(5, 7) - 1]}</span></div><div class="main"><div class="t1">${esc(i.t)}</div><div class="t2">${esc(i.r.nome)}${i.r.padrinho ? ' · padrinho ' + esc(i.r.padrinho) : ''}</div>${i.e ? `<div class="t2">${esc(i.e.quem)}</div>` : ''}</div>${bd(i.s.k === 'mut' ? 'ok' : i.s.k, i.s.k === 'mut' ? 'No prazo' : i.s.l)}</button>`).join('')}</div>`).join('') || `<div class="empty">${V.busca ? 'Ninguém com esse nome.' : 'Nada para fazer.'}</div>`;
+function baixaAgenda(L, quem) {
+  const h = hoje(); PrevRel.escolher({ modelo: 'rel_painel', titulo: 'Agenda de apadrinhamento', cols: [{ t: 'Novato' }, { t: 'Etapa' }, { t: 'De', tipo: 'data' }, { t: 'Até', tipo: 'data' }, { t: 'Quem faz' }, { t: 'Papéis' }, { t: 'Padrinho' }, { t: 'Situação' }],
+    linhas: L.flatMap(a => R.tarefas(a, D.cfg).map(e => [a.nome, e.t, e.a, e.b, e.quem, (e.pap || []).map(k => PP.modelo(k).nome).concat(e.docs).join(', '), a.padrinho || (R.semPadrinho(a) ? 'Falta escolher' : ''), (o => o ? 'Feita em ' + fmtD(o.data) : R.situacao(e, a, h).l)((a.et || {})[e.id])])), filtros: quem, arquivo: 'Agenda de apadrinhamento' });
 }
 function tAcomp(a, ed) {
   return `<div class="card"><div class="ct">Conversas com o padrinho</div>${(a.acomp || []).map(x => `<div class="ritem"><div class="main"><b>${fmtD(x.data)}</b> · ${esc(x.por)}<br>${esc(x.texto)}</div>${x.ok ? bd('ok', 'Evoluindo bem') : bd('warn', 'Precisa de atenção')}</div>`).join('') || '<p class="cs">Nenhuma conversa registrada.</p>'}
@@ -163,7 +177,8 @@ function tAjustes() {
     <div class="card"><div class="ct">Quem lança no Fiori</div><p class="cs">O PO 0058 dá essa tarefa ao gestor imediato e deixa o padrinho lançar se a liderança definir.</p>${sel('cfg-fiori', 'Responsável', [['', 'Ainda não definido']].concat(Object.entries(QUEM)), c.fiori || '', d)}</div>
     <div class="card"><div class="ct">Prazo do Take Care 2</div><p class="cs">Os dois padrões da ArcelorMittal divergem. Até escolher, a etapa fica sem prazo e não gera aviso.</p>${sel('cfg-tc2', 'Regra', [['', 'A confirmar com a ArcelorMittal'], ['0058', 'PO 0058: da 13ª à 24ª semana'], ['0050', 'Manual de contratadas: 6 meses depois do Take Care 1']], c.tc2 || '', d)}</div>
     <div class="card"><div class="ct">Gestor imediato de cada área</div><p class="cs">Ele faz as avaliações com o padrinho e acompanha o novato quando falta padrinho.</p><datalist id="dl-g">${ativos().map(f => `<option value="${esc(f.nome)}">`).join('')}</datalist>${areas.map((a, i) => { const g = gestorDe(a); return `<label for="g-${i}">${esc(a)}</label><input id="g-${i}" list="dl-g" data-gest="${esc(a)}" value="${esc(g ? g.nome : '')}" placeholder="A definir" ${d ? 'disabled' : ''}>${g && !U.some(u => u.uid === g.uid) ? '<div class="tip">Sem usuário no portal: não recebe aviso no celular.</div>' : ''}`; }).join('') || '<p class="cs">Nenhuma área no cadastro.</p>'}</div>
-    <div class="card"><div class="ct">De onde vem cada informação</div><ul class="docs"><li><b>Medida disciplinar:</b> Avaliação de desempenho, aba Advertências. O motivo de segurança bloqueia o padrinho por 1 ano.</li><li><b>Treinamentos do padrinho:</b> módulo Treinamentos, pelos obrigatórios da função. Vencido bloqueia; o que não consta pede conferência.</li><li><b>Prazo das avaliações:</b> o padrão dá só a semana em que começam. A tela dá 7 dias para fazer.</li><li><b>Formulários:</b> faltam os modelos atuais dos Anexos 1 a 4. Por enquanto a tela guarda o papel assinado.</li></ul></div>`;
+    <div class="card"><div class="ct">Modelos para baixar</div><p class="cs">Cada etapa oferece estes formulários já com os dados do novato. Os arquivos ficam guardados aqui, só para quem entra no portal.</p>${PP.MODELOS.map(m => { const x = (c.modelos || {})[m.id]; return `<div class="pap"><div class="main"><b>${esc(m.nome)}</b><div class="t2">${esc(m.ref)}${x ? ' · enviado em ' + fmtD(x.em) + (x.por ? ' por ' + esc(x.por) : '') : ''}</div></div>${x ? `<button class="btn sm ghost" data-a="papelB" data-v="${m.id}" type="button">Em branco</button>` : bd('warn', 'Falta o modelo')}</div>`; }).join('')}${PODE ? '<label for="m-arq">Enviar ou trocar modelos (PDF)</label><input type="file" id="m-arq" accept="application/pdf" multiple><p class="tip">Pode escolher os cinco de uma vez. A tela reconhece cada um.</p>' : ''}</div>
+    <div class="card"><div class="ct">De onde vem cada informação</div><ul class="docs"><li><b>Medida disciplinar:</b> Avaliação de desempenho, aba Advertências. O motivo de segurança bloqueia o padrinho por 1 ano.</li><li><b>Treinamentos do padrinho:</b> módulo Treinamentos, pelos obrigatórios da função. Vencido bloqueia; o que não consta pede conferência.</li><li><b>Prazo das avaliações:</b> o padrão dá só a semana em que começam. A tela dá 7 dias para fazer.</li><li><b>Fixo ou spot:</b> escolhido na Admissão. O fixo entra aqui sozinho quando a admissão é concluída.</li></ul></div>`;
 }
 const usuarios = () => { const u = (window.__FB && window.__FB.users && window.__FB.users()) || {}; return Object.keys(u).map(uid => ({ uid, nome: u[uid].nome, papel: u[uid].papel, ativo: u[uid].ativo })).filter(x => x.ativo !== false && x.papel !== 'funcionario'); };
 async function salvaCfg(d) { try { await db.doc('apadrinhamento/_cfg').set(Object.assign({}, d, { em: new Date().toISOString(), por: MEU }), { merge: true }); toast('Ajuste salvo.', 'ok'); } catch (e) { handle(e); render(); } }
@@ -183,19 +198,32 @@ function jNovo() {
   const f = F.fid && fId(F.fid), v = R.VINCULOS.find(x => x.id === F.vin), m = R.motivo(F.mot), pd = R.pedePadrinho(F.mot);
   return topo('Cadastrar novato') + `<datalist id="dl-f">${ativos().map(x => `<option value="${esc(x.nome)}">`).join('')}</datalist><label for="k-nome">Funcionário</label><input id="k-nome" list="dl-f" value="${esc(F.nome)}" placeholder="Escolha da lista" autocomplete="off">${f ? `<div class="tip">${esc(f.funcao || 'sem função')} · ${esc(areaDe(f) || 'sem área')} · admissão ${fmtD(f.admissao)}</div>` : ''}
     ${sel('k-vin', 'Vínculo na ArcelorMittal', R.VINCULOS.map(x => [x.id, x.nome]), F.vin)}
-    ${!v.dentro ? `<div class="av info">${F.vin === 'mv' ? 'O PO 0058 vale para terceiros fixos e temporários. O móvel fica fora do apadrinhamento.' : 'O PO 0058 só alcança o terceiro fixo que faz atividade crítica. Aqui não é preciso cadastrar.'}</div>` : `
+    ${!v.dentro ? `<div class="av info">O spot fica fora do apadrinhamento.</div>` : `
     ${sel('k-mot', 'Motivo', R.MOTIVOS.map(x => [x.id, x.nome]), F.mot)}<label for="k-ini">${F.mot === 'tmp' ? 'Início como temporário' : /^r/.test(F.mot) ? 'Data do retorno' : 'Data de entrada'}</label><input type="date" id="k-ini" value="${esc(F.inicio)}">
     <h3>Datas calculadas</h3><div class="card">${F.inicio ? R.tarefas({ inicio: F.inicio, mot: F.mot, et: {} }, D.cfg).map(e => `<div class="dl"><span>${esc(e.t)}</span><span>${e.b ? e.a === e.b ? fmtD(e.a) : fmtD(e.a).slice(0, 5) + ' a ' + fmtD(e.b) : e.aConfirmar ? 'a confirmar' : e.a > F.inicio ? 'a partir de ' + fmtD(e.a) : 'sem prazo'}</span></div>`).join('') : 'Preencha a data.'}</div>
+    ${jFeitas()}
     ${pd ? `<h3>Padrinho</h3><label class="fi"><input type="checkbox" id="k-exc" ${F.exc ? 'checked' : ''}><span>Empresa recém-mobilizada ou operação nova</span></label><input id="k-q" type="search" placeholder="Buscar padrinho pelo nome ou função" aria-label="Buscar padrinho" value="${esc(F.q)}"><div class="list" id="k-ops" style="margin-top:8px">${opcoes(areaN())}</div><div id="k-cf">${blocoConf(areaN())}</div>`
       : m.tipo === 'sf' ? `<div class="av info">Não precisa de padrinho: um responsável local acompanha por pelo menos 1 semana.</div><label for="k-loc">Responsável local</label><input id="k-loc" list="dl-f" value="${esc(F.local)}">` : '<div class="av info">Este motivo não pede padrinho.</div>'}
     <label for="k-obs">Observações</label><textarea id="k-obs" rows="2">${esc(F.obs)}</textarea><button class="btn big primary" data-a="salva" type="button" style="margin-top:12px">Salvar cadastro</button>`}`;
 }
+/* quem já trabalha: as etapas que já abriram podem entrar com a data real em que foram feitas */
+const jaAbertas = () => F.inicio && F.inicio < hoje() ? R.tarefas({ inicio: F.inicio, mot: F.mot, et: Object.fromEntries(Object.entries(F.feitas).filter(([, v]) => v.data).map(([k, v]) => [k, v])) }, D.cfg).filter(e => e.a <= hoje() && e.id !== 'rit') : [];
+const jFeitas = () => { const L = jaAbertas(); return L.length ? `<h3>O que já foi feito</h3><p class="tip" style="margin-top:0">Para quem já trabalha: preencha a data real de cada etapa feita. O que ficar em branco entra como pendente.</p><div class="card">${L.map(e => { const q = F.feitas[e.id] || {}; return `<div class="ft"><label for="q-${e.id}">${esc(e.t)}</label><div class="fl"><input type="date" id="q-${e.id}" data-ft="${e.id}" max="${hoje()}" value="${esc(q.data || '')}">${e.av ? `<select data-ftr="${e.id}" aria-label="Resultado"><option value="">Resultado</option><option value="sim" ${q.res === 'sim' ? 'selected' : ''}>Satisfatório</option><option value="nao" ${q.res === 'nao' ? 'selected' : ''}>Não satisfatório</option></select>` : ''}<label class="fi" style="margin:0"><input type="checkbox" data-ftf="${e.id}" ${q.fiori ? 'checked' : ''}><span>No Fiori</span></label></div></div>`; }).join('')}</div>` : ''; };
+function valFeitas() {
+  const et = {}, agora = new Date().toISOString(); for (const e of jaAbertas()) { const q = F.feitas[e.id] || {}; if (!q.data) continue;
+    if (q.data > hoje()) { toast(`${e.t}: a data não pode ser futura.`, 'bad'); return null; } if (!LIVRE.test(e.id) && q.data < e.a) { toast(`${e.t}: só a partir de ${fmtD(e.a)}.`, 'bad'); return null; } if (e.av && !q.res) { toast(`${e.t}: escolha o resultado.`, 'bad'); return null; }
+    et[e.id] = { data: q.data, por: MEU, em: agora, arq: '', arqNome: '', antes: true, fiori: q.fiori ? { em: hoje(), por: MEU } : null, obs: '' }; if (e.av) et[e.id].res = q.res; }
+  return et;
+}
+const jEscolher = () => { const a = D.ap.find(x => x.id === V.id);
+  return topo('Escolher padrinho') + `<p style="margin:0 0 8px">${esc(a.nome)} · ${esc(a.funcao || '')} · na área desde ${fmtD(a.inicio)}</p><label class="fi"><input type="checkbox" id="k-exc" ${F.exc ? 'checked' : ''}><span>Empresa recém-mobilizada ou operação nova</span></label>
+    <input id="k-q" type="search" placeholder="Buscar padrinho pelo nome ou função" aria-label="Buscar padrinho" value="${esc(F.q)}"><div class="list" id="k-ops" style="margin-top:8px">${opcoes(areaBase(a))}</div><div id="k-cf">${blocoConf(areaBase(a))}</div><button class="btn big primary" data-a="defPad" type="button" style="margin-top:12px">Salvar padrinho</button>`; };
 const jTrocar = () => { const a = D.ap.find(x => x.id === V.id), p = (D.cfg.pad || {})[a.padrinhoId] || {};
   return topo('Trocar padrinho') + `<p style="margin:0 0 8px">${esc(a.nome)} está com ${esc(a.padrinho)}.</p>${p.afIni ? `<div class="av warn">${esc(R.trocaPor(p.afIni, p.afFim))}</div>` : ''}
     ${sel('t-mot', 'Motivo da troca', [['Afastamento do padrinho', 'Afastamento do padrinho'], ['Deixou de atender aos critérios', 'Deixou de atender aos critérios'], ['Saiu da empresa', 'Saiu da empresa'], ['Mudança de área ou turno', 'Mudança de área ou turno']], F.tmot)}
     <label for="k-q">Novo padrinho</label><input id="k-q" type="search" placeholder="Buscar pelo nome ou função" value="${esc(F.q)}"><div class="list" id="k-ops" style="margin-top:8px">${opcoes(areaBase(a))}</div><div id="k-cf">${blocoConf(areaBase(a))}</div>
     <label for="t-arq">Termo assinado ou e-mail ao RH</label><input type="file" id="t-arq" accept="application/pdf,image/*"><button class="btn big primary" data-a="troca" type="button" style="margin-top:12px">Confirmar troca</button>`; };
-const redes = () => { const s = $('#sheet'), y = s.scrollTop; s.innerHTML = F.t === 'novo' ? jNovo() : jTrocar(); s.scrollTop = y; };
+const redes = () => { const s = $('#sheet'), y = s.scrollTop; s.innerHTML = F.t === 'novo' ? jNovo() : F.t === 'escolhe' ? jEscolher() : jTrocar(); s.scrollTop = y; };
 const redesPad = () => { const ar = F.t === 'novo' ? areaN() : areaBase(D.ap.find(x => x.id === V.id)); $('#k-ops').innerHTML = opcoes(ar); $('#k-cf').innerHTML = blocoConf(ar); };
 function valPad(area) {
   const f = F.p && fId(F.p); if (!f) { toast('Escolha o padrinho.', 'bad'); return null; }
@@ -226,22 +254,41 @@ async function abreArq(id) {
     if (w && !w.closed) w.location.href = url; else { const l = document.createElement('a'); l.href = url; l.download = meta.nome; document.body.appendChild(l); l.click(); l.remove(); } setTimeout(() => URL.revokeObjectURL(url), 120000);
   } catch (e) { if (w) w.close(); handle(e, 'Não foi possível abrir o arquivo.'); }
 }
+/* ---------- formulários para baixar ---------- */
+const bytes = async id => { const m = await db.doc('arquivos/' + id).get(); if (!m.exists) throw { userMsg: 'Modelo não encontrado. Envie de novo em Ajustes.' }; let b = ''; for (let i = 0; i < +m.data().partes; i++) { const p = await db.doc(`arquivos/${id}/p/${i}`).get(); if (!p.exists) throw { userMsg: 'Modelo incompleto. Envie de novo em Ajustes.' }; b += p.data().d; } return Uint8Array.from(atob(b), c => c.charCodeAt(0)); };
+const pdfLib = () => window.PDFLib ? Promise.resolve(window.PDFLib) : new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js'; s.onload = () => ok(window.PDFLib); s.onerror = () => no({ userMsg: 'Baixar o formulário precisa de internet.' }); document.head.appendChild(s); });
+function baixa(nome, u8) { const url = URL.createObjectURL(new Blob([u8], { type: 'application/pdf' })), l = document.createElement('a'); l.href = url; l.download = nome; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
+/* matrícula na ArcelorMittal (PN); sem ela o campo sai em branco para preencher à mão */
+const pnDe = f => { if (!f) return ''; for (const k of ['matCliente', 'pn', 'matriculaAM', 'matricula']) { const n = str(f[k]).replace(/\D/g, ''); if (/^70\d{6}$/.test(n)) return n; } return ''; };
+const dadosPapel = (a, k) => { const f = fId(a.fid), p = fId(a.padrinhoId), g = gestorDe(areaBase(a)); return { nome: a.nome, pn: pnDe(f), funcao: a.funcao, empresa: D.emp || 'PREVINE', area: a.area, setor: str(a.area).split(' / ').pop(), unidade: a.unidade, admissao: fmtD((f && f.admissao) || a.inicio), data: k === 'termo' ? fmtD(a.inicio) : '', padrinho: a.padrinho || '', padrinhoPn: pnDe(p), padrinhoExc: a.exc ? a.padrinho : '', gestor: g ? g.nome : '', gestorContrato: '' }; };
+async function baixaPapel(k, a, b) {
+  const x = (D.cfg.modelos || {})[k], t = b.textContent; if (!x) return; b.disabled = true; b.textContent = 'Preparando…';
+  try { const u = await bytes(x.arq); await baixa(PP.modelo(k).nome + (a ? ' - ' + a.nome : ' (em branco)') + '.pdf', a ? await PP.preencher(await pdfLib(), u, dadosPapel(a, k)) : u); } catch (e) { handle(e, 'Não foi possível baixar o formulário.'); }
+  b.disabled = false; b.textContent = t;
+}
+async function enviaModelos(files) {
+  const novos = {}, sobra = []; toast('Enviando…');
+  try { const L = await pdfLib(); for (const f of files) { const k = await PP.identifica(L, new Uint8Array(await f.arrayBuffer()), f.name).catch(() => ''); if (!k) { sobra.push(f.name); continue; } novos[k] = { arq: await guardaArq(f, 'apadrinhamento/modelo/' + k), nome: str(f.name), em: hoje(), por: MEU }; } }
+  catch (e) { handle(e, 'Não foi possível enviar.'); }
+  if (Object.keys(novos).length) { await salvaCfg({ modelos: novos }); D.cfg.modelos = Object.assign({}, D.cfg.modelos, novos); }
+  render(); if (sobra.length) toast('Não reconheci: ' + sobra.join(', ') + '. Ponha no nome termo, orientação, carteirinha, avaliação ou percepção.', 'bad');
+}
 function jReg(a, e) {
   const tcn = { tc1: 1, tc2: 2 }[e.id], tc = tcn && D.tc.get(a.fid + '|' + tcn);
   sheet(topo(e.t) + `<p class="t2" style="margin:0">${esc(a.nome)} · ${esc(e.quem)}</p><label for="r-data">Data em que foi feita</label><input type="date" id="r-data" max="${hoje()}" value="${esc(tc || (e.id === 'ini' && a.inicio <= hoje() ? a.inicio : hoje()))}">
     ${e.av ? sel('r-res', 'Resultado', [['', 'Escolha'], ['sim', 'Satisfatório'], ['nao', 'Não satisfatório']], '') : ''}
     ${e.av >= 3 ? '<label for="r-pt">Pontos da avaliação do afilhado (se o formulário tiver)</label><input type="number" id="r-pt" min="0" max="100" inputmode="numeric">' : ''}
     ${e.av === 2 ? sel('r-tst', 'Quem aplicou o teste de percepção de risco', [['', 'Escolha'], ['ArcelorMittal', 'ArcelorMittal'], ['Segurança da Previne', 'Segurança da Previne']], '') + '<div class="tip">O PO 0058 cita os dois em partes diferentes.</div>' : ''}
-    <label for="r-arq">Papel assinado (foto ou PDF)</label><input type="file" id="r-arq" accept="application/pdf,image/*"><ul class="docs">${e.docs.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    <label for="r-arq">Papel assinado (foto ou PDF)</label><input type="file" id="r-arq" accept="application/pdf,image/*"><div class="tip">${esc((e.pap || []).map(k => PP.modelo(k).nome).concat(e.docs).join(', '))}</div><label class="fi"><input type="checkbox" id="r-sp"><span>Anexar o papel depois</span></label>
     <label for="r-obs">Observação</label><textarea id="r-obs" rows="2"></textarea><label class="fi"><input type="checkbox" id="r-fi"><span>Já lançado no Fiori</span></label><button class="btn big primary" id="r-ok" type="button" style="margin-top:10px">Registrar etapa</button>`);
   $('#r-ok').onclick = async ev => {
     const d = $('#r-data').value, res = $('#r-res') && $('#r-res').value, tst = $('#r-tst') && $('#r-tst').value, fl = $('#r-arq').files[0];
     if (!d) return toast('Preencha a data.', 'bad'); if (d > hoje()) return toast('A data não pode ser futura.', 'bad');
     if (!LIVRE.test(e.id) && d < e.a) return toast('Esta etapa só pode ser feita a partir de ' + fmtD(e.a) + '.', 'bad');
-    if (e.av && !res) return toast('Escolha o resultado.', 'bad'); if (e.av === 2 && !tst) return toast('Informe quem aplicou o teste.', 'bad'); if (!fl) return toast('Anexe o papel assinado.', 'bad');
+    if (e.av && !res) return toast('Escolha o resultado.', 'bad'); if (e.av === 2 && !tst) return toast('Informe quem aplicou o teste.', 'bad'); if (!fl && !$('#r-sp').checked) return toast('Anexe o papel assinado ou marque que vai anexar depois.', 'bad');
     const b = ev.target; b.disabled = true; b.textContent = 'Salvando…';
-    try { const arq = await guardaArq(fl, `apadrinhamento/${a.id}/${e.id}`), agora = new Date().toISOString();
-      const o = { data: d, por: MEU, em: agora, arq, arqNome: str(fl.name), fiori: $('#r-fi').checked ? { em: hoje(), por: MEU } : null, obs: $('#r-obs').value.trim() }; if (e.av) o.res = res; if (tst) o.teste = tst; const pt = $('#r-pt') && $('#r-pt').value; if (pt) o.pontos = +pt;
+    try { const arq = fl ? await guardaArq(fl, `apadrinhamento/${a.id}/${e.id}`) : '', agora = new Date().toISOString();
+      const o = { data: d, por: MEU, em: agora, arq, arqNome: fl ? str(fl.name) : '', fiori: $('#r-fi').checked ? { em: hoje(), por: MEU } : null, obs: $('#r-obs').value.trim() }; if (e.av) o.res = res; if (tst) o.teste = tst; const pt = $('#r-pt') && $('#r-pt').value; if (pt) o.pontos = +pt;
       await db.doc('apadrinhamento/' + a.id).update({ ['et.' + e.id]: o }); a.et = Object.assign({}, a.et, { [e.id]: o }); toast('Etapa registrada.', 'ok'); fechar();
     } catch (x) { b.disabled = false; b.textContent = 'Registrar etapa'; handle(x); }
   };
@@ -259,15 +306,20 @@ const A = {
   filtro(b) { V.filtro = V.filtro === b.dataset.v ? '' : b.dataset.v; render(); },
   abre(b) { V.id = b.dataset.v; const a = reg(); V.tab = a && a.status !== 'andamento' ? 'enc' : 'nov'; render(); scrollTo(0, 0); },
   volta() { V.id = ''; render(); scrollTo(0, 0); },
-  novo(b) { const f = fId(b.dataset.v); F = { t: 'novo', fid: f ? f.id : '', nome: f ? f.nome : '', vin: 'fc', mot: 'adm', inicio: (f && f.admissao) || hoje(), exc: false, q: '', p: '', conf: false, local: '', obs: '' }; sheet(jNovo()); },
+  novo(b) { const f = fId(b.dataset.v); F = { t: 'novo', feitas: {}, fid: f ? f.id : '', nome: f ? f.nome : '', vin: 'fc', mot: 'adm', inicio: (f && f.admissao) || hoje(), exc: false, q: '', p: '', conf: false, local: '', obs: '' }; sheet(jNovo()); },
   pega(b) { F.p = b.dataset.v; F.conf = false; redesPad(); },
   async salva(b) {
     const f = F.fid && fId(F.fid); if (!f) return toast('Escolha o funcionário da lista.', 'bad'); if (!F.inicio) return toast('Preencha a data.', 'bad');
     if (andamento().some(a => a.fid === f.id)) return toast(f.nome + ' já está em apadrinhamento.', 'bad'); if (F.p === f.id) return toast('O padrinho não pode ser o próprio novato.', 'bad');
-    const m = R.motivo(F.mot); let pd = null; if (R.pedePadrinho(F.mot)) { pd = valPad(areaN()); if (!pd) return; } if (m.tipo === 'sf' && !F.local.trim()) return toast('Informe o responsável local.', 'bad');
-    const d = { v: 2, fid: f.id, nome: str(f.nome), funcao: str(f.funcao), area: areaDe(f), unidade: str(f.unidade), mot: F.mot, vin: F.vin, inicio: F.inicio, padrinhoId: pd ? pd.f.id : '', padrinho: pd ? str(pd.f.nome) : '', exc: !!(pd && F.exc), conf: pd ? pd.conf : null, local: m.tipo === 'sf' ? F.local.trim() : '', padHist: [], et: {}, acomp: [], obs: F.obs.trim(), status: 'andamento', criadoPor: MEU, criadoEm: new Date().toISOString() };
-    b.disabled = true; try { const r = db.collection('apadrinhamento').doc(); await r.set(d); V.id = r.id; V.tab = 'nov'; if (!D.ap.some(a => a.id === r.id)) D.ap.push(Object.assign({ id: r.id }, d)); toast('Novato cadastrado.', 'ok'); fechar(); scrollTo(0, 0); } catch (e) { b.disabled = false; handle(e); }
+    const m = R.motivo(F.mot); let pd = null; if (R.pedePadrinho(F.mot)) { pd = valPad(areaN()); if (!pd) return; } if (m.tipo === 'sf' && !F.local.trim()) return toast('Informe o responsável local.', 'bad'); const ft = valFeitas(); if (!ft) return;
+    const d = { v: 2, fid: f.id, nome: str(f.nome), funcao: str(f.funcao), area: areaDe(f), unidade: str(f.unidade), mot: F.mot, vin: F.vin, inicio: F.inicio, et: ft, padrinhoId: pd ? pd.f.id : '', padrinho: pd ? str(pd.f.nome) : '', exc: !!(pd && F.exc), conf: pd ? pd.conf : null, local: m.tipo === 'sf' ? F.local.trim() : '', padHist: [], acomp: [], obs: F.obs.trim(), status: 'andamento', criadoPor: MEU, criadoEm: new Date().toISOString() };
+    b.disabled = true; try { const r = db.collection('apadrinhamento').doc(); await r.set(d); if (f.fixoSpot === 'spot') db.doc('funcionarios/' + f.id).update({ fixoSpot: 'fixo' }).catch(() => {}); V.id = r.id; V.tab = 'nov'; if (!D.ap.some(a => a.id === r.id)) D.ap.push(Object.assign({ id: r.id }, d)); toast('Novato cadastrado.', 'ok'); fechar(); scrollTo(0, 0); } catch (e) { b.disabled = false; handle(e); }
   },
+  escolhe() { const a = reg(); F = { t: 'escolhe', fid: a.fid, exc: false, q: '', p: '', conf: false }; sheet(jEscolher()); },
+  async defPad(b) { const a = reg(), pd = valPad(areaBase(a)); if (!pd) return; b.disabled = true; const u = { padrinhoId: pd.f.id, padrinho: str(pd.f.nome), conf: pd.conf, exc: !!F.exc }; try { await refA().update(u); Object.assign(a, u); toast('Padrinho escolhido. O termo já sai completo.', 'ok'); fechar(); } catch (e) { b.disabled = false; handle(e); } },
+  papel(b) { return baixaPapel(b.dataset.v, reg(), b); }, papelB(b) { return baixaPapel(b.dataset.v, null, b); },
+  agendaT() { baixaAgenda(andamento().filter(novo).filter(passa), V.busca || 'Em andamento'); }, agenda1() { const a = reg(); baixaAgenda([a], a.nome); },
+  anexa(b) { const a = reg(), k = b.dataset.v, i = document.createElement('input'); i.type = 'file'; i.accept = 'application/pdf,image/*'; i.onchange = async () => { const fl = i.files[0]; if (!fl) return; b.disabled = true; b.textContent = 'Salvando…'; try { const arq = await guardaArq(fl, `apadrinhamento/${a.id}/${k}`); await refA().update({ ['et.' + k + '.arq']: arq, ['et.' + k + '.arqNome']: str(fl.name) }); Object.assign(a.et[k], { arq, arqNome: str(fl.name) }); toast('Papel anexado.', 'ok'); } catch (e) { handle(e); } render(); }; i.click(); },
   trocar() { const a = reg(); F = { t: 'trocar', fid: a.fid, atual: a.padrinhoId, exc: false, q: '', p: '', conf: false, tmot: 'Afastamento do padrinho' }; sheet(jTrocar()); },
   async troca(b) { const a = reg(), pd = valPad(areaBase(a)); if (!pd) return; const fl = $('#t-arq').files[0]; b.disabled = true;
     try { const arq = fl ? await guardaArq(fl, `apadrinhamento/${a.id}/troca`) : ''; const u = { padrinhoId: pd.f.id, padrinho: str(pd.f.nome), conf: pd.conf, exc: false, padHist: (a.padHist || []).concat([{ id: a.padrinhoId, nome: a.padrinho, ate: hoje(), motivo: F.tmot, por: MEU, arq }]) }; await refA().update(u); Object.assign(a, u); toast('Padrinho trocado.', 'ok'); fechar(); } catch (e) { b.disabled = false; handle(e); } },
@@ -291,17 +343,19 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const i = e.target.id, v = e.target.value;
+  if (i === 'buscag') { V.busca = v; $('#ag').innerHTML = lAgenda(R.agenda(andamento().filter(novo).filter(passa), D.cfg, hoje())); return; }
   if (i === 'busca') { V.busca = v; $('#lst').innerHTML = lista(); }
   else if (i === 'bp') { clearTimeout(V.t); V.t = setTimeout(() => { V.bp = v; render(); const n = $('#bp'); n.focus(); n.setSelectionRange(v.length, v.length); }, 250); }
   else if (F && i === 'k-q') { F.q = v; redesPad(); } else if (F && i === 'k-obs') F.obs = v; else if (F && i === 'k-loc') F.local = v;
 });
 document.addEventListener('change', e => {
   const x = e.target, i = x.id;
-  if (x.dataset.a === 'fiori') return A.fiori(x);
+  if (x.dataset.a === 'fiori') return A.fiori(x); if (i === 'm-arq') return enviaModelos([...x.files]);
   if (x.dataset.cfg === 'avisos') return salvaCfg({ avisos: $$('[data-cfg="avisos"]').filter(c => c.checked).map(c => c.value) });
   if (i === 'cfg-fiori') return salvaCfg({ fiori: x.value }); if (i === 'cfg-tc2') return salvaCfg({ tc2: x.value });
   if (x.dataset.gest !== undefined) { const ar = x.dataset.gest, n = x.value.trim(), f = n && fDe(n); if (n && !f) return toast('Escolha o gestor da lista.', 'bad'); const u = f && usuarios().find(q => norm(q.nome) === norm(f.nome)); return salvaCfg({ gestores: (D.cfg.gestores || []).filter(g => norm(g.area) !== norm(ar)).concat(f ? [{ area: ar, nome: str(f.nome), fid: f.id, uid: u ? u.uid : '' }] : []) }); }
   if (!F) return;
+  const ft = x.dataset.ft || x.dataset.ftr || x.dataset.ftf; if (ft) { const q = F.feitas[ft] = F.feitas[ft] || {}; if (x.dataset.ft) q.data = x.value; else if (x.dataset.ftr) q.res = x.value; else q.fiori = x.checked; return; }
   if (i === 'k-conf') F.conf = x.checked;
   else if (i === 't-mot') F.tmot = x.value;
   else if (i === 'k-nome') { const f = fDe(x.value); F.nome = x.value; F.fid = f ? f.id : ''; if (f && f.admissao && F.mot === 'adm') F.inicio = f.admissao; F.p = ''; F.conf = false; redes(); }
@@ -312,10 +366,11 @@ document.addEventListener('change', e => {
 window.addEventListener('prev-voltar', e => { if (!$('#modal').hidden) { e.preventDefault(); fechar(); } else if (V.id) { e.preventDefault(); A.volta(); } });
 
 (async () => {
+  V.id = new URLSearchParams(location.search).get('id') || ''; if (!PP) return toast('Recarregue a página.', 'bad');
   db = await claude.use('db'); const B = window.__FB || {}; MEU = B.nome || ''; PODE = ['admin', 'gerente', 'gestao', 'tst', 'rh'].includes(B.papelGeral); CFG = ['admin', 'gestao'].includes(B.papelGeral);
   const re = () => { if ($('#modal').hidden && !(document.activeElement && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox' && $('#body').contains(document.activeElement))) render(); };
   db.collection('apadrinhamento').onSnapshot(s => { const L = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); D.cfg = L.find(x => x.id === '_cfg') || {}; D.ap = L.filter(x => x.id !== '_cfg'); D.prontoAp = true; re(); }, () => toast('Sem permissão para ver o apadrinhamento.', 'bad'));
-  db.cached('funcionarios', L => { D.func = L; re(); }, () => {});
+  db.cached('funcionarios', L => { D.func = L; re(); }, () => {}); db.doc('config/empresa').get().then(s => { D.emp = str(((s.exists && s.data()) || {}).nome); }, () => {});
   if (['admin', 'gerente', 'gestao', 'rh'].includes(B.papelGeral)) db.collection('advertencias').onSnapshot(s => { D.adv = s.docs.map(d => { const a = d.data(); return { fid: a.fid, data: a.data, motivo: a.motivo }; }); re(); }, () => { D.adv = null; });
   window.addEventListener('fb-users', re);
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; render();

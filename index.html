@@ -256,7 +256,7 @@ const EXTRA = [
   { cond: d => temModulo(d, 'treinamentos'), icone: '👷', nome: 'Portal do aluno', desc: 'Onde o funcionário entra com a matrícula para fazer os cursos on-line e assinar os padrões. Envie este link para a equipe.', href: 'aluno/', blank: true }
 ];
 let GRP = (location.hash.match(/^#g=(\w+)/) || [])[1] || '';
-const PENDS = { cert: [], doc: [], adm: [], aut: [], mat: [], emp: [], pra: [] };
+const PENDS = { pad: [], cert: [], doc: [], adm: [], aut: [], mat: [], emp: [], pra: [] };
 const PAPEIS = {
   admin: ['Administrador', 'Acesso total a todos os módulos, usuários e aprovações'],
   gerente: ['Gerente', 'Ferramentas & EPI: tudo, inclusive aprovar EPI caro ou fora da lista'],
@@ -296,7 +296,7 @@ function modsDisp(d) {
   return MODS.filter(m => temModulo(d, m.id)).concat(EXTRA.filter(m => m.cond(d)));
 }
 function bnMod(href) {
-  const n = { 'admissao/': PADM, 'treinamentos/': PEND + PPRA, 'ferramentas/': PAUT, 'documentos/': PDOC, 'matriz/': PMAT }[href] || 0;
+  const n = { 'admissao/': PADM, 'treinamentos/': PEND + PPRA, 'ferramentas/': PAUT, 'documentos/': PDOC, 'matriz/': PMAT, 'apadrinhamento/': PENDS.pad.length }[href] || 0;
   return n ? `<span class="bn">${n} aguardando você</span>` : '';
 }
 function cardMod(m) {
@@ -304,7 +304,7 @@ function cardMod(m) {
 }
 function renderAss() {
   const box = $('#p-ass'); if (!box) return;
-  const L = [];
+  const L = PENDS.pad.map(d => ({ ic: '🤝', t: 'Escolher o padrinho de ' + d.t, s: 'Apadrinhamento · ' + d.s, h: 'apadrinhamento/?id=' + encodeURIComponent(d.id), b: 'Escolher' }));
   if (PENDS.cert.length) L.push({ ic: '🎓', t: PENDS.cert.length + (PENDS.cert.length === 1 ? ' certificado aguardando' : ' certificados aguardando') + ' o seu de acordo', s: 'Treinamentos', h: 'treinamentos/#aprov' });
   PENDS.doc.forEach(d => L.push({ ic: '📁', t: 'Aprovar ' + d.t, s: 'Documentação · ' + d.s, h: 'documentos/#aprov' }));
   PENDS.adm.forEach(d => L.push({ ic: '🪪', t: 'De acordo na contratação de ' + d.t, s: 'Admissão · envio à contabilidade', h: 'admissao/?aprov=' + d.id }));
@@ -312,10 +312,10 @@ function renderAss() {
   PENDS.mat.forEach(m => L.push({ ic: '🧩', t: 'Aprovar a matriz de ' + m, s: 'Matriz por função · revisada', h: 'matriz/' }));
   (PENDS.pra || []).forEach(d => L.push({ ic: '🛠️', t: 'Houve a prática de ' + d.c + '? ' + d.t, s: 'Treinamentos · teoria concluída, falta o seu de acordo da prática', h: 'assinaturas/' }));
   if (PENDS.aut.length) L.push({ ic: '🧰', t: PENDS.aut.length + (PENDS.aut.length === 1 ? ' pedido de EPI ou ferramenta' : ' pedidos de EPI ou ferramenta') + ' aguardando autorização', s: 'Ferramentas & EPI', h: 'ferramentas/#painel' });
-  const n = PEND + PDOC + PADM + PAUT + PMAT + PEMP + PPRA;
+  const np = PENDS.pad.length, n = PEND + PDOC + PADM + PAUT + PMAT + PEMP + PPRA + np;
   box.hidden = false; box.className = 'assbox' + (n ? '' : ' ok');
-  box.innerHTML = n ? `<div class="ah"><span>✍️ Assinaturas pendentes</span><span class="n">${n}</span><a class="go" href="assinaturas/">Ver todas →</a></div>`
-      + L.slice(0, 6).map(x => `<a class="ai" href="${x.h}"><span style="font-size:18px">${x.ic}</span><span class="t">${esc(x.t)}<small>${esc(x.s)}</small></span><span class="btn sm primary">Assinar</span></a>`).join('')
+  box.innerHTML = n ? `<div class="ah"><span>${np ? '📌 Pendências' : '✍️ Assinaturas pendentes'}</span><span class="n">${n}</span><a class="go" href="${np && np === n ? 'apadrinhamento/' : 'assinaturas/'}">${np && np < n ? 'Ver assinaturas →' : 'Ver todas →'}</a></div>`
+      + L.slice(0, 6).map(x => `<a class="ai" href="${x.h}"><span style="font-size:18px">${x.ic}</span><span class="t">${esc(x.t)}<small>${esc(x.s)}</small></span><span class="btn sm primary">${x.b || 'Assinar'}</span></a>`).join('')
       + (L.length > 6 ? `<a class="ai" href="assinaturas/"><span class="t">e mais ${L.length - 6}…</span></a>` : '')
     : `<div class="ah" style="font-weight:600"><span>✍️ Nenhuma assinatura pendente</span><a class="go" href="assinaturas/">Assinaturas e histórico →</a></div>`;
 }
@@ -437,6 +437,9 @@ function renderUsers() {
     db.collection('matriculas').onSnapshot(q => { MA = q.docs.map(x => Object.assign({ id: x.id }, x.data())); upd(); }, () => {}); }
   /* matriz por função revisada esperando o Administrador */
   if (F.perfil && F.perfil.papel === 'admin') db.collection('matriz_funcao').where('status', '==', 'revisada').onSnapshot(q => { PENDS.mat = q.docs.map(x => str(x.data().funcao || x.id)); PMAT = PENDS.mat.length; renderMods(); }, () => {});
+  /* fixo contratado ainda sem padrinho (o registro nasce ao concluir a admissão) */
+  if (F.perfil && ['admin', 'gerente', 'gestao', 'tst', 'rh'].includes(F.perfil.papel)) db.collection('apadrinhamento').where('status', '==', 'andamento').onSnapshot(q => {
+    PENDS.pad = q.docs.map(x => Object.assign({ id: x.id }, x.data())).filter(a => a.origem === 'contratacao' && !a.padrinhoId).map(a => ({ id: a.id, t: str(a.nome), s: 'fixo, na área desde ' + str(a.inicio).split('-').reverse().join('/') })); renderMods(); }, () => {});
   /* pedidos de EPI ou ferramenta fora do previsto: quem aprova é Administrador ou Gerente */
   if (F.perfil && ['admin', 'gerente'].includes(F.perfil.papel)) { let SOL = [], DEC = new Set();
     const upd = () => { const L = SOL.filter(x => !DEC.has(x.id)); PAUT = L.length; PENDS.aut = L; renderMods(); };

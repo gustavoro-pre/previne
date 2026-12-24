@@ -210,6 +210,9 @@ details.card{padding:0 14px}details.card summary{min-height:44px;display:flex;al
 .av{border-radius:10px;padding:9px 12px;font-size:13.5px;margin-top:10px}.av.bad{background:var(--bad-bg);color:var(--bad)}.av.warn{background:var(--warn-bg);color:#6b4300}.av.info{background:var(--info-bg);color:#1f4a7d}
 .fi{display:flex;align-items:center;gap:10px;min-height:44px;margin:0;color:var(--ink);font-size:14.5px;cursor:pointer}
 .docs{margin:8px 0 0;padding-left:18px;font-size:13.5px}.docs li{margin:2px 0}
+.pap{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line,#e4e7ec)}.pap .main{flex:1;min-width:0}.pap .btn,.pap .badge{flex:none}
+.dd{flex:none;width:44px;text-align:center;line-height:1.1}.dd b{display:block;font-size:20px}.dd span{font-size:12px;color:var(--muted)}
+.ft{padding:6px 0;border-top:1px solid var(--line,#e4e7ec)}.ft:first-child{border-top:0}.ft>label{margin-top:0}.fl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.fl input[type=date]{flex:1 1 140px;width:auto}.fl select{flex:1 1 140px;width:auto}
 .tl{list-style:none;margin:0;padding:0}.tl>li{position:relative;padding:0 0 12px 32px}.tl .card{margin:0}
 .tl>li::before{content:"";position:absolute;left:10px;top:20px;bottom:-14px;width:2px;background:#cfd4dc}.tl>li:last-child::before{display:none}
 .dot{position:absolute;left:0;top:14px;width:22px;height:22px;border-radius:50%;background:#fff;border:2px solid #aab2bf;display:grid;place-items:center}.dot svg{width:12px;height:12px}
@@ -245,7 +248,8 @@ window.claude = { use: n => new Promise(r => { const go = () => window.__fbUse ?
 </script>
 <script type="module" src="../fb.js"></script>
 <script src="../rel.js?v=4" defer></script>
-<script src="regras.js?v=1" defer></script>
-<script src="apad.js?v=3" defer></script>
+<script src="regras.js?v=2" defer></script>
+<script src="papeis.js?v=1" defer></script>
+<script src="apad.js?v=4" defer></script>
 </body>
 </html>

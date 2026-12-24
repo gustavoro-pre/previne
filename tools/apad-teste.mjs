@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const R = createRequire(import.meta.url)('../apadrinhamento/regras.js');
-const reg = (mot, inicio, et = {}) => ({ id: 'x', nome: 'Ari Exemplo', status: 'andamento', mot, inicio, et }); const ok = (data, x = {}) => ({ data, fiori: { em: data }, ...x });
+const reg = (mot, inicio, et = {}) => ({ id: 'x', nome: 'Ari Exemplo', status: 'andamento', mot, inicio, et, padrinhoId: 'p1', padrinho: 'Rui Modelo' }); const ok = (data, x = {}) => ({ data, fiori: { em: data }, ...x });
 const de = (r, id, cfg) => R.tarefas(r, cfg).find(e => e.id === id);
 const T = (n, f) => { f(); console.log('✓ ' + n); };
 T('semanas viram datas', () => { const r = reg('adm', '2026-11-16'); assert.deepEqual([de(r, 'av1').a, de(r, 'av1').b], ['2026-12-14', '2026-12-20']); assert.equal(de(r, 'car').a, '2026-12-21'); assert.equal(de(r, 'av2').a, '2027-02-08'); assert.equal(de(r, 'av3').a, '2027-03-08'); assert.deepEqual([de(r, 'av4').a, de(r, 'av4').b], ['2027-10-16', '2027-11-15']); assert.equal(de(r, 'rit').a, '2027-11-16'); });
@@ -18,4 +18,10 @@ T('critérios do padrinho', () => { assert.deepEqual(P({}), { bloqueia: [], conf
   assert.equal(P({ vencidos: ['NR-10'] }).bloqueia.length, 1); assert.equal(P({ faltam: ['NR-10'] }).bloqueia.length, 0); assert.equal(P({ afilhados: 3 }).bloqueia.length, 1); assert.equal(P({ afilhados: 3, ja: true }).bloqueia.length, 0); assert.equal(P({ situacao: 'Férias' }).bloqueia.length, 1); assert.equal(P({ afIni: '2026-12-01', afFim: '2026-12-10' }).bloqueia.length, 0); });
 T('afastamento do padrinho', () => { assert.match(R.trocaPor('2026-12-14', '2026-12-20'), /e-mail/); assert.match(R.trocaPor('2026-12-14', '2026-12-24'), /termo provisório/); });
 T('completo exige avaliação satisfatória', () => { const et = Object.fromEntries(R.tarefas(reg('mfa', '2026-11-30')).map(e => [e.id, ok('2026-12-30')])); assert.ok(R.completo(reg('mfa', '2026-11-30', et), {})); et.av1.res = 'nao'; assert.ok(!R.completo(reg('mfa', '2026-11-30', et), {})); });
+T('fixo contratado nasce sem padrinho e vira pendência', () => { const r = { id: R.idAdm('t1'), ...R.daAdmissao({ id: 't1', nome: 'Jaci Exemplo', funcao: 'SOLDADOR', area: 'GACI', subarea: 'ACIARIA', unidade: 'Resende' }, 'n5', '2026-12-21', 'Usuário Exemplo', '2026-12-21T12:00:00Z') };
+  assert.equal(r.id, 'adm_t1'); assert.equal(r.area, 'GACI / ACIARIA'); assert.ok(R.semPadrinho(r)); assert.match(R.fase(r, {}, '2026-12-23')[0], /Falta escolher/); assert.equal(R.geral(r, {}, '2026-12-23'), 'bad'); assert.equal(R.avisos(r, {}, '2026-12-23')[0].tipo, 'sempad');
+  r.padrinhoId = 'p1'; assert.ok(!R.avisos(r, {}, '2026-12-23').some(a => a.tipo === 'sempad')); });
+T('agenda separa atrasado, próximos dias e meses', () => { const r = reg('adm', '2026-11-16', { ini: ok('2026-11-16'), tre: ok('2026-12-04') }), G = R.agenda([r], {}, '2026-12-23'); assert.equal(G[0].g, 'Atrasado'); assert.equal(G[0].L[0].e.id, 'av1'); assert.ok(G.some(g => g.g === 'Março de 2027' && g.L.some(i => i.e.id === 'av3'))); assert.equal(G.at(-1).g, 'Prazo a confirmar'); assert.equal(G.flatMap(g => g.L).length, R.tarefas(r, {}).length - 2); });
+const PP = createRequire(import.meta.url)('../apadrinhamento/papeis.js');
+T('cada etapa só cita formulário que existe', () => { R.MOTIVOS.forEach(m => R.tarefas(reg(m.id, '2026-11-16')).forEach(e => (e.pap || []).forEach(k => assert.ok(PP.modelo(k), k)))); assert.equal(PP.qual('previne-apad termo', 'x.pdf'), 'termo'); assert.equal(PP.qual('', 'Checklist de Avaliação.pdf'), 'avaliacao'); assert.equal(PP.qual('', 'foto.pdf'), ''); });
 console.log('Contas do apadrinhamento conferidas.');

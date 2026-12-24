@@ -418,7 +418,7 @@ function envBadge(a) {
 function cardAdm(a) {
   const d = diasMob(a), ds = ADM.docsSt(a); const foto = ((a.cand || {}).docs || {}).foto; const th = foto && foto[0] && foto[0].thumb;
   return `<div class="card adm" data-open="${esc(a.id)}"><div style="display:flex;gap:12px;align-items:flex-start">${th ? `<img class="foto" src="${th}" alt="">` : ''}
-    <div style="flex:1;min-width:0"><b>${esc(a.nome)}</b><div class="t2">${a.vinculo === 'PJ' ? '<span class="badge b-warn">PJ</span> ' : ''}${esc(a.funcao || '')}${a.area ? ' · ' + esc(a.area) : ''}${a.subarea ? ' → ' + esc(a.subarea) : ''}${a.pedidoCad ? ' · <b>Pedido ' + esc(a.pedidoCad) + '</b>' : ''}</div>
+    <div style="flex:1;min-width:0"><b>${esc(a.nome)}</b><div class="t2">${a.vinculo === 'PJ' ? '<span class="badge b-warn">PJ</span> ' : ''}${FIXO[a.fixoSpot] ? `<span class="badge ${a.fixoSpot === 'fixo' ? 'b-info' : 'b-mut'}">${FIXO[a.fixoSpot]}</span> ` : ''}${esc(a.funcao || '')}${a.area ? ' · ' + esc(a.area) : ''}${a.subarea ? ' → ' + esc(a.subarea) : ''}${a.pedidoCad ? ' · <b>Pedido ' + esc(a.pedidoCad) + '</b>' : ''}</div>
     <div class="t2">Aberto em ${fmtD(a.abertoEm)}${(a.cand || {}).em ? ' · candidato mexeu em ' + fmtD(a.cand.em) : ' · candidato ainda não abriu o link'}${ds.pendRev.length && a.status === 'aberto' ? ` · <b style="color:var(--info)">${ds.pendRev.length} doc(s) para conferir</b>` : ''}</div></div>
     <div style="text-align:right"><div class="dias ${d > PRAZO ? 'bad' : ''}">${d}d</div><div class="t2">${fimMob(a) ? 'mobilizado' : 'mobilização'}</div>${precisaJust(a) && a.status === 'aberto' ? '<span class="badge b-bad">Justificar</span>' : ''}${(a.envios || []).some(x => x.status === 'aprovacao') ? '<span class="badge b-bad">Aguardando de acordo</span>' : ''}${envBadge(a)}${sepBadge(a)}</div></div>${pills(a)}</div>`;
 }
@@ -460,6 +460,9 @@ function rConc() {
 }
 function optAreas(sel) { return `<option value="">—</option>` + D.areas.map(a => `<option value="${esc(a.id)}" ${sel === a.id ? 'selected' : ''}>${esc(a.nome)}</option>`).join(''); }
 function optSubs(areaId, sel) { const a = areaBy(areaId); return `<option value="">—</option>` + ((a && a.subs) || []).map(s => `<option value="${esc(s.id)}" ${sel === s.id ? 'selected' : ''}>${esc(s.nome)}</option>`).join(''); }
+/* fixo ou spot na ArcelorMittal: o fixo entra sozinho no Apadrinhamento quando a admissão é concluída */
+const FIXO = { fixo: 'Fixo', spot: 'Spot' };
+const selFixo = (id, v, ro) => `<select id="${id}" ${ro || ''}><option value="">Escolha…</option>${Object.entries(FIXO).map(([k, t]) => `<option value="${k}" ${v === k ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
 function rNova() {
   if (!PODE) { $('#body').innerHTML = '<div class="ro-banner">Seu perfil só consulta.</div>'; return; }
   $('#body').innerHTML = `<div class="card"><p class="ct">Abrir admissão</p><p class="cs">O candidato recebe um link para preencher os dados e mandar os documentos. Função, salário e área ficam só com o RH.</p>
@@ -469,7 +472,8 @@ function rNova() {
     <div class="grid3"><div${VS() ? '' : ' hidden'}><label for="n-sal">Salário (R$)</label><input id="n-sal" inputmode="decimal"></div><div><label class="req" for="n-area">Área</label><select id="n-area">${optAreas('')}</select></div><div><label for="n-sub" style="display:flex;justify-content:space-between;align-items:center">Sub-área ${PODE ? '<button class="link" id="n-subn" type="button" style="font-size:12px">+ nova sub-área</button>' : ''}</label><select id="n-sub">${optSubs('')}</select></div></div>
     <div class="grid3"><div><label for="n-un">Unidade</label><input id="n-un" placeholder="Ex.: Barra Mansa"></div><div><label for="n-ped">Cadastro / pedido (Fiori)</label><input id="n-ped" list="n-pedl" placeholder="Pedido em que será cadastrado"><datalist id="n-pedl">${[...new Set(D.func.map(f => str(f.pedidoCad).trim()).filter(Boolean))].sort().map(x => `<option value="${esc(x)}">`).join('')}</datalist></div><div><label for="n-int">Previsão de integração</label><input type="date" id="n-int" value="${addDays(PRAZO - 1)}"></div><div><label for="n-alt">Trabalho em altura</label><select id="n-alt"><option value="">Não</option><option value="1">Sim</option></select></div><div><label for="n-que">Trabalho a quente (NR-34)</label><select id="n-que"><option value="">Não</option><option value="1">Sim</option></select></div></div>
     <div class="grid3"><div><label class="req" for="n-adc">Adicional</label><select id="n-adc"><option value="">Escolha…</option>${['Sem adicional', 'Com insalubridade', 'Com periculosidade'].map(o => `<option>${o}</option>`).join('')}</select></div></div>
-    <div class="grid3"><div><label for="n-vin">Vínculo</label><select id="n-vin"><option value="CLT">CLT</option><option value="PJ">PJ (prestador de serviço)</option></select></div></div>
+    <div class="grid3"><div><label for="n-vin">Vínculo</label><select id="n-vin"><option value="CLT">CLT</option><option value="PJ">PJ (prestador de serviço)</option></select></div><div><label class="req" for="n-fx">Na ArcelorMittal</label>${selFixo('n-fx', '')}</div></div>
+    <p class="note" style="margin:4px 0 0">Fixo: quando a admissão for concluída, o portal abre o apadrinhamento, com o termo, a agenda e a pendência para escolher o padrinho. Spot fica fora.</p>
     <label for="n-obs">Observação (só RH)</label><input id="n-obs">
     <p class="ct" style="margin-top:16px">Treinamentos admissionais (EaD)</p>${cursosPick(new Set(D.cfg.cursos || []), 'n')}
     <div class="actions"><button class="btn primary big" id="n-save">Abrir admissão e gerar link</button></div></div>`;
@@ -509,7 +513,7 @@ function cursosPick(sel, px, excluir) {
 /* funcionário "em admissão" (inativo) para o candidato ter acesso ao portal do aluno antes da contratação */
 async function garantirFunc(a) {
   let f = D.func.find(x => x.id === a.funcionarioId) || D.func.find(x => ADM.dig(x.cpf) === a.cpf && x.ativo === false);
-  const base = { nome: a.nome, cpf: a.cpf, pedidoCad: a.pedidoCad || '', funcao: a.funcao, area: a.area, areaId: a.areaId, subareaId: a.subareaId || '', subarea: a.subarea || '', subareas: a.subareaId ? [a.subareaId] : [], unidade: a.unidade || '', altura: !!a.altura, quente: !!a.quente, vinculo: a.vinculo || 'CLT', admissaoId: a.id };
+  const base = { nome: a.nome, cpf: a.cpf, pedidoCad: a.pedidoCad || '', funcao: a.funcao, area: a.area, areaId: a.areaId, subareaId: a.subareaId || '', subarea: a.subarea || '', subareas: a.subareaId ? [a.subareaId] : [], unidade: a.unidade || '', altura: !!a.altura, quente: !!a.quente, vinculo: a.vinculo || 'CLT', fixoSpot: a.fixoSpot || '', admissaoId: a.id };
   if (f) { await db.doc('funcionarios/' + f.id).update(Object.assign(base, { situacao: 'Em admissão', ativo: false })); return f.id; }
   const r = db.collection('funcionarios').doc(); await r.set(Object.assign(base, { matricula: '', situacao: 'Em admissão', ativo: false, criadoEm: new Date().toISOString() })); return r.id;
 }
@@ -534,7 +538,7 @@ async function aplicarVaga() {
     if (VS()) { const q = await db.doc('vagas_sal/' + vid).get().catch(() => null); if (q && q.exists) sal = q.data().salario; }
     V.tab = 'nova'; render(); window.__vagaSel = { id: vid, nome: v.nome || v.funcao || '' };
     const ar = D.areas.find(a => norm(a.nome) === norm(v.area)); $('#n-fun').value = str(v.funcao || v.nome); if (ar) { $('#n-area').value = ar.id; $('#n-sub').innerHTML = optSubs(ar.id); const sb = (ar.subs || []).find(x => norm(x.nome) === norm(v.subarea)); if (sb) $('#n-sub').value = sb.id; }
-    if (v.unidade) $('#n-un').value = v.unidade; if (v.pedidoCad && $('#n-ped')) $('#n-ped').value = v.pedidoCad; if (sal != null && $('#n-sal')) $('#n-sal').value = String(sal).replace('.', ',');
+    $('#n-fx').value = 'fixo'; if (v.unidade) $('#n-un').value = v.unidade; if (v.pedidoCad && $('#n-ped')) $('#n-ped').value = v.pedidoCad; if (sal != null && $('#n-sal')) $('#n-sal').value = String(sal).replace('.', ',');
     exigAtual(true); const cs = document.querySelector('#body .cs'); if (cs) cs.insertAdjacentHTML('afterend', `<p class="note" style="background:#eef4ff;padding:8px;border-radius:8px">Contratação para a vaga <b>${esc(window.__vagaSel.nome)}</b>: função, área, unidade${sal != null ? ' e salário' : ''} já vêm da vaga. Falta o candidato.</p>`);
   } catch (e) { toast('Não foi possível ler a vaga.', 'bad'); }
 }
@@ -551,6 +555,7 @@ function contratBox(a, ro) {
     ${passo('EPIs separados pelo almoxarifado', Object.values(sep.marc || {}).filter(v => v === 'ok').length > 0, (Object.values(sep.marc || {}).filter(v => v === 'ok').length ? Object.values(sep.marc).filter(v => v === 'ok').length + ' item(ns) separado(s)' : '') + (c.inicio ? ' · previsto até ' + fmtD(c.inicio) : ''))}
     <div class="grid2" style="margin-top:8px"><div><label for="c-ini">Início previsto do contratado</label><input type="date" id="c-ini" value="${esc(c.inicio || '')}" ${ro}></div>
     <div style="align-self:end">${ro ? '' : c.liberado ? '<button class="btn sm ghost" id="c-des" type="button">Cancelar liberação</button>' : `<button class="btn primary" id="c-ok" type="button">Pode contratar</button>`}</div></div>
+    <div class="grid2" style="margin-top:8px"><div><label for="c-fx">Na ArcelorMittal</label>${selFixo('c-fx', a.fixoSpot, ro)}</div><div style="align-self:end"><span class="t2" style="color:var(--muted)">${a.fixoSpot === 'fixo' ? 'Entra no apadrinhamento quando a admissão for concluída.' : a.fixoSpot === 'spot' ? 'Fica fora do apadrinhamento.' : 'Escolha antes de concluir a admissão.'}</span></div></div>
     <p class="note" style="margin:6px 0 0">Ao liberar, o almoxarifado e o TST recebem o aviso para separar os EPIs até a data prevista.</p></div>`;
 }
 async function contratSalvar(a, lib) {
@@ -569,7 +574,8 @@ async function criar() {
   const ar = areaBy(areaId), sid = $('#n-sub').value, sub = ((ar && ar.subs) || []).find(s => s.id === sid);
   const tk = ADM.rand(20); const agora = new Date().toISOString();
   if (!$('#n-adc').value) return toast('Marque o adicional: sem adicional, com insalubridade ou com periculosidade.', 'bad');
-  const a = { nome, cpf, telefone: tel, funcao, areaId, area: ar ? ar.nome : '', subareaId: sid, subarea: sub ? sub.nome : '', unidade: $('#n-un').value.trim(), pedidoCad: ($('#n-ped') ? $('#n-ped').value.trim() : ''), altura: $('#n-alt').value === '1', quente: !!$('#n-que') && $('#n-que').value === '1', adicional: $('#n-adc').value, vinculo: $('#n-vin').value,
+  if (!$('#n-fx').value) return toast('Marque se a pessoa é fixa ou spot na ArcelorMittal.', 'bad');
+  const a = { nome, cpf, telefone: tel, funcao, areaId, area: ar ? ar.nome : '', subareaId: sid, subarea: sub ? sub.nome : '', unidade: $('#n-un').value.trim(), pedidoCad: ($('#n-ped') ? $('#n-ped').value.trim() : ''), altura: $('#n-alt').value === '1', quente: !!$('#n-que') && $('#n-que').value === '1', adicional: $('#n-adc').value, vinculo: $('#n-vin').value, fixoSpot: $('#n-fx').value,
     status: 'aberto', abertoEm: agora, abertoPor: MEU, vagaId: (window.__vagaSel || {}).id || '', vagaNome: (window.__vagaSel || {}).nome || '', etapas: { integ: { agendada: $('#n-int').value, agendadaEm: $('#n-int').value ? agora.slice(0, 10) : '' } }, rev: {}, cand: { dados: {}, docs: {} }, obs: $('#n-obs').value.trim() };
   /* lê tudo do formulário ANTES de gravar: a gravação dispara o snapshot, que redesenha a tela e limpa os campos */
   const salTxt = $('#n-sal').value; const sal = numBR(salTxt); if (salTxt.trim() && sal == null) return toast('Salário inválido. Ex.: 2500,00', 'bad');
@@ -617,7 +623,7 @@ const aprovEmails = () => str((D.cfg || {}).aprovEmails).split(/[,;\s]+/).map(x 
 const podeAprovar = () => aprovEmails().includes(meuEmail());
 async function aprovarEnvio(a, id) {
   const x = (a.envios || []).find(y => y.id === id); if (!x) return;
-  if (!confirm(`Dar o de acordo para a contratação de ${a.nome} (${a.funcao})? O e-mail para a contabilidade sai ${new Date(x.quando) > new Date() ? 'em ' + fmtDH(x.quando) : 'em até 5 minutos'}.`)) return;
+  if (!confirm(`Dar o de acordo para a contratação de ${a.nome} (${a.funcao}${FIXO[a.fixoSpot] ? ', ' + FIXO[a.fixoSpot].toLowerCase() : ''})? O e-mail para a contabilidade sai ${new Date(x.quando) > new Date() ? 'em ' + fmtDH(x.quando) : 'em até 5 minutos'}.`)) return;
   const quem = str(((window.__FB || {}).perfil || {}).nome) || meuEmail(); const agora = new Date().toISOString(); const quando = new Date(x.quando) > new Date() ? x.quando : agora;
   const ap = { por: quem, email: meuEmail(), em: agora };
   try { toast('Registrando o de acordo e atualizando a ficha…');
@@ -871,7 +877,8 @@ async function detalhe(id, refresh) {
       if (a.funcionarioId) db.doc('funcionarios/' + a.funcionarioId).update({ situacao: 'Desistiu' }).catch(() => {});
       toast('Admissão cancelada.', 'ok'); fechar(); } catch (er) { toast('Não foi possível cancelar.', 'bad'); } }; }
   const af = $('#e-asof'); if (af) af.onclick = () => anexar(a, 'aso');
-  { const co = $('#c-ok'); if (co) co.onclick = () => contratSalvar(a, true); const cd = $('#c-des'); if (cd) cd.onclick = () => contratSalvar(a, false); const ci = $('#c-ini'); if (ci) ci.onchange = () => contratSalvar(a, null); }
+  { const co = $('#c-ok'); if (co) co.onclick = () => contratSalvar(a, true); const cd = $('#c-des'); if (cd) cd.onclick = () => contratSalvar(a, false); const ci = $('#c-ini'); if (ci) ci.onchange = () => contratSalvar(a, null);
+    const fx = $('#c-fx'); if (fx) fx.onchange = async () => { const v = fx.value; try { await db.doc('admissoes/' + a.id).update({ fixoSpot: v }); a.fixoSpot = v; toast(v ? 'Marcado como ' + FIXO[v].toLowerCase() + '.' : 'Marcação retirada.', 'ok'); fx.closest('.grid2').querySelector('.t2').textContent = v === 'fixo' ? 'Entra no apadrinhamento quando a admissão for concluída.' : v === 'spot' ? 'Fica fora do apadrinhamento.' : 'Escolha antes de concluir a admissão.'; } catch (e) { fx.value = a.fixoSpot || ''; toast('Não foi possível salvar.', 'bad'); } }; }
   const inf = $('#e-intf'); if (inf) inf.onclick = () => anexar(a, 'integ');
   /* as datas e escolhas das etapas salvam sozinhas ao mudar (o salário continua no botão Salvar) */
   $$('#sheet input[id^="e-"], #sheet select[id^="e-"], #sheet textarea[id^="e-"]').filter(x => !['e-sal'].includes(x.id) && !x.disabled).forEach(x => x.addEventListener('change', async () => { if (await salvarEtapas(a, true)) { SUJO = false; toast('Salvo.', 'ok'); } }));
@@ -969,23 +976,29 @@ async function concluir(a) {
     ${avisos.length ? `<div class="demo">Atenção: ${esc(avisos.join('; '))}. Dá para concluir assim mesmo e completar depois.</div>` : ''}
     ${outro ? `<div class="demo">Já existe funcionário com esse CPF (${esc(exist.nome)}, matrícula ${esc(exist.matricula || '—')}). O cadastro dele será atualizado e reativado.</div>` : ''}
     <div class="grid2"><div><label class="req" for="c-mat">Matrícula</label><input id="c-mat" value="${esc(exist && ADM.dig(exist.matricula) !== a.cpf ? exist.matricula || '' : '')}"></div><div><label class="req" for="c-adm">Data de admissão</label><input type="date" id="c-adm" value="${esc(e.integ.realizada || hoje())}"></div></div>
+    <div class="grid2"><div><label class="req" for="c-fxf">Na ArcelorMittal</label>${selFixo('c-fxf', a.fixoSpot)}</div><div id="c-dia-b"><label class="req" for="c-dia">Primeiro dia de trabalho na área</label><input type="date" id="c-dia" value="${esc((a.contrat || {}).inicio || e.integ.realizada || hoje())}"></div></div>
+    <p class="note" id="c-fxn"></p>
     <p class="note">Vai para o cadastro de funcionários: nome, CPF, função, área e sub-área, unidade, nascimento, tamanhos, contato, trabalho em altura, ASO e integração com as validades. Os documentos continuam guardados nesta admissão.</p>
     <div class="actions"><button class="btn primary big" id="c-go">Concluir e cadastrar</button></div>`);
   $('#c-x').onclick = () => detalhe(a.id);
+  const fxT = () => { const v = $('#c-fxf').value; $('#c-dia-b').hidden = v !== 'fixo'; $('#c-fxn').textContent = v === 'fixo' ? 'Ao concluir, abre o apadrinhamento: o termo fica pronto, a agenda conta a partir do primeiro dia na área e aparece a pendência para escolher o padrinho.' : v === 'spot' ? 'Spot não entra no apadrinhamento.' : ''; }; $('#c-fxf').onchange = fxT; fxT();
   $('#c-go').onclick = async () => {
     const mat = $('#c-mat').value.trim(), adm = $('#c-adm').value; if (!mat) return toast('Informe a matrícula.', 'bad'); if (!adm) return toast('Informe a data de admissão.', 'bad');
+    const fx = $('#c-fxf').value, dia = $('#c-dia').value; if (!fx) return toast('Marque se a pessoa é fixa ou spot na ArcelorMittal.', 'bad'); if (fx === 'fixo' && !dia) return toast('Informe o primeiro dia de trabalho na área.', 'bad');
     if (D.func.some(f => norm(f.matricula) === norm(mat) && (!exist || f.id !== exist.id))) return toast('Essa matrícula já é de outro funcionário.', 'bad');
     const b = $('#c-go'); b.disabled = true;
     const f = { nome: a.nome, matricula: mat, cpf: a.cpf, funcao: a.funcao, area: a.area, areaId: a.areaId, subareaId: a.subareaId || '', subarea: a.subarea || '', subareas: a.subareaId ? [a.subareaId] : [], unidade: a.unidade || '',
       admissao: adm, nascimento: dd.nascimento || '', sexo: dd.sexo || '', situacao: 'Trabalhando', tamCamisa: dd.tamCamisa || '', tamRoupa: dd.tamCamisa || '', tamCalca: dd.tamCalca || '', tamCalcado: dd.tamCalcado || '',
-      telefone: dd.telefone || a.telefone, email: dd.email || '', altura: !!a.altura, quente: !!a.quente, pedidoCad: a.pedidoCad || '', adicional: a.adicional || '', vinculo: a.vinculo || 'CLT', ativo: true, admissaoId: a.id,
+      telefone: dd.telefone || a.telefone, email: dd.email || '', altura: !!a.altura, quente: !!a.quente, pedidoCad: a.pedidoCad || '', adicional: a.adicional || '', vinculo: a.vinculo || 'CLT', fixoSpot: fx, ativo: true, admissaoId: a.id,
       asoData: e.aso.data || '', asoValidade: e.aso.validade || '', integracaoData: e.integ.realizada || '', integracaoValidade: '' };
     try {
       let fid; if (exist) { fid = exist.id; await db.doc('funcionarios/' + fid).update(f); } else { const r = db.collection('funcionarios').doc(); fid = r.id; await r.set(Object.assign({ criadoEm: new Date().toISOString() }, f)); }
       /* a matrícula passa a valer como login do portal do aluno, além do CPF */
       if ((a.trein || {}).senha) { try { const l = await db.doc('login/' + a.cpf).get(); const k = norm(mat).replace(/[^a-z0-9]/g, ''); if (l.exists && k && k !== a.cpf) await db.doc('login/' + k).set(Object.assign({}, l.data(), { funcionarioId: fid })); } catch (er) {} }
-      await db.doc('admissoes/' + a.id).update({ status: 'concluido', concluidoEm: new Date().toISOString(), concluidoPor: MEU, funcionarioId: fid, matricula: mat, admissao: adm, mobDias: diasEntre(a.abertoEm, e.integ.realizada || hoje()) });
-      toast('Admissão concluída e funcionário cadastrado.', 'ok'); fechar();
+      await db.doc('admissoes/' + a.id).update({ status: 'concluido', concluidoEm: new Date().toISOString(), concluidoPor: MEU, funcionarioId: fid, matricula: mat, admissao: adm, fixoSpot: fx, mobDias: diasEntre(a.abertoEm, e.integ.realizada || hoje()) });
+      let apad = ''; if (fx === 'fixo') { try { const R = window.APR, p = 'apadrinhamento/' + R.idAdm(a.id), ja = await db.doc(p).get(); if (!ja.exists) await db.doc(p).set(R.daAdmissao(a, fid, dia, MEU, new Date().toISOString())); apad = ' Apadrinhamento aberto: falta escolher o padrinho.'; }
+        catch (er) { console.warn('apadrinhamento', er); fechar(); return toast('Admissão concluída, mas o apadrinhamento não abriu. Cadastre a pessoa em Apadrinhamento.', 'bad'); } }
+      toast('Admissão concluída e funcionário cadastrado.' + apad, 'ok'); fechar();
     } catch (er) { b.disabled = false; toast('Não foi possível concluir: ' + ((er && er.message) || er), 'bad'); }
   };
 }

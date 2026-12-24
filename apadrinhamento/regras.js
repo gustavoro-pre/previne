@@ -29,21 +29,21 @@
     { id: 'tmp', nome: 'Temporário efetivado, mesma função e área', bv: 'Sim', tipo: 'cheio' },
     { id: 'sf', nome: 'Transferência entre Barra Mansa e Resende', bv: 'Interno', tipo: 'sf' }];
   const VINCULOS = [
-    { id: 'fc', nome: 'Fixo, faz atividade crítica', dentro: true },
+    { id: 'fc', nome: 'Fixo', dentro: true },
     { id: 'to', nome: 'Temporário, em atividade operacional', dentro: true },
-    { id: 'fn', nome: 'Fixo, sem atividade crítica', dentro: false },
-    { id: 'mv', nome: 'Móvel (spot)', dentro: false }];
+    { id: 'mv', nome: 'Spot', dentro: false }];
   const motivo = id => MOTIVOS.find(m => m.id === id) || MOTIVOS[0];
   const pedePadrinho = id => ['cheio', 'mes'].includes(motivo(id).tipo);
+  const semPadrinho = r => pedePadrinho(r.mot) && !r.padrinhoId;
 
-  /* etapas: { id, t, a: abre, b: prazo ('' = sem prazo), quem, docs, av: nº da avaliação, nota } · fases (só informam): { fase:true, t, a, b } */
+  /* etapas: { id, t, a: abre, b: prazo ('' = sem prazo), quem, docs (o que juntar), pap (formulários para baixar, de papeis.js), av: nº da avaliação, nota } · fases (só informam): { fase:true, t, a, b } */
   function etapas(r, cfg) {
     const e = r.inicio, m = motivo(r.mot), et = r.et || {}; cfg = cfg || {};
     if (!/^\d{4}-\d{2}-\d{2}$/.test(str(e))) return [];
     const GP = 'Gestor imediato e padrinho', GI = 'Gestor imediato lança a evidência', PV = 'O padrão não diz quem faz';
-    const ini = { id: 'ini', t: 'Início do apadrinhamento', a: e, b: e, quem: 'RH preenche e entrega; o padrinho assina o termo', docs: (m.bv === 'Sim' ? ['Boas-vindas'] : []).concat(['Termo de compromisso (Anexo 1)', 'Checklist de orientação aberto (Anexo 2)', 'Carteirinha entregue ao padrinho (Anexo 3)', 'Adesivo “Em treinamento” no capacete']) };
+    const ini = { id: 'ini', t: 'Início do apadrinhamento', a: e, b: e, quem: 'RH preenche e entrega; o padrinho assina o termo', docs: (m.bv === 'Sim' ? ['Boas-vindas'] : []).concat(['Adesivo “Em treinamento” no capacete']), pap: ['termo', 'checklist', 'carteirinha'] };
     const tre = { id: 'tre', t: 'Treinamentos da função', a: e, b: addDias(e, 20), quem: GI, docs: ['Padrões operacionais', 'Segurança, legais e obrigatórios'] };
-    const av1 = { id: 'av1', av: 1, t: '1ª avaliação', a: addDias(e, 28), b: addDias(e, 28 + JANELA), quem: GP, docs: ['Checklist de orientação (Anexo 2)'] };
+    const av1 = { id: 'av1', av: 1, t: '1ª avaliação', a: addDias(e, 28), b: addDias(e, 28 + JANELA), quem: GP, docs: [], pap: ['checklist'] };
     if (m.tipo === 'ret') return [
       { id: 's8', t: 'Boas-vindas de segurança (8 h)', a: e, b: e, quem: PV, docs: ['Registro das 8 horas'] },
       { id: 'tre', t: 'Treinamento nos padrões da função', a: e, b: '', quem: PV, docs: ['Padrões operacionais da função'], nota: 'O padrão não dá prazo.' }];
@@ -69,11 +69,11 @@
       { id: 'car', t: 'Carteira de autorização', a: addDias(e, 35), b: addDias(e, 35 + JANELA), quem: 'Gestor imediato, saúde ocupacional e segurança aprovam', docs: ['Carteira para atividades críticas'] },
       { fase: true, t: 'Semanas 6 a 8: atividade crítica, com supervisão integral', a: addDias(e, 35), b: addDias(e, 55) },
       { fase: true, t: 'Semanas 9 a 12: supervisão no início e no fim do turno', a: addDias(e, 56), b: addDias(e, 83) },
-      { id: 'av2', av: 2, t: '2ª avaliação', a: addDias(e, 84), b: addDias(e, 84 + JANELA), quem: GP, docs: ['Checklist de orientação (Anexo 2)', 'Teste de percepção de risco', 'Cópia ao SESMT ou, sem SESMT, ao RH'] },
+      { id: 'av2', av: 2, t: '2ª avaliação', a: addDias(e, 84), b: addDias(e, 84 + JANELA), quem: GP, docs: ['Cópia ao SESMT ou, sem SESMT, ao RH'], pap: ['checklist', 'percepcao'] },
       { fase: true, t: 'Semanas 13 a 52: monitorado pelo padrinho e pela liderança', a: addDias(e, 84), b: addDias(addMeses(e, 12), -1) },
-      { id: 'av3', av: 3, t: '3ª avaliação', a: addDias(e, 112), b: addDias(e, 112 + JANELA), quem: GP, docs: ['Checklist de orientação (Anexo 2)', 'Avaliação do afilhado (Anexo 4)'] },
+      { id: 'av3', av: 3, t: '3ª avaliação', a: addDias(e, 112), b: addDias(e, 112 + JANELA), quem: GP, docs: [], pap: ['checklist', 'avaliacao'] },
       tc2,
-      { id: 'av4', av: 4, t: '4ª avaliação (final)', a: addMeses(e, 11), b: addDias(addMeses(e, 12), -1), quem: GP, docs: ['Checklist de orientação (Anexo 2)', 'Avaliação do afilhado (Anexo 4)'] },
+      { id: 'av4', av: 4, t: '4ª avaliação (final)', a: addMeses(e, 11), b: addDias(addMeses(e, 12), -1), quem: GP, docs: [], pap: ['checklist', 'avaliacao'] },
       { id: 'rit', t: 'Ritual de passagem', a: addMeses(e, 12), b: '', quem: 'RH marca a data', docs: ['Retirada do adesivo', 'Documentação encerrada'], nota: 'Só depois de 12 meses e com a avaliação final satisfatória. O padrão não dá prazo.' }];
   }
   const tarefas = (r, cfg) => etapas(r, cfg).filter(e => !e.fase);
@@ -94,7 +94,7 @@
   }
   const completo = (r, cfg) => { const t = tarefas(r, cfg); return t.length > 0 && t.every(e => feita(r, e.id) && feita(r, e.id).res !== 'nao'); };
   /* bad (vencido) | warn (chegando) | ok | fim */
-  function geral(r, cfg, hoje) { const L = tarefas(r, cfg).filter(e => !feita(r, e.id)); if (!L.length) return 'fim'; const k = L.map(e => situacao(e, r, hoje).k); return k.includes('bad') ? 'bad' : k.includes('warn') ? 'warn' : 'ok'; }
+  function geral(r, cfg, hoje) { if (semPadrinho(r)) return r.inicio <= hoje ? 'bad' : 'warn'; const L = tarefas(r, cfg).filter(e => !feita(r, e.id)); if (!L.length) return 'fim'; const k = L.map(e => situacao(e, r, hoje).k); return k.includes('bad') ? 'bad' : k.includes('warn') ? 'warn' : 'ok'; }
   const semFiori = (r, cfg) => tarefas(r, cfg).filter(e => feita(r, e.id) && !feita(r, e.id).fiori);
   const semana = (r, hoje) => Math.floor(dif(r.inicio, hoje) / 7) + 1;
   const guardarAte = r => addMeses(r.inicio, 24);
@@ -102,7 +102,8 @@
   function fase(r, cfg, hoje) {
     const m = motivo(r.mot), w = semana(r, hoje), ok = id => { const o = feita(r, id); return !!o && o.res !== 'nao'; };
     if (completo(r, cfg)) return ['Todas as etapas registradas', 'Já dá para encerrar o apadrinhamento.'];
-    if (w < 1) return ['Ainda não começou', 'Início em ' + fmt(r.inicio) + '.'];
+    if (w < 1) return ['Ainda não começou', 'Início em ' + fmt(r.inicio) + '.' + (semPadrinho(r) ? ' Falta escolher o padrinho.' : '')];
+    if (semPadrinho(r)) return ['Falta escolher o padrinho', 'Sem padrinho, o novato não começa a acompanhar atividade.'];
     if (m.tipo === 'ret') return ['Falta concluir os treinamentos', 'Este motivo não pede padrinho.'];
     if (m.tipo === 'sf') return ok('car') ? ['Carteira entregue', 'Faltam as auditorias de piso ou as boas-vindas.'] : w < 2 ? ['Trabalha acompanhado do responsável local', 'Sem atividade crítica até a carteira.'] : ['Falta a carteira para atividade crítica', 'A 1ª semana acompanhada terminou em ' + fmt(addDias(r.inicio, 6)) + '.'];
     if (m.tipo === 'mes') return hoje < addMeses(r.inicio, 1) || !ok('tre') ? ['Acompanhamento integral do padrinho', hoje < addMeses(r.inicio, 1) ? 'Vai até ' + fmt(addDias(addMeses(r.inicio, 1), -1)) + '.' : 'Os treinamentos ainda não foram registrados.'] : ['O mês de acompanhamento terminou', 'Falta registrar a avaliação.'];
@@ -150,6 +151,7 @@
   /* avisos das etapas de um registro */
   function avisos(r, cfg, hoje) {
     const L = []; if (r.status !== 'andamento' || !r.mot) return L;
+    if (semPadrinho(r)) L.push({ o: -1, k: r.inicio <= hoje ? 'bad' : 'warn', tipo: 'sempad', t: `Escolher o padrinho de ${r.nome}`, x: `${r.inicio <= hoje ? 'Entrou' : 'Entra'} em ${fmt(r.inicio)}. O termo sai completo quando o padrinho é escolhido.`, id: r.id });
     tarefas(r, cfg).forEach(e => { const s = situacao(e, r, hoje);
       if (feita(r, e.id)) { if (feita(r, e.id).res === 'nao') L.push({ o: 1, k: 'bad', tipo: 'nao', t: `${e.t} de ${r.nome}: não satisfatória`, x: e.id === 'av4' ? 'O gestor imediato e o gestor do contrato definem o que fazer.' : 'Definir o reforço e refazer a avaliação.', id: r.id, e: e.id }); return; }
       if (s.k === 'bad') L.push({ o: 0, k: 'bad', tipo: 'venceu', t: `${e.t} de ${r.nome} venceu em ${fmt(e.b)}`, x: e.quem + '.', id: r.id, e: e.id, d: s.d });
@@ -157,6 +159,20 @@
     const sf = semFiori(r, cfg); if (sf.length) L.push({ o: 4, k: 'info', tipo: 'fiori', t: 'Falta lançar no Fiori: ' + r.nome, x: sf.map(e => e.t).join(', ') + '.', id: r.id });
     return L;
   }
-  const API = { AVISO, MOTIVOS, VINCULOS, motivo, pedePadrinho, etapas, tarefas, situacao, proxima, completo, geral, semFiori, semana, guardarAte, fase, padrinho, trocaPor, avisos, addDias, addMeses, dif, fmt };
+  /* agenda: o que falta fazer, por data. Junta todos os novatos (ou só um) */
+  function agenda(regs, cfg, hoje) {
+    const L = []; regs.filter(r => r.status === 'andamento' && r.mot).forEach(r => {
+      if (semPadrinho(r)) L.push({ r, e: null, t: 'Escolher o padrinho', d: r.inicio, s: r.inicio <= hoje ? { k: 'bad', l: 'Pendente' } : { k: 'warn', l: 'Pendente' } });
+      tarefas(r, cfg).filter(e => !feita(r, e.id)).forEach(e => L.push({ r, e, t: e.t, d: e.b || e.a, sem: !e.b, s: situacao(e, r, hoje) })); });
+    const grupo = i => { if (i.sem) return i.e.aConfirmar ? 'Prazo a confirmar' : i.d <= hoje ? 'Sem prazo no padrão' : mes(i.d); const n = dif(hoje, i.d); return n < 0 || (!i.e && i.s.k === 'bad') ? 'Atrasado' : n <= 7 ? 'Próximos 7 dias' : mes(i.d); };
+    const ord = i => { const g = grupo(i); return g === 'Atrasado' ? '0' + i.d : g === 'Próximos 7 dias' ? '1' + i.d : /^Sem prazo|^Prazo/.test(g) ? '3' + g + i.d : '2' + i.d; };
+    const G = []; L.sort((x, y) => ord(x) < ord(y) ? -1 : ord(x) > ord(y) ? 1 : 0).forEach(i => { const g = grupo(i); let q = G.find(z => z.g === g); if (!q) G.push(q = { g, L: [] }); q.L.push(i); }); return G;
+  }
+  const MES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'], mes = s => MES[+s.slice(5, 7) - 1] + ' de ' + s.slice(0, 4);
+  /* registro criado sozinho quando a admissão de um fixo é concluída (admissao/adm.js). Id fixo: concluir duas vezes não duplica */
+  const idAdm = admId => 'adm_' + admId;
+  const daAdmissao = (a, fid, inicio, por, agora) => ({ v: 2, fid, nome: str(a.nome), funcao: str(a.funcao), area: [a.area, a.subarea].filter(Boolean).join(' / '), unidade: str(a.unidade), mot: 'adm', vin: 'fc', inicio, padrinhoId: '', padrinho: '', exc: false, conf: null, local: '',
+    padHist: [], et: {}, acomp: [], obs: '', status: 'andamento', origem: 'contratacao', admissaoId: a.id, criadoPor: por, criadoEm: agora });
+  const API = { semPadrinho, agenda, idAdm, daAdmissao, AVISO, MOTIVOS, VINCULOS, motivo, pedePadrinho, etapas, tarefas, situacao, proxima, completo, geral, semFiori, semana, guardarAte, fase, padrinho, trocaPor, avisos, addDias, addMeses, dif, fmt };
   if (typeof module === 'object' && module.exports) module.exports = API; else raiz.APR = API;
 })(typeof self !== 'undefined' ? self : this);
