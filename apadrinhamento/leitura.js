@@ -68,7 +68,7 @@
     const s = usa.find(e => feita(e) && !feita(e).arq) || usa.find(e => !feita(e) && (!hoje || e.a <= hoje)) || usa.find(e => !feita(e)); return s ? s.id : ''; }
   /* tru e adm são a mesma linha do formulário; tmp e sf não têm linha própria */
   const linhaMot = m => m === 'tru' ? 'adm' : m;
-  function avisosDe(l, a, etapa, R, cfg) { const L = []; if (!l || !l.form) return L;
+  function avisosDe(l, a, etapa, R, cfg) { const L = []; if (!l || !l.form) return L; if (l.outros) L.push('Este arquivo tem papéis de mais de uma pessoa.');
     if (l.reg && l.reg !== a.id) L.push('Este papel é de outra pessoa.'); else if (!l.reg && l.pessoa && l.pessoa.id !== a.id) L.push(`O nome lido no papel é ${l.pessoa.nome}, e não ${a.nome}.`); else if (!l.reg && !l.pessoa) L.push('Não achei o nome no papel. Confira se é da pessoa certa.');
     if (l.mot && linhaMot(l.mot) !== linhaMot(a.mot)) L.push(`O motivo no papel é “${R.motivo(l.mot).nome}”, e no cadastro é “${R.motivo(a.mot).nome}”.`);
     const e = R.tarefas(a, cfg).find(x => x.id === etapa); if (e && !(e.pap || []).includes(l.form)) L.push(`Este formulário não é desta etapa (${e.t}).`); return L; }
