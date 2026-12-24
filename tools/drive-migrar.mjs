@@ -83,7 +83,7 @@ const bytes = L => L.reduce((s, a) => s + (+a.f.size || 0), 0), gb = L => (bytes
 
 /* ---------- comparação ---------- */
 const norm = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
-const RX_SENS = /SALARI|CONTRA ?-?CHEQUE|HOLERITE|FOLHA|RESCIS|FERIAS|13 ?[ºO°]|DECIMO|\bBANCO|\bC6\b|EXTRATO|COMPROVANTE|FGTS|INSS|\bGPS\b|PENSAO|\bRH\b|FUNCIONARI|COLABORADOR|ADMISS|DEMISS|CONTRATA|MOBILIZA|CURRICUL|ATESTADO|\bASO\b|\bASOS\b|PCMSO|EXAME|SAUDE|ACIDENTE|\bCAT\b|\bRG\b|\bCPF\b|\bCNH\b|\bCTPS\b|CERTIDAO|TITULO DE ELEITOR|RESERVISTA|DOC(UMENTOS?|S)? PESSOA|PESSOAL|TRABALHISTA|PROCESSO|CONTABILIDADE|IMPOSTO|FINANCEIR|SENHA|PREVINE \/ DOCUMENTACAO PORTAL|ESTAGIO|FOTO|WHATSAPP/;
+const RX_SENS = /SALARI|CONTRA ?-?CHEQUE|HOLERITE|FOLHA|RESCIS|FERIAS|13 ?[ºO°]|DECIMO|\bBANCO|\bC6\b|EXTRATO|COMPROVANTE|FGTS|INSS|\bGPS\b|PENSAO|\bRH\b|FUNCIONARI|COLABORADOR|ADMISS|DEMISS|CONTRATA|MOBILIZA|CURRICUL|ATESTADO|\bASO\b|\bASOS\b|PCMSO|EXAME|SAUDE|ACIDENTE|\bCAT\b|\bRG\b|\bCPF\b|\bCNH\b|\bCTPS\b|CERTIDAO|TITULO DE ELEITOR|RESERVISTA|DOC(UMENTOS?|S)? PESSOA|PESSOAL|TRABALHISTA|PROCESSO|CONTABILIDADE|IMPOSTO|FINANCEIR|SENHA|\bCRC\b|ADVERT|CERTIFICADO|PREVINE \/ DOCUMENTACAO PORTAL|ESTAGIO|FOTO|WHATSAPP/;
 const primeiro = new Map(); // md5 -> primeiro arquivo da origem que será copiado
 lista.sort((a, b) => a.cam.length - b.cam.length || a.f.id.localeCompare(b.f.id));
 for (const a of lista) {
@@ -111,15 +111,17 @@ async function sub(pai, nome) {
     if (!filhosDest.has(pai)) filhosDest.set(pai, new Map()); filhosDest.get(pai).set(nome, r.data.id); criadas++; return r.data.id; });
   criando.set(k, p); return p;
 }
-const base = '1Svp8A60yv7VdqUS2VtxtSr7XMYNuZdF6'; // pasta de migração (criada em 24/12); id fixo porque a listagem do Google demora a mostrar o que é novo
+// pastas criadas por este script em 24/12; ids fixos porque a listagem do Google demora a mostrar o que é novo
+const base = '1jy7HZiNSqptfjx6cLqHAXjPHDL8DEUwD', LISTAS = '1Svp8A60yv7VdqUS2VtxtSr7XMYNuZdF6';
 console.log('Já na pasta de migração (pela marca de origem):', destino.filter(f => f.appProperties?.origemId).length);
 async function pastaDe(cam) { let p = base; for (const c of cam) p = await sub(p, c); return p; }
 
 if (MODO === 'simular') {
+  await tenta(() => drive.files.update({ fileId: LISTAS, requestBody: { name: 'MIGRAÇÃO DO DRIVE ANTIGO - listas (restrito)' }, supportsAllDrives: true }));
   // lista completa num arquivo do Drive compartilhado (só quem já tem acesso a ele vê)
   const linhas = lista.map(a => [a.sit, a.sens ? 1 : 0, a.portal ? 1 : 0, a.f.id, a.de || '', a.f.md5Checksum || '', +a.f.size || 0, a.f.createdTime, a.f.modifiedTime, a.f.mimeType, a.cam.join(' / '), a.f.name].map(x => String(x).replace(/[\t\r\n]+/g, ' ')).join('\t'));
   const txt = ['sit\tsens\tportal\tid\tde\tmd5\ttam\tcriado\talterado\ttipo\tcaminho\tnome', ...linhas].join('\n');
-  await tenta(() => drive.files.create({ requestBody: { name: `_lista_migracao_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tsv.gz`, parents: [base] }, media: { mimeType: 'application/gzip', body: Readable.from(zlib.gzipSync(txt, { level: 9 })) }, fields: 'id', supportsAllDrives: true }));
+  await tenta(() => drive.files.create({ requestBody: { name: `_lista_migracao_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tsv.gz`, parents: [LISTAS] }, media: { mimeType: 'application/gzip', body: Readable.from(zlib.gzipSync(txt, { level: 9 })) }, fields: 'id', supportsAllDrives: true }));
   console.log('Lista gravada:', linhas.length, 'linhas');
 } else {
   const fazer = lista.filter(a => (a.sit === 'falta' || a.sit === 'google') && (SENSIVEL || !a.sens)).sort((a, b) => a.sens - b.sens).slice(0, MAX || undefined);
