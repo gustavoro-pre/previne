@@ -125,7 +125,13 @@ if (MODO === 'simular') {
   const linhas = lista.map(a => [a.sit, a.sens ? 1 : 0, a.portal ? 1 : 0, a.f.id, a.de || '', a.f.md5Checksum || '', +a.f.size || 0, a.f.createdTime, a.f.modifiedTime, a.f.mimeType, a.cam.join(' / '), a.f.name].map(x => String(x).replace(/[\t\r\n]+/g, ' ')).join('\t'));
   const txt = ['sit\tsens\tportal\tid\tde\tmd5\ttam\tcriado\talterado\ttipo\tcaminho\tnome', ...linhas].join('\n');
   await tenta(() => drive.files.create({ requestBody: { name: `_lista_migracao_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tsv.gz`, parents: [LISTAS] }, media: { mimeType: 'application/gzip', body: Readable.from(zlib.gzipSync(txt, { level: 9 })) }, fields: 'id', supportsAllDrives: true }));
-  console.log('Lista gravada:', linhas.length, 'linhas');
+  // lista do destino, para achar conteúdo repetido dentro do próprio Drive compartilhado
+  const porId = new Map(destino.map(f => [f.id, f]));
+  const camDest = f => { const c = []; let p = (f.parents || [])[0], n = 0; while (porId.has(p) && n++ < 40) { c.unshift(porId.get(p).name); p = (porId.get(p).parents || [])[0]; } return c.join(' / '); };
+  const ld = destino.filter(f => f.mimeType !== PASTA).map(f => [f.id, f.md5Checksum || '', +f.size || 0, f.createdTime, f.modifiedTime, f.mimeType, camDest(f), f.name].map(x => String(x).replace(/[\t\r\n]+/g, ' ')).join('\t'));
+  const txd = ['id\tmd5\ttam\tcriado\talterado\ttipo\tcaminho\tnome', ...ld].join('\n');
+  await tenta(() => drive.files.create({ requestBody: { name: `_lista_destino_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tsv.gz`, parents: [LISTAS] }, media: { mimeType: 'application/gzip', body: Readable.from(zlib.gzipSync(txd, { level: 9 })) }, fields: 'id', supportsAllDrives: true }));
+  console.log('Lista gravada:', linhas.length, 'linhas · destino:', ld.length);
 } else {
   const grupo = a => ((+a.f.size || 0) > 1e6 ? 2 : 0) + (a.sens ? 1 : 0); // até 1 MB primeiro; os sensíveis depois dos comuns
   const fazer = lista.filter(a => (a.sit === 'falta' || a.sit === 'google') && (SENSIVEL || !a.sens)).filter(a => a.tarde === TARDE).sort((a, b) => grupo(a) - grupo(b) || (+a.f.size || 0) - (+b.f.size || 0)).slice(0, MAX || undefined);
