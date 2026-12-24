@@ -124,9 +124,9 @@ if (MODO === 'simular') {
   await tenta(() => drive.files.create({ requestBody: { name: `_lista_migracao_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tsv.gz`, parents: [LISTAS] }, media: { mimeType: 'application/gzip', body: Readable.from(zlib.gzipSync(txt, { level: 9 })) }, fields: 'id', supportsAllDrives: true }));
   console.log('Lista gravada:', linhas.length, 'linhas');
 } else {
-  const fazer = lista.filter(a => (a.sit === 'falta' || a.sit === 'google') && (SENSIVEL || !a.sens)).sort((a, b) => a.sens - b.sens).slice(0, MAX || undefined);
+  const fazer = lista.filter(a => (a.sit === 'falta' || a.sit === 'google') && (SENSIVEL || !a.sens)).sort((a, b) => a.sens - b.sens || String(b.f.modifiedTime).localeCompare(String(a.f.modifiedTime))).slice(0, MAX || undefined);
   let ok = 0, difere = 0, ja = 0, erros = 0, copBytes = 0, i = 0, parou = ''; const porMotivo = {};
-  await Promise.all(Array.from({ length: 6 }, async () => {
+  await Promise.all(Array.from({ length: 10 }, async () => {
     while (i < fazer.length && !parou) {
       if (!tempo()) { parou = 'tempo'; break; }
       const { f, cam } = fazer[i++]; const tam = +f.size || 0; let contou = false;
