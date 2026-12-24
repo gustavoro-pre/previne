@@ -1,0 +1,31 @@
+name: "Portal ⇄ Drive (sincronização)"
+# Rascunho: sem agendamento. Só simula, a não ser que MODO=gravar E config_priv/drive_sync.gravar=true.
+on:
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: "simular (só conta) ou gravar"
+        default: "simular"
+permissions:
+  contents: read
+concurrency:
+  group: drive-sync
+  cancel-in-progress: false
+jobs:
+  sincronizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: ${{ github.event.inputs.modo || 'simular' }}
+        run: |
+          which pdftotext >/dev/null || sudo apt-get install -y -qq poppler-utils >/dev/null
+          cd tools/drive-sync
+          npm init -y >/dev/null
+          npm install firebase-admin@12 googleapis@144 pdf-lib@1.17.1 --no-audit --no-fund >/dev/null
+          node rodar.mjs
