@@ -7,13 +7,14 @@
 // SENSIVEL=sim inclui salário, folha, banco, documentos pessoais e saúde (só depois do lote sem eles).
 // Repositório público: o log mostra só contagens, nunca nomes nem caminhos.
 import { google } from 'googleapis';
+import zlib from 'node:zlib';
+import { Readable } from 'node:stream';
 
 const sa = JSON.parse(process.env.FIREBASE_SA || '{}');
 const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive'] });
 const drive = google.drive({ version: 'v3', auth });
 const SD = '0ACuRCZbhwVvDUk9PVA';                      // Drive compartilhado (destino)
 const PORTAL = '1Ku5Qjo0J1Di1i_9B6VYk5XOcLbZ5hW0o';    // DOCUMENTAÇÃO PORTAL antiga
-const RAIZ = 'MIGRAÇÃO DO DRIVE ANTIGO (restrito)';
 const MODO = process.env.MODO === 'copiar' ? 'copiar' : 'simular';
 const SENSIVEL = process.env.SENSIVEL === 'sim';
 const MAX = Math.max(0, +(process.env.MAX_ARQ || 0)), TETO = +(process.env.TETO_GB || 28) * 1e9;
@@ -42,7 +43,7 @@ async function listar(params) {
 const CAMPOS = 'id, name, mimeType, md5Checksum, size, modifiedTime, createdTime';
 
 /* ---------- destino: tudo o que já existe no Drive compartilhado ---------- */
-const destino = await listar({ corpora: 'drive', driveId: SD, q: 'trashed = false', fields: `nextPageToken, incompleteSearch, files(${CAMPOS}, parents)` });
+const destino = await listar({ corpora: 'drive', driveId: SD, q: 'trashed = false', fields: `nextPageToken, incompleteSearch, files(${CAMPOS}, parents, appProperties)` });
 const md5Dest = new Set(destino.map(f => f.md5Checksum).filter(Boolean));
 let usado = destino.reduce((s, f) => s + (+f.size || 0), 0);
 const filhosDest = new Map(); // pai -> Map(nome -> id) das pastas; e nomes de arquivos nativos do Google
@@ -110,14 +111,15 @@ async function sub(pai, nome) {
     if (!filhosDest.has(pai)) filhosDest.set(pai, new Map()); filhosDest.get(pai).set(nome, r.data.id); criadas++; return r.data.id; });
   criando.set(k, p); return p;
 }
-const base = await sub(SD, RAIZ);
+const base = '1Svp8A60yv7VdqUS2VtxtSr7XMYNuZdF6'; // pasta de migração (criada em 24/12); id fixo porque a listagem do Google demora a mostrar o que é novo
+console.log('Já na pasta de migração (pela marca de origem):', destino.filter(f => f.appProperties?.origemId).length);
 async function pastaDe(cam) { let p = base; for (const c of cam) p = await sub(p, c); return p; }
 
 if (MODO === 'simular') {
   // lista completa num arquivo do Drive compartilhado (só quem já tem acesso a ele vê)
   const linhas = lista.map(a => [a.sit, a.sens ? 1 : 0, a.portal ? 1 : 0, a.f.id, a.de || '', a.f.md5Checksum || '', +a.f.size || 0, a.f.createdTime, a.f.modifiedTime, a.f.mimeType, a.cam.join(' / '), a.f.name].map(x => String(x).replace(/[\t\r\n]+/g, ' ')).join('\t'));
   const txt = ['sit\tsens\tportal\tid\tde\tmd5\ttam\tcriado\talterado\ttipo\tcaminho\tnome', ...linhas].join('\n');
-  await tenta(() => drive.files.create({ requestBody: { name: `_lista_migracao_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tsv`, parents: [base] }, media: { mimeType: 'text/tab-separated-values', body: txt }, fields: 'id', supportsAllDrives: true }));
+  await tenta(() => drive.files.create({ requestBody: { name: `_lista_migracao_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tsv.gz`, parents: [base] }, media: { mimeType: 'application/gzip', body: Readable.from(zlib.gzipSync(txt, { level: 9 })) }, fields: 'id', supportsAllDrives: true }));
   console.log('Lista gravada:', linhas.length, 'linhas');
 } else {
   const fazer = lista.filter(a => (a.sit === 'falta' || a.sit === 'google') && (SENSIVEL || !a.sens)).sort((a, b) => a.sens - b.sens).slice(0, MAX || undefined);
