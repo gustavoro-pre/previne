@@ -1,0 +1,64 @@
+// PREVINE · Lança as conclusões de Take Care e Safety aprovadas pelo Gustavo em 24/12/2026 (JSON de decisões no Drive compartilhado).
+// Cria o mesmo registro da tela Treinamentos > Take Care / Safety > "+ Registrar nível". Só cria: nunca altera nem apaga registro que já existe.
+// Não cria quando a pessoa já tem o mesmo nível no portal, ou um registro do mesmo treinamento sem nível lido com data parecida: esses vão no relatório para decisão.
+// MODO=teste (só confere) | gravar. O relatório (com a cópia do que já existia) vai para o Drive; repositório público: o log só mostra contagens.
+import admin from 'firebase-admin'; import { google } from 'googleapis'; import { Readable } from 'stream';
+const sa = JSON.parse(process.env.FIREBASE_SA || '{}'); admin.initializeApp({ credential: admin.credential.cert(sa) }); const db = admin.firestore();
+const drive = google.drive({ version: 'v3', auth: new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive'] }) });
+const PASTA = '1kX1RJ0zfZ9eMand9YHng4D4NbqqPATh5', GRAVAR = process.env.MODO === 'gravar';
+const D = (await drive.files.get({ fileId: process.env.DEC, alt: 'media', supportsAllDrives: true }, { responseType: 'json' })).data;
+// formato do JSON: fontes { sigla: texto } e linhas "codFolha|nome|matrícula AM|matrícula no portal (= igual, vazio = sem)|T1 aaaa-mm-dd sigla;S2 …" (T = Take Care, S = Safety)
+const ITENS = (D.linhas || []).flatMap(l => { const [cod, nome, pn, pm, cs] = l.split('|');
+  return cs.split(';').map(c => { const [k, data, sg] = c.split(' '); return { cod, nome, pn, portMat: pm === '=' ? [pn] : pm.split(',').filter(Boolean), tipo: { T: 'takecare', S: 'safety' }[k[0]], nivel: +k[1], data, fonte: (D.fontes || {})[sg] || '' }; }); });
+const str = v => v == null ? '' : String(v), dig = v => str(v).replace(/\D/g, '');
+const nm = v => str(v).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+const TP = { takecare: { nome: 'Take Care', norma: 'TAKE CARE', max: 3 }, safety: { nome: 'Safety', norma: 'SAFETY', max: 3 } };
+const dias = (a, b) => Math.abs(new Date(a + 'T12:00:00Z') - new Date(b + 'T12:00:00Z')) / 864e5;
+const matAM = f => [...new Set(['matCliente', 'pn', 'matriculaAM', 'matricula'].map(k => dig(f[k])).filter(x => /^70\d{6}$/.test(x)))];
+const F = (await db.collection('funcionarios').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(f => f.ativo !== false);
+const lerTr = async () => { const L = []; for (const t of Object.keys(TP)) (await db.collection('treinamentos').where('tipoId', '==', t).get()).forEach(d => L.push({ id: d.id, ...d.data() })); return L; };
+const TR = await lerTr();
+const resumo = r => ({ id: r.id, tipoId: r.tipoId, tipoNome: r.tipoNome || '', nivel: r.nivel ?? null, termino: r.termino || '', origem: r.origem || '', dataPendente: !!r.dataPendente, desconsiderar: !!r.desconsiderar, arquivo: !!((r.arquivoDrive && r.arquivoDrive.id) || r.arquivoId) });
+// a pessoa vale quando o código da folha e o nome batem; sem código, quando o nome completo é único entre os ativos e a matrícula da ArcelorMittal bate
+function achar(x) {
+  const n = nm(x.nome), toks = n.split(' ');
+  if (x.cod) {
+    const c = F.filter(f => str(f.codFolha) === x.cod); if (c.length !== 1) return { erro: c.length ? 'código da folha repetido' : 'código da folha não achado' };
+    const m = nm(c[0].nome), t2 = m.split(' '); const comuns = toks.filter(t => t2.includes(t)).length;
+    if (m !== n && !(toks[0] === t2[0] && comuns >= Math.min(toks.length, t2.length) - 1 && comuns >= 2)) return { erro: 'nome diferente no portal' };
+    const am = matAM(c[0]); if (am.length && x.pn && !am.includes(x.pn) && !am.some(a => (x.portMat || []).includes(a))) return { erro: 'matrícula mudou no portal' };
+    return { f: c[0] };
+  }
+  const c = F.filter(f => nm(f.nome) === n); if (c.length !== 1) return { erro: 'nome não é único ou não foi achado' };
+  return matAM(c[0]).includes(x.pn) ? { f: c[0] } : { erro: 'matrícula não confere' };
+}
+const R = { modo: GRAVAR ? 'gravar' : 'teste', geradoEm: new Date().toISOString(), criar: [], jaTem: [], jaTemSemData: [], semNivelMesmaData: [], naoAchou: [], outrosSemNivel: [], antes: [] };
+const agora = new Date().toISOString(), tocados = new Set(), vistos = new Set(), novos = [];
+for (const x of ITENS) {
+  const t = TP[x.tipo], chave = [x.cod || x.nome, x.tipo, x.nivel].join('|');
+  if (!t || !(x.nivel >= 1 && x.nivel <= t.max) || !/^20\d\d-\d\d-\d\d$/.test(x.data) || vistos.has(chave)) { R.naoAchou.push({ ...x, erro: 'item inválido ou repetido' }); continue; } vistos.add(chave);
+  const { f, erro } = achar(x); if (!f) { R.naoAchou.push({ ...x, erro }); continue; }
+  tocados.add(f.id);
+  const L = TR.filter(r => r.funcionarioId === f.id && r.tipoId === x.tipo && !r.desconsiderar), base = { cod: x.cod, nome: f.nome, tipo: x.tipo, nivel: x.nivel, data: x.data, funcionarioId: f.id };
+  const mesmo = L.filter(r => +r.nivel === x.nivel);
+  if (mesmo.some(r => r.termino)) { R.jaTem.push({ ...base, portal: mesmo.map(resumo) }); continue; }
+  if (mesmo.length) { R.jaTemSemData.push({ ...base, portal: mesmo.map(resumo) }); continue; }
+  const sn = L.filter(r => !(+r.nivel > 0)), perto = sn.filter(r => r.termino && dias(r.termino, x.data) <= 7);
+  if (perto.length) { R.semNivelMesmaData.push({ ...base, portal: perto.map(resumo) }); continue; }
+  if (sn.length) R.outrosSemNivel.push({ ...base, portal: sn.map(resumo) });
+  const id = `tcs_${f.id}_${x.tipo}_${x.nivel}`; R.criar.push({ ...base, id });
+  novos.push([id, { origem: 'manual', funcionarioId: f.id, nome: str(f.nome).trim(), matricula: str(f.matricula), cpf: str(f.cpf), funcao: str(f.funcao), tipoId: x.tipo, tipoNome: t.nome + ' ' + x.nivel, norma: t.norma, nivel: x.nivel,
+    inicio: x.data, termino: x.data, validade: '', cargaHoraria: 0, arquivoId: '', criadoEm: agora, por: 'Importação aprovada pelo Gustavo (24/12/2026)', fonte: str(x.fonte).slice(0, 160), _upd: admin.firestore.FieldValue.serverTimestamp() }]);
+}
+R.antes = TR.filter(r => tocados.has(r.funcionarioId)).map(r => { const { cpf, assinAluno, ...o } = r; return o; });
+const salvar = async () => { const nome = `take_care_safety_${R.modo}_${R.geradoEm.slice(0, 16).replace(/[:T]/g, '-')}.json`;
+  return (await drive.files.create({ requestBody: { name: nome, parents: [PASTA] }, media: { mimeType: 'application/json', body: Readable.from(Buffer.from(JSON.stringify(R, null, 1))) }, fields: 'id', supportsAllDrives: true })).data.id; };
+let gravados = 0, rel = '';
+if (GRAVAR && novos.length) {
+  rel = await salvar(); // a cópia do que já existia fica no Drive antes de gravar
+  const lote = db.batch(); for (const [id, d] of novos) lote.create(db.doc('treinamentos/' + id), d); await lote.commit(); // create: falha se o id já existir, tudo ou nada
+  const dep = new Map((await lerTr()).map(r => [r.id, r]));
+  gravados = novos.filter(([id, d]) => { const r = dep.get(id); return r && r.funcionarioId === d.funcionarioId && +r.nivel === d.nivel && r.termino === d.termino; }).length;
+} else rel = await salvar();
+const cont = {}; R.criar.forEach(x => { const k = x.tipo + x.nivel; cont[k] = (cont[k] || 0) + 1; });
+console.log(`${GRAVAR ? 'GRAVAR' : 'TESTE'} itens ${ITENS.length} · criar ${R.criar.length} ${JSON.stringify(cont)} · gravados e relidos ${gravados} · já tem ${R.jaTem.length} · já tem sem data ${R.jaTemSemData.length} · sem nível com a mesma data ${R.semNivelMesmaData.length} · não achou ${R.naoAchou.length} · registros no portal antes ${TR.length} · relatório ${rel}`);
