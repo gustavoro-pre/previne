@@ -35,6 +35,7 @@ jobs:
           if [ "$(date -u +%d)" = "02" ] || [ "${{ github.event.inputs.prova }}" = "sim" ]; then DIR="$RUNNER_TEMP/prova" MODO=baixar node backup-banco.mjs; echo "PROVA=1" >> "$GITHUB_ENV"; fi
       - name: Prova de volta no banco de teste
         if: env.PROVA == '1'
+        timeout-minutes: 20
         run: |
           cd tools && npm install firebase-tools@13 --no-audit --no-fund >/dev/null
           echo '{"emulators":{"firestore":{"port":8085,"host":"127.0.0.1"},"ui":{"enabled":false},"singleProjectMode":false}}' > firebase.json
