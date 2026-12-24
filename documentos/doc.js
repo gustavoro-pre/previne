@@ -54,6 +54,18 @@ const clientes = () => [...new Set(D.docs.map(d => str(d.cliente).trim()).filter
 const sugerirCodigo = (tipo, proc) => { const t = tipos().find(x => x.nome === tipo) || {}; const base = (prefixoEmp() ? prefixoEmp() + '-' : '') + (t.pref || 'DOC') + '-' + (proc || 'SGI') + '-';
   const n = D.docs.map(d => str(d.codigo)).filter(c => c.startsWith(base)).map(c => parseInt(c.slice(base.length), 10) || 0); return base + String(Math.max(0, ...n) + 1).padStart(3, '0'); };
 
+/* ---------- duas pessoas no mesmo documento ----------
+   Só grava se ninguém mudou o documento depois que esta tela foi aberta. Se mudou, avisa quem foi e não troca nada. */
+class Mudou extends Error {}
+async function gravarDoc(d, up) {
+  up = Object.assign({}, up, { atualizadoPor: MEU }); Object.keys(up).forEach(k => up[k] === undefined && delete up[k]);
+  const ref = db.doc('docs/' + d.id);
+  await db.runTransaction(async tx => { const s = await tx.get(ref); if (!s.exists) throw new Mudou('Este documento não existe mais.'); const a = s.data();
+    if (str(a.atualizadoEm) !== str(d.atualizadoEm)) throw new Mudou(`${a.atualizadoPor || 'Outra pessoa'} mudou este documento enquanto você editava. Nada foi gravado: feche, abra de novo e refaça a sua mudança.`);
+    tx.update(ref, up); }).catch(e => { if (/mudou este documento|não existe mais/.test(e.message)) throw new Mudou(e.message); throw e; });
+}
+const falhou = (e, txt) => toast(e instanceof Mudou ? e.message : txt, 'bad');
+
 /* ---------- arquivos em partes ---------- */
 const b64De = f => new Promise((ok, err) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = err; r.readAsDataURL(f); });
 async function sha256(f) { try { const h = await crypto.subtle.digest('SHA-256', await f.arrayBuffer()); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { return ''; } }
@@ -214,10 +226,10 @@ function detalhe(id) {
   if (!EDITA) return;
   $('#nrev').onclick = () => form(d, true);
   $('#ed').onclick = () => form(d, false);
-  const mud = async (st, txt) => { try { await db.doc('docs/' + d.id).update({ status: st, atualizadoEm: new Date().toISOString() }); toast(txt, 'ok'); } catch (e) { toast('Não foi possível alterar.', 'bad'); } };
+  const mud = async (st, txt) => { try { await gravarDoc(d, { status: st, atualizadoEm: new Date().toISOString() }); toast(txt, 'ok'); } catch (e) { falhou(e, 'Não foi possível alterar.'); } };
   if ($('#emrev')) $('#emrev').onclick = () => mud('revisao', 'Documento marcado como em revisão.');
   if ($('#recusar')) $('#recusar').onclick = async () => { const m = prompt('O que precisa ser corrigido?'); if (!m || !m.trim()) return;
-    try { await db.doc('docs/' + d.id).update({ pend: Object.assign({}, d.pend, { recusa: { por: MEU, em: new Date().toISOString(), motivo: m.trim() } }), atualizadoEm: new Date().toISOString() }); toast('Revisão recusada. Quem elaborou vai ver o motivo.', 'ok'); } catch (e) { toast('Não foi possível recusar.', 'bad'); } };
+    try { await gravarDoc(d, { pend: Object.assign({}, d.pend, { recusa: { por: MEU, em: new Date().toISOString(), motivo: m.trim() } }), atualizadoEm: new Date().toISOString() }); toast('Revisão recusada. Quem elaborou vai ver o motivo.', 'ok'); } catch (e) { falhou(e, 'Não foi possível recusar.'); } };
   let armado = false;
   if ($('#obs')) $('#obs').onclick = () => { if (!armado) { armado = true; $('#obs').textContent = 'Confirmar: tornar obsoleto'; return; } mud('obsoleto', 'Documento marcado como obsoleto. Ele continua no histórico.'); };
   if ($('#reat')) $('#reat').onclick = () => mud('vigente', 'Documento reativado.');
@@ -261,10 +273,10 @@ async function aprovar(d, lote) {
     }
     const H = (d.hist || []).map(h => !h.obsoletaEm ? Object.assign({}, h, { obsoletaEm: p.data }) : h);
     H.push({ rev: p.rev, data: p.data, motivo: p.motivo, por: p.por, aprovador: MEU, aprovadoEm: agora, arquivo: arq, em: p.em });
-    await db.doc('docs/' + d.id).update({ rev: p.rev, dataRev: p.data, arquivo: arq, hist: H, status: 'vigente', elaborador: p.por, aprovador: MEU, aprovadoEm: agora, atualizadoEm: agora, pend: null });
+    await gravarDoc(d, { rev: p.rev, dataRev: p.data, arquivo: arq, hist: H, status: 'vigente', elaborador: p.por, aprovador: MEU, aprovadoEm: agora, atualizadoEm: agora, pend: null });
     if (d.modeloPortal) await db.doc('config/modelos').set({ [d.modeloPortal]: { codigo: d.codigo, rev: p.rev, data: p.data, aprovador: MEU, elaborador: p.por } }, { merge: true }).catch(e => console.warn(e));
     if (!lote) toast(`${d.codigo} ${revTxt(p.rev)} aprovada e vigente.`, 'ok'); return true;
-  } catch (e) { console.error(e); if (lote) throw e; toast('Não foi possível aprovar. Tente de novo.', 'bad'); if (b) { b.disabled = false; b.textContent = 'Aprovar'; } }
+  } catch (e) { console.error(e); if (lote) throw e; falhou(e, 'Não foi possível aprovar. Tente de novo.'); if (b) { b.disabled = false; b.textContent = 'Aprovar'; } }
 }
 
 /* ---------- novo, editar, nova revisão ---------- */
@@ -335,13 +347,13 @@ function form(d, novaRev) {
         up.pend = { rev, data: dr, motivo: mt || (novo ? 'Emissão inicial' : ''), por: MEU, aprovador: ap, arquivo: arq, em: agora };
         if (novo) Object.assign(up, { criadoEm: agora, criadoPor: MEU, elaborador: MEU, status: 'aprovacao', rev: null, hist: [], arquivo: null });
         const base = Object.assign({}, novo ? {} : d, up); delete base.id; Object.keys(base).forEach(k => base[k] === undefined && delete base[k]);
-        await ref.set(base);
+        if (novo) { base.atualizadoPor = MEU; await ref.set(base); } else await gravarDoc(d, up);
         toast(novo ? 'Documento enviado para aprovação de ' + ap + '.' : `${revTxt(rev)} enviada para aprovação de ${ap}.`, 'ok'); const dd = docBy(ref.id); if (dd && dd.pend && dd.pend.em === agora) detalhe(ref.id); else { ESPERA = ''; EMDET = ref.id; ABERTO = ref.id; if (dd) Object.assign(dd, base); detalhe(ref.id); }
-      } catch (e) { console.error(e); toast('Não foi possível salvar. Verifique a conexão e tente de novo.', 'bad'); b.disabled = false; b.textContent = 'Tentar de novo'; }
+      } catch (e) { console.error(e); falhou(e, 'Não foi possível salvar. Verifique a conexão e tente de novo.'); b.disabled = false; b.textContent = 'Tentar de novo'; }
     } else {
-      try { await db.doc('docs/' + d.id).update(up);
+      try { await gravarDoc(d, up);
         if (meta && up.restrito !== !!d.restrito) for (const h of (d.hist || [])) if (h.arquivo && h.arquivo.id) await db.doc('docfiles/' + h.arquivo.id).update({ restrito: up.restrito }).catch(() => {});
-        toast('Dados atualizados.', 'ok'); Object.assign(docBy(d.id) || {}, up); detalhe(d.id); } catch (e) { toast('Não foi possível salvar.', 'bad'); }
+        toast('Dados atualizados.', 'ok'); Object.assign(docBy(d.id) || {}, up); detalhe(d.id); } catch (e) { falhou(e, 'Não foi possível salvar.'); }
     }
   };
 }

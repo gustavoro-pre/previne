@@ -6,7 +6,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendP
 import { initializeFirestore, persistentLocalCache, persistentSingleTabManager, collection, doc, getDoc, getDocs, getDocFromServer, getDocFromCache, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, orderBy, limit, writeBatch, serverTimestamp, runTransaction } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const MOD = window.__MODULO || 'portal'; /* qual módulo carregou este arquivo */
-const MOD_NOME = { portal: 'PREVINE ELÉTRICA', ferramentas: 'Ferramentas & EPI', treinamentos: 'Treinamentos', indicadores: 'Indicadores', alocacao: 'Alocação em OM', admissao: 'Admissão', documentos: 'Documentação', propostas: 'Propostas' };
+const MOD_NOME = { portal: 'PREVINE ELÉTRICA', ferramentas: 'Ferramentas & EPI', treinamentos: 'Treinamentos', indicadores: 'Indicadores', alocacao: 'Alocação em OM', admissao: 'Admissão', documentos: 'Documentação', propostas: 'Propostas', pastas: 'Pasta do funcionário' };
 const app = initializeApp(FIREBASE_CONFIG);
 const auth = getAuth(app);
 const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentSingleTabManager({ forceOwnership: true }) }) });
@@ -65,6 +65,7 @@ function papelNoModulo(d) {
   const m = (d.modulos || {})[MOD];
   if (m) return m;
   /* sem perfil definido no módulo: Gestão vale para tudo; Gerente, TST e RH herdam o que já faziam com treinamentos */
+  if (MOD === 'pastas') return ['gestao', 'gerente', 'rh'].includes(d.papel) ? 'rh' : d.papel === 'tst' ? 'sst' : 'nenhum';
   if (d.papel === 'gestao') return 'gestao';
   if (MOD === 'treinamentos') return ({ gerente: 'gestor', tst: 'tst', rh: 'rh' })[d.papel] || 'nenhum';
   if (MOD === 'indicadores') return d.papel === 'gerente' ? 'todos' : 'nenhum';
@@ -101,6 +102,30 @@ const ehAluno = () => !!(window.__FB && window.__FB.papelGeral === 'funcionario'
 const comUpd = (path, d) => CACHED.has(colDe(path)) && !ehAluno() && d && typeof d === 'object' ? Object.assign({}, d, { _upd: serverTimestamp() }) : d;
 const lapide = path => { const c = colDe(path); if (!CACHED.has(c) || ehAluno()) return; const id = String(path).split('/')[1];
   setDoc(doc(fs, 'apagados/' + c + '__' + id), { col: c, id, _upd: serverTimestamp() }).catch(() => {}); };
+/* ---------- lixeira ----------
+   Excluir guarda antes uma cópia fiel em lixeira/<coleção>__<id>, com quem excluiu e quando, na mesma gravação (ou as duas valem, ou nenhuma).
+   O Administrador vê e restaura em Pasta do funcionário → Lixeira. Os lançamentos em massa (folha, alocações, importações) ficam de fora. */
+const LIXEIRA = new Set(['funcionarios', 'treinamentos', 'trein_tipos', 'trein_ext', 'kits', 'ferramentas', 'epis', 'estoques', 'areas', 'matriculas', 'legais', 'licencas', 'vagas', 'vagas_sal', 'apadrinhamento', 'advertencias', 'campo', 'desligamentos']);
+async function excluir(path, r) {
+  const col = colDe(path);
+  if (!LIXEIRA.has(col) || ehAluno()) { lapide(path); return write(deleteDoc(r)); }
+  if (!navigator.onLine) throw { code: 'unavailable', message: 'Excluir precisa de internet.' };
+  let s; try { s = await tempo(getDocFromServer(r), 12000); } catch (e) { throw mapErr(e); }
+  if (!s.exists()) return;
+  const d = s.data(), id = r.id, b = writeBatch(fs);
+  b.set(doc(fs, 'lixeira/' + col + '__' + id), { col, docId: id, dados: d, nome: String(d.nome || d.titulo || d.funcionario || d.codigo || d.funcao || d.desc || id).slice(0, 160), uid: ME.uid, por: ME.nome, em: new Date().toISOString(), reg: serverTimestamp(), modulo: MOD, restauradoEm: null });
+  if (CACHED.has(col)) b.set(doc(fs, 'apagados/' + col + '__' + id), { col, id, _upd: serverTimestamp() });
+  b.delete(r);
+  try { return await write(b.commit()); }
+  catch (e) { /* regras sem a lixeira ainda: exclui como antes (com as regras novas, o servidor também recusa esta) */ if (e.code !== 'invalid_argument') throw e; lapide(path); return write(deleteDoc(r)); }
+}
+async function restaurar(id) {
+  const lr = doc(fs, 'lixeira/' + id), s = await tempo(getDocFromServer(lr), 12000); if (!s.exists()) throw { message: 'Não está mais na lixeira.' };
+  const x = s.data(), alvo = doc(fs, x.col + '/' + x.docId); if ((await tempo(getDocFromServer(alvo), 12000)).exists()) throw { message: 'Já existe um registro com esse código. Nada foi trocado.' };
+  const b = writeBatch(fs); b.set(alvo, comUpd(x.col + '/' + x.docId, x.dados)); b.update(lr, { restauradoEm: new Date().toISOString(), restauradoPor: ME.nome });
+  if (CACHED.has(x.col)) b.set(doc(fs, 'apagados/' + x.col + '__' + x.docId), { col: x.col + ' (restaurado)', id: x.docId, _upd: serverTimestamp() });
+  try { await b.commit(); } catch (e) { throw mapErr(e); }
+}
 function docRef(path) {
   const r = doc(fs, path);
   return {
@@ -108,7 +133,7 @@ function docRef(path) {
     get: () => getDoc(r).then(wDoc, e => { throw mapErr(e); }),
     set: (d, o) => write(o ? setDoc(r, comUpd(path, d), o) : setDoc(r, comUpd(path, d))),
     update: d => write(updateDoc(r, comUpd(path, d))),
-    delete: () => { lapide(path); return write(deleteDoc(r)); },
+    delete: () => excluir(path, r),
     onSnapshot: (next, err) => onSnapshot(r, s => next(wDoc(s)), e => err && err(mapErr(e))),
     collection: sub => collRef(path + '/' + sub)
   };
@@ -159,7 +184,7 @@ function cached(col, next, err, opts) {
 const runTx = fn => runTransaction(fs, t => fn({ get: r => t.get(doc(fs, r.path)).then(wDoc), set: (r, d, o) => { o ? t.set(doc(fs, r.path), d, o) : t.set(doc(fs, r.path), d); }, update: (r, d) => { t.update(doc(fs, r.path), d); } })).catch(e => { throw mapErr(e); });
 /* leitura única (indicadores e painéis): foto do dia + mudanças de hoje, e para de ouvir */
 const cachedGet = col => new Promise((ok, no) => { let stop = null, fim = false; stop = cached(col, (L, i) => { if (fim || !i.pronto) return; fim = true; ok(L); setTimeout(() => stop && stop(), 0); }, e => { if (!fim) { fim = true; no(e); } }); });
-const DB = { doc: docRef, collection: p => collRef(p), runTransaction: runTx, cached, cachedGet };
+const DB = { doc: docRef, collection: p => collRef(p), runTransaction: runTx, cached, cachedGet, agora: serverTimestamp, restaurar };
 
 /* ---------- conexão / pendências ---------- */
 function updConn() {
