@@ -14,6 +14,8 @@ let tt; const toast = (t, k) => { const e = $('#toast'); e.textContent = t; e.cl
 const sheet = h => { $('#sheet').innerHTML = h; $('#modal').hidden = false; $('#sheet').scrollTop = 0; }; const fechar = () => { $('#modal').hidden = true; $('#sheet').innerHTML = ''; ABERTO = ''; render(); };
 const PARTE = 700000, ORDEM = ['sst', 'rh', 'saude', 'sal'];
 const D = { func: [], docs: new Map(), fila: new Map(), lixo: [], reg: null }; const V = { tab: 'func', busca: '', so: 'ativos', mes: new Date().toISOString().slice(0, 7) };
+/* a cópia automática com o Drive ainda não está ligada: a tela não fala dela nem mostra a aba Conferir. Ao ligar o robô, trocar para true */
+const COPIA = window.__COPIA === true; let FECHADA = false; /* true = o servidor ainda não aceita esta tela (regras novas por publicar) */
 let db = null, F = {}, MEU = '', CL = [], ADMIN = false, GESTOR = false, ABERTO = '', VELHO = false;
 const func = id => D.func.find(f => f.id === id) || {}; const vivos = () => [...D.docs.values()].filter(d => !d.excluido);
 const porNome = (a, b) => str(a.nome).localeCompare(str(b.nome), 'pt'); const classeBadge = c => `<span class="badge ${c === 'sal' ? 'b-bad' : c === 'saude' ? 'b-warn' : c === 'sst' ? 'b-info' : 'b-mut'}">${esc(CLASSE_NOME[c] || 'Documentação')}</span>`;
@@ -63,7 +65,8 @@ async function abrir(arq, classe, quem) {
 /* ---------- telas ---------- */
 const buscaBox = ph => `<div class="card"><input id="busca" placeholder="${ph}" value="${esc(V.busca)}">${V.tab === 'func' ? `<div class="chips" style="margin:10px 0 0">${[['ativos', 'Ativos'], ['com', 'Com documento'], ['des', 'Desligados']].map(([k, t]) => `<button class="chip ${V.so === k ? 'on' : ''}" data-so="${k}" type="button">${t}</button>`).join('')}</div>` : ''}</div>`;
 function render() {
-  $$('#seg button').forEach(b => b.classList.toggle('on', b.dataset.tab === V.tab)); const nf = D.fila.size; $('#t-fila').textContent = 'Conferir' + (nf ? ` (${nf})` : ''); $('#t-reg').hidden = !GESTOR;
+  if (FECHADA) { $('#seg').hidden = true; $('#seg').style.display = 'none'; $('#body').innerHTML = '<div class="ro-banner"><b>Esta tela ainda não foi liberada.</b> Falta o Administrador publicar as permissões dela. Por enquanto não dá para ver nem anexar documentos aqui; o resto do portal funciona normalmente. Depois de liberada, feche e abra o portal.</div>'; return; }
+  $$('#seg button').forEach(b => b.classList.toggle('on', b.dataset.tab === V.tab)); $('#t-fila').hidden = !COPIA; $('#t-fila').style.display = COPIA ? '' : 'none'; $('#t-reg').style.display = GESTOR ? '' : 'none'; const nf = D.fila.size; $('#t-fila').textContent = 'Conferir' + (nf ? ` (${nf})` : ''); $('#t-reg').hidden = !GESTOR;
   const foco = document.activeElement && document.activeElement.id === 'busca'; const q = norm(V.busca), tem = s => !q || norm(s).includes(q); let h = '';
   if (V.tab === 'func') {
     const n = new Map(); vivos().forEach(d => n.set(d.funcionarioId, (n.get(d.funcionarioId) || 0) + 1));
@@ -101,7 +104,7 @@ function anexar(fid) {
   const quem = () => { const t = tipoDe($('#a-t').value); $('#a-q').textContent = !t ? '' : ({ sst: 'Vê quem é da Segurança do Trabalho, do RH e da gestão.', rh: 'Vê quem é do RH e da gestão.', saude: 'Vê quem é do RH e da gestão.', sal: 'Vê só quem tem permissão de salário.' })[t.classe]; };
   campoArquivo(x => { arq = x; const t = tipoPeloNome(x.name); if (t && !$('#a-t').value && CL.includes(t.classe)) { $('#a-t').value = t.id; quem(); } }); $('#a-t').onchange = quem; $('#a-v').onclick = () => pessoa(fid);
   $('#a-ok').onclick = async e => { const t = tipoDe($('#a-t').value), b = e.target; if (!arq) return toast('Escolha o arquivo.', 'bad'); if (!t) return toast('Diga que documento é.', 'bad'); b.disabled = true; b.textContent = 'Enviando…';
-    try { const a = await gravarArquivo(arq, t.classe, p => b.textContent = `Enviando… ${p}%`); await criar({ funcionarioId: fid, funcNome: f.nome, tipo: t.id, tipoNome: t.nome, classe: t.classe, nome: arq.name, data: $('#a-d').value, arq: a }); toast('Anexado. O robô copia para o Drive na próxima passada.', 'ok'); pessoa(fid); }
+    try { const a = await gravarArquivo(arq, t.classe, p => b.textContent = `Enviando… ${p}%`); await criar({ funcionarioId: fid, funcNome: f.nome, tipo: t.id, tipoNome: t.nome, classe: t.classe, nome: arq.name, data: $('#a-d').value, arq: a }); toast(COPIA ? 'Anexado. O robô copia para o Drive na próxima passada.' : 'Anexado.', 'ok'); pessoa(fid); }
     catch (er) { console.error(er); erroDe(er, 'Não foi possível anexar. Verifique a internet e tente de novo.'); b.disabled = false; b.textContent = 'Tentar de novo'; } };
 }
 function documento(id) {
@@ -118,7 +121,7 @@ function documento(id) {
   $('#d-tr').onclick = () => { const inp = document.createElement('input'); inp.type = 'file'; inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const b = $('#d-tr'); if (b) { b.disabled = true; b.textContent = 'Enviando…'; } try { if (f.size <= MAX_APP && md5(new Uint8Array(await f.arrayBuffer())) === d.arq.md5) throw { meu: 1, message: 'É o mesmo arquivo que já está aqui.' }; const a = await gravarArquivo(f, d.classe); await mudar(d, 'trocou o arquivo', versao(a), 'versão ' + (d.ver + 1)); toast('Trocado. A versão anterior continua guardada.', 'ok'); pessoa(d.funcionarioId); } catch (e) { console.error(e); erroDe(e, 'Não foi possível trocar.'); if (b) { b.disabled = false; b.textContent = 'Trocar arquivo'; } } }; inp.click(); };
   $('#d-ts').onclick = async () => { const t = tipoDe($('#d-t').value); if (!t || t.id === d.tipo) return; if (t.classe !== d.classe && !confirm(`Com esse tipo, passa a valer: ${CLASSE_NOME[t.classe]}. Muda quem vê o documento. Confirmar?`)) return;
     try { if (t.classe !== d.classe) for (const a of [d.arq, ...(d.hist || []).map(h => h.arq)]) await db.doc('pdocfiles/' + a.id).update({ classe: t.classe }); } catch (e) { return erroDe(e, 'Não foi possível mudar o tipo.'); } feito('mudou o tipo', { tipo: t.id, tipoNome: t.nome, classe: t.classe }, d.tipoNome + ' → ' + t.nome, 'Tipo corrigido.'); };
-  $('#d-ex').onclick = () => { if (confirm('Excluir este documento? Ele sai da pasta e pode ser restaurado em Excluídos. No Drive, nada é apagado sem outra confirmação.')) feito('excluiu', { excluido: { por: MEU, uid: F.uid, em: agora() } }, '', 'Excluído. Dá para restaurar em Excluídos.'); };
+  $('#d-ex').onclick = () => { if (confirm('Excluir este documento? Ele sai da pasta e pode ser restaurado em Excluídos.' + (COPIA ? ' No Drive, nada é apagado sem outra confirmação.' : ''))) feito('excluiu', { excluido: { por: MEU, uid: F.uid, em: agora() } }, '', 'Excluído. Dá para restaurar em Excluídos.'); };
 }
 const OP = { ignorar: 'Não é do portal, ignorar', app: 'Fica a do portal', drive: 'Fica a do Drive', repor: 'Pôr de volta no Drive', tirar: 'Excluir no portal também', manter: 'Deixar no Drive', lixeira: 'Mandar para a lixeira do Drive também', mudar: 'Passar para essa pessoa', voltar: 'Voltar para a pasta certa', mover: 'Mover para a pasta restrita', deixar: 'Deixar onde está', visto: 'Ciente', liberar: 'Está certo, pode continuar' };
 function item(id) {
@@ -142,7 +145,7 @@ document.addEventListener('click', async e => {
   if ((t = c('[data-lixo]'))) { t.disabled = true; try { await db.restaurar(t.dataset.lixo); toast('Restaurado.', 'ok'); } catch (er) { t.disabled = false; toast(er.message || 'Não foi possível restaurar.', 'bad'); } }
 });
 /* uma consulta por classe: as regras só respondem quando a pergunta já diz a classe */
-function ouvir(col, extra, alvo) { CL.concat(col === 'sync_fila' && ADMIN ? ['doc'] : []).forEach(c => { let q = db.collection(col).where('classe', '==', c); if (extra) q = q.where(...extra); q.onSnapshot(s => { const ids = new Set(s.docs.map(d => d.id)); [...alvo.values()].forEach(x => { if (x._c === c && !ids.has(x.id)) alvo.delete(x.id); }); s.docs.forEach(d => alvo.set(d.id, { ...d.data(), id: d.id, _c: c })); mudouAoVivo(); render(); const m = /^f:(.+)$/.exec(ABERTO); if (m && col === 'pdocs') { const y = $('#sheet').scrollTop; pessoa(m[1]); $('#sheet').scrollTop = y; } }, () => {}); }); }
+function ouvir(col, extra, alvo) { CL.concat(col === 'sync_fila' && ADMIN ? ['doc'] : []).forEach(c => { let q = db.collection(col).where('classe', '==', c); if (extra) q = q.where(...extra); q.onSnapshot(s => { const ids = new Set(s.docs.map(d => d.id)); [...alvo.values()].forEach(x => { if (x._c === c && !ids.has(x.id)) alvo.delete(x.id); }); s.docs.forEach(d => alvo.set(d.id, { ...d.data(), id: d.id, _c: c })); mudouAoVivo(); render(); const m = /^f:(.+)$/.exec(ABERTO); if (m && col === 'pdocs') { const y = $('#sheet').scrollTop; pessoa(m[1]); $('#sheet').scrollTop = y; } }, e => { if (col === 'pdocs' && /permission|insufficient/i.test(str(e && e.message))) { FECHADA = true; fechar(); } }); }); }
 /* se o documento aberto mudar por outra pessoa, avisa na hora */
 function mudouAoVivo() { const m = /^d:(.+)$/.exec(ABERTO), av = $('#d-aviso'); if (!m || !av || VELHO) return; const d = D.docs.get(m[1]);
   if (d && String(d.mov) !== av.dataset.mov && d.atualizadoPor !== MEU) { VELHO = true; av.innerHTML = `<div class="ro-banner">${esc(d.atualizadoPor)} mudou este documento agora. <button class="link" type="button" data-d="${esc(d.id)}">Ver a versão nova</button></div>`; } }
@@ -151,7 +154,7 @@ function ouvirRegistro() { pararReg.forEach(f => f && f()); const G = {}; pararR
 (async () => {
   db = await claude.use('db'); F = window.__FB || {}; MEU = F.nome || ''; const p = F.perfil || {}; ADMIN = p.papel === 'admin'; GESTOR = ['admin', 'gestao', 'gerente'].includes(p.papel);
   CL = F.papel === 'sst' ? ['sst'] : ['sst', 'rh', 'saude']; if (p.verSalarios === true) CL.push('sal');
-  db.cached('funcionarios', L => { D.func = L; if (!ABERTO) render(); }, () => {}); ouvir('pdocs', null, D.docs); ouvir('sync_fila', ['status', '==', 'aberta'], D.fila);
+  db.cached('funcionarios', L => { D.func = L; if (!ABERTO) render(); }, () => {}); ouvir('pdocs', null, D.docs); if (COPIA) ouvir('sync_fila', ['status', '==', 'aberta'], D.fila);
   if (ADMIN) db.collection('lixeira').where('restauradoEm', '==', null).onSnapshot(s => { D.lixo = s.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => str(b.em).localeCompare(str(a.em))); if (V.tab === 'exc') render(); }, () => {});
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; render(); const f = new URLSearchParams(location.search).get('f'); if (f) setTimeout(() => func(f).id && pessoa(f), 1500);
 })();
