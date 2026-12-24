@@ -1,14 +1,14 @@
 /* Apadrinhamento de novatos pelo padrão da ArcelorMittal para terceiras (SSTSF ST PO 0058 Rev. 3). Contas e regras em regras.js (window.APR).
    apadrinhamento/{id} = { v:2, fid, nome, funcao, area, unidade, mot, vin, inicio (entrada), padrinhoId, padrinho, exc, conf:{ por, em, itens }, local (responsável local),
-     padHist:[{ id, nome, ate, motivo, por, arq }], et:{ <etapa>:{ data, por, em, arq, arqNome, fiori:{ em, por }|null, res:'sim'|'nao', pontos, teste, obs } },
+     padHist:[{ id, nome, ate, motivo, por, arq }], et:{ <etapa>:{ data, por, em, arq, arqNome, fiori:{ em, por, arq (comprovante), arqNome, robo }|null, fioriErro:{ em, motivo }|null, leitura:{ via, form, mot, avisos }, res:'sim'|'nao', pontos, teste, obs } },
      desf:[etapas desfeitas, com quem e quando], acomp:[{ data, por, texto, ok }], obs, status:'andamento'|'liberado'|'encerrado', fim, resultado, obsFim, encerradoPor }
-   apadrinhamento/_cfg = { avisos:[perfis], fiori, tc2, gestores:[{ area, nome, fid, uid }], pad:{ <fid>:{ posto, afIni, afFim } } }  (mesma coleção: não precisa de regra nova no Firestore)
+   apadrinhamento/_cfg = { avisos:[perfis], fiori:'robo'|<função>|'u:<uid>', fioriFora:[etapas], tc2, gestores:[{ area, nome, fid, uid }], pad:{ <fid>:{ posto, afIni, afFim } } }  (mesma coleção: não precisa de regra nova no Firestore)
    Papéis assinados vão para arquivos/{id} (em partes), como nos treinamentos. Registro antigo (sem mot) continua abrindo e pode ser passado para as etapas.
    Formulários para baixar já com os dados do novato: papeis.js (window.APPAPEIS); os arquivos ficam em arquivos/{id} e _cfg.modelos diz qual vale. A tela guarda o papel assinado e o resultado, não os itens do formulário.
    origem:'contratacao' = nasceu ao concluir a admissão de um fixo (id adm_<admissão>), ainda sem padrinho. et.<etapa>.antes = feita antes de a pessoa entrar no portal (sem papel anexado). */
 "use strict";
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const R = window.APR, PP = window.APPAPEIS;
+const R = window.APR, PP = window.APPAPEIS, LE = window.APLER;
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const str = v => v == null ? '' : String(v);
 const norm = s => str(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
@@ -17,7 +17,7 @@ const addDias = R.addDias, fmtD = R.fmt;
 let tt; const toast = (t, k) => { const e = $('#toast'); e.textContent = t; e.className = 'show ' + (k || ''); clearTimeout(tt); tt = setTimeout(() => e.className = '', 3600); };
 const sheet = h => { $('#sheet').innerHTML = h; $('#modal').hidden = false; $('#sheet').scrollTop = 0; };
 const topo = t => `<div class="top"><h2>${esc(t)}</h2><button class="btn sm ghost" data-a="fechar" type="button">Fechar</button></div>`;
-const fechar = () => { $('#modal').hidden = true; $('#sheet').innerHTML = ''; F = null; render(); };
+const fechar = () => { $('#modal').hidden = true; $('#sheet').innerHTML = ''; F = null; if (PAP) PAP.n++; PAP = null; render(); };
 const D = { ap: [], func: [], adv: null, tt: null, trU: null, tc: new Map(), cfg: {}, emp: '', prontoAp: false };
 const V = { tab: 'nov', busca: '', filtro: '', id: '', bp: '' };
 let db = null, MEU = '', PODE = false, CFG = false, F = null;
@@ -30,6 +30,7 @@ const andamento = () => D.ap.filter(a => a.status === 'andamento');
 const novo = a => !!a.mot;
 const areaBase = a => { const f = fId(a.fid); return str((f && f.area) || str(a.area).split(' / ')[0]).trim(); };
 const gestorDe = area => (D.cfg.gestores || []).find(g => norm(g.area) === norm(area));
+const quemFiori = () => { const k = str(D.cfg.fiori); return !k ? '' : k === 'robo' ? 'robô' : /^u:/.test(k) ? (usuarios().find(u => 'u:' + u.uid === k) || { nome: str(D.cfg.fioriNome) || 'pessoa escolhida' }).nome : str(QUEM[k]).toLowerCase(); };
 const QUEM = { gestor: 'Gestor imediato', padrinho: 'Padrinho', rh: 'RH', tst: 'Segurança do trabalho' };
 const PERFIS = [['rh', 'RH'], ['gestor', 'Gestor imediato da área'], ['tst', 'Segurança do trabalho (TST)'], ['gerente', 'Gerente'], ['gestao', 'Gestão'], ['admin', 'Administrador']];
 const handle = (e, t) => { console.warn(e); toast((e && e.userMsg) || t || 'Não foi possível salvar.', 'bad'); };
@@ -59,11 +60,11 @@ function todosAvisos() {
 
 /* ---------- telas ---------- */
 function render() {
-  const av = D.prontoAp ? todosAvisos() : [], n = av.filter(a => a.k !== 'info').length;
-  $('#seg').innerHTML = [['nov', 'Novatos'], ['age', 'Agenda'], ['pad', 'Padrinhos'], ['avi', 'Avisos' + (n ? ` (${n})` : '')], ['enc', 'Encerrados'], ['aju', 'Ajustes']].map(([k, t]) => `<button data-tab="${k}" class="${V.tab === k ? 'on' : ''}" type="button">${t}</button>`).join('');
+  const av = D.prontoAp ? todosAvisos() : [], n = av.filter(a => a.k !== 'info').length, nf = D.prontoAp ? R.filaFiori(D.ap, D.cfg).length : 0;
+  $('#seg').innerHTML = [['nov', 'Novatos'], ['age', 'Agenda'], ['fio', 'Fiori' + (nf ? ` (${nf})` : '')], ['pad', 'Padrinhos'], ['avi', 'Avisos' + (n ? ` (${n})` : '')], ['enc', 'Encerrados'], ['aju', 'Ajustes']].map(([k, t]) => `<button data-tab="${k}" class="${V.tab === k ? 'on' : ''}" type="button">${t}</button>`).join('');
   const a = V.id && D.ap.find(x => x.id === V.id);
   if (V.id && !a && D.prontoAp) V.id = '';
-  $('#body').innerHTML = a ? (novo(a) ? tFicha(a) : tAntigo(a)) : V.tab === 'age' ? tAgenda() : V.tab === 'pad' ? tPad() : V.tab === 'avi' ? tAvisos(av) : V.tab === 'enc' ? tEnc() : V.tab === 'aju' ? tAjustes() : tNovatos();
+  $('#body').innerHTML = a ? (novo(a) ? tFicha(a) : tAntigo(a)) : V.tab === 'age' ? tAgenda() : V.tab === 'fio' ? tFiori() : V.tab === 'pad' ? tPad() : V.tab === 'avi' ? tAvisos(av) : V.tab === 'enc' ? tEnc() : V.tab === 'aju' ? tAjustes() : tNovatos();
 }
 const sitDe = a => novo(a) ? R.geral(a, D.cfg, hoje()) : R.dif(hoje(), a.fimPrevisto || hoje()) < 0 ? 'bad' : R.dif(hoje(), a.fimPrevisto) <= R.AVISO ? 'warn' : 'ok';
 const passa = a => !V.busca || norm([a.nome, a.padrinho, a.area, a.funcao].join(' ')).includes(norm(V.busca));
@@ -71,8 +72,8 @@ function tNovatos() {
   const and = andamento(), h = hoje(), c = { bad: 0, warn: 0, ok: 0, fi: 0 };
   and.forEach(a => { const s = sitDe(a); c[s === 'fim' ? 'ok' : s]++; if (novo(a) && R.semFiori(a, D.cfg).length) c.fi++; });
   const sem = D.func.filter(f => f.ativo !== false && f.fixoSpot === 'fixo' && !D.ap.some(a => a.fid === f.id)); // rede de segurança: fixo contratado cujo registro não abriu sozinho
-  return `<div class="kpis k4">${[['bad', 'Vencidos', 'bad'], ['warn', 'Chegando', 'warn'], ['ok', 'Em dia', 'ok'], ['fi', 'Sem Fiori', 'info']].map(([k, t, q]) => `<button class="kpi ${c[k] ? q : ''} ${V.filtro === k ? 'on' : ''}" data-a="filtro" data-v="${k}" aria-pressed="${V.filtro === k}" type="button"><span class="n">${c[k]}</span><span class="t">${t}</span></button>`).join('')}</div>
-    <div class="top2" style="margin-top:12px"><input id="busca" type="search" placeholder="Buscar novato, padrinho ou área" aria-label="Buscar" value="${esc(V.busca)}" style="flex:1;min-width:180px">${PODE ? '<button class="btn primary" data-a="novo" type="button">+ Cadastrar</button>' : ''}<button class="btn ghost" data-a="exportar" type="button">Exportar</button></div>
+  return `<div class="kpis k4">${[['bad', 'Vencidos', 'bad'], ['warn', 'Chegando', 'warn'], ['ok', 'Em dia', 'ok'], ['fi', 'A fechar', 'info']].map(([k, t, q]) => `<button class="kpi ${c[k] ? q : ''} ${V.filtro === k ? 'on' : ''}" data-a="filtro" data-v="${k}" aria-pressed="${V.filtro === k}" type="button"><span class="n">${c[k]}</span><span class="t">${t}</span></button>`).join('')}</div>
+    <div class="top2" style="margin-top:12px"><input id="busca" type="search" placeholder="Buscar novato, padrinho ou área" aria-label="Buscar" value="${esc(V.busca)}" style="flex:1;min-width:180px">${PODE ? '<button class="btn primary" data-a="novo" type="button">+ Cadastrar</button><button class="btn ghost" data-a="lerPapel" type="button">Ler um papel</button>' : ''}<button class="btn ghost" data-a="exportar" type="button">Exportar</button></div>
     ${sem.length ? `<details class="card"><summary>${sem.length} fixo(s) sem apadrinhamento aberto</summary>${sem.map(f => `<div class="ritem"><div class="main"><b>${esc(f.nome)}</b><div class="t2">${esc(f.funcao || '')} · admitido em ${fmtD(f.admissao)}</div></div>${PODE ? `<button class="btn sm primary" data-a="novo" data-v="${esc(f.id)}" type="button">Cadastrar</button>` : ''}</div>`).join('')}</details>` : ''}
     <div class="list" id="lst">${lista()}</div>`;
 }
@@ -83,11 +84,11 @@ function lista() {
     .map(a => ({ a, s: sitDe(a), p: novo(a) ? R.proxima(a, D.cfg, h) : null })).sort((x, y) => o[x.s] - o[y.s] || ((x.p && x.p.b) || '9').localeCompare((y.p && y.p.b) || '9'));
   return L.map(({ a, s, p }) => {
     if (!novo(a)) return `<button class="item ${s === 'bad' ? 'late' : ''}" data-a="abre" data-v="${esc(a.id)}" type="button"><div class="main"><div class="t1">${esc(a.nome)}</div><div class="t2">${esc(a.funcao || '')} · padrinho ${esc(a.padrinho)}</div><div class="t2">Registro antigo, até ${fmtD(a.fimPrevisto)}. Abra para passar às etapas do PO 0058.</div></div>${bd('mut', 'Antigo')}</button>`;
-    const T = R.tarefas(a, D.cfg), k = T.filter(e => (a.et || {})[e.id]).length, si = p && R.situacao(p, a, h), sf = R.semFiori(a, D.cfg).length;
+    const T = R.tarefas(a, D.cfg), k = T.filter(e => (a.et || {})[e.id]).length, si = p && R.situacao(p, a, h, D.cfg), sf = R.semFiori(a, D.cfg).length;
     return `<button class="item ${s === 'bad' ? 'late' : ''}" data-a="abre" data-v="${esc(a.id)}" type="button"><div class="main"><div class="t1">${esc(a.nome)}</div><div class="t2">${esc(a.funcao || '')} · ${esc(a.area || '')}</div>
-      <div class="nx">${p ? `<b>${esc(p.t)}</b> ${p.b ? 'até ' + fmtD(p.b) : p.aConfirmar ? 'com prazo a confirmar' : 'sem prazo'}` : 'Todas as etapas registradas'}</div>
-      <div class="t2">${esc(R.fase(a, D.cfg, h)[0])} · ${a.padrinho ? 'padrinho ' + esc(a.padrinho) : R.semPadrinho(a) ? '<b class="cb">falta o padrinho</b>' : 'sem padrinho'}${sf ? ` · <b class="ci">${sf} sem Fiori</b>` : ''}</div>
-      <div class="bb" role="img" aria-label="${k} de ${T.length} etapas"><i style="width:${Math.round(100 * k / T.length)}%;background:var(--ink)"></i></div></div>${R.semPadrinho(a) ? bd(s, 'Escolher padrinho') : p ? bd(si.k === 'mut' ? 'ok' : si.k, si.k === 'mut' ? 'Em dia' : si.l) : bd('ok', 'Completo')}</button>`;
+      <div class="nx">${p ? `<b>${esc(p.t)}</b> ${p.b ? 'até ' + fmtD(p.b) : p.aConfirmar ? 'com prazo a confirmar' : 'sem prazo'}` : R.completo(a, D.cfg) ? 'Todas as etapas fechadas' : 'Falta fechar papel ou Fiori'}</div>
+      <div class="t2">${esc(R.fase(a, D.cfg, h)[0])} · ${a.padrinho ? 'padrinho ' + esc(a.padrinho) : R.semPadrinho(a) ? '<b class="cb">falta o padrinho</b>' : 'sem padrinho'}${sf ? ` · <b class="ci">${sf} a fechar</b>` : ''}</div>
+      <div class="bb" role="img" aria-label="${k} de ${T.length} etapas"><i style="width:${Math.round(100 * k / T.length)}%;background:var(--ink)"></i></div></div>${R.semPadrinho(a) ? bd(s, 'Escolher padrinho') : p ? bd(si.k === 'mut' ? 'ok' : si.k, si.k === 'mut' ? 'Em dia' : si.l) : R.completo(a, D.cfg) ? bd('ok', 'Completo') : bd('info', 'Falta fechar')}</button>`;
   }).join('') || `<div class="empty">${V.busca || V.filtro ? 'Ninguém neste filtro.' : 'Nenhum novato em apadrinhamento.'}</div>`;
 }
 const CK = '<svg viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2.2" aria-hidden="true"><path d="M2 6.5 5 9l5-6"/></svg>';
@@ -107,16 +108,16 @@ function tFicha(a) {
       ${a.obs ? `<div class="t2" style="margin-top:6px">${esc(a.obs)}</div>` : ''}
       ${ed && a.padrinho ? `<div class="actions"><button class="btn ghost" data-a="trocar" type="button">Trocar padrinho</button></div>` : ''}${ed && R.semPadrinho(a) ? '<div class="actions"><button class="btn primary" data-a="escolhe" type="button">Escolher padrinho</button></div>' : ''}</div>
     ${tAcomp(a, ed)}
-    ${ed ? `<div class="card"><div class="ct">Encerrar</div><p class="cs">${R.completo(a, D.cfg) ? 'Todas as etapas foram registradas.' : 'Para liberar, todas as etapas precisam estar registradas.'}</p><textarea id="e-ob" rows="2" placeholder="Observação" aria-label="Observação do encerramento"></textarea><div class="actions"><button class="btn primary" data-a="encerra" data-v="liberado" type="button" ${R.completo(a, D.cfg) ? '' : 'disabled'}>Liberar</button><button class="btn ghost" data-a="encerra" data-v="encerrado" type="button">Encerrar sem liberar</button></div><p class="tip">Encerrar sem liberar é para quem saiu da empresa ou foi transferido.</p><button class="link" data-a="exclui" type="button" style="color:var(--bad)">Excluir registro</button></div>` : ''}
+    ${ed ? `<div class="card"><div class="ct">Encerrar</div><p class="cs">${R.completo(a, D.cfg) ? 'Todas as etapas estão fechadas.' : 'Para liberar, cada etapa precisa do papel assinado e do comprovante do Fiori.'}</p><textarea id="e-ob" rows="2" placeholder="Observação" aria-label="Observação do encerramento"></textarea><div class="actions"><button class="btn primary" data-a="encerra" data-v="liberado" type="button" ${R.completo(a, D.cfg) ? '' : 'disabled'}>Liberar</button><button class="btn ghost" data-a="encerra" data-v="encerrado" type="button">Encerrar sem liberar</button></div><p class="tip">Encerrar sem liberar é para quem saiu da empresa ou foi transferido.</p><button class="link" data-a="exclui" type="button" style="color:var(--bad)">Excluir registro</button></div>` : ''}
     </div><div><div class="lt" style="margin:4px 0 10px"><h3 style="margin:0">Agenda de ${esc(str(a.nome).split(' ')[0])}</h3><button class="btn sm ghost" data-a="agenda1" type="button" style="flex:none">Baixar agenda</button></div><ol class="tl">${R.etapas(a, D.cfg).map(e => {
       if (e.fase) { const on = and && e.a <= h && h <= e.b; return `<li><span class="dot fs ${on ? 'on' : ''}"></span><div class="fase ${on ? 'on' : ''}">${esc(e.t)}<br>${fmtD(e.a).slice(0, 5)} a ${fmtD(e.b)}</div></li>`; }
-      const o = (a.et || {})[e.id], s = R.situacao(e, a, h), jaPode = e.id === 'rit' ? e.a <= h && a.et && a.et.av4 && a.et.av4.res !== 'nao' : LIVRE.test(e.id) || e.a <= h, tcn = { tc1: 1, tc2: 2 }[e.id], tc = !o && tcn && D.tc.get(a.fid + '|' + tcn);
+      const o = (a.et || {})[e.id], s = R.situacao(e, a, h, D.cfg), jaPode = e.id === 'rit' ? e.a <= h && a.et && a.et.av4 && a.et.av4.res !== 'nao' : LIVRE.test(e.id) || e.a <= h, tcn = { tc1: 1, tc2: 2 }[e.id], tc = !o && tcn && D.tc.get(a.fid + '|' + tcn);
       return `<li><span class="dot ${o ? o.res === 'nao' ? 'bad' : 'ok' : s.k === 'bad' ? 'bad' : s.k === 'warn' ? 'warn' : ''}">${o && o.res !== 'nao' ? CK : ''}</span><div class="card"><div class="lt"><b>${esc(e.t)}</b>${bd(s.k, s.l)}</div>
         <div class="t2">${o ? 'Feita em ' + fmtD(o.data) + (o.pontos != null && o.pontos !== '' ? ' · ' + esc(o.pontos) + ' pontos' : '') + (o.por ? ' · registrada por ' + esc(o.por) : '') : e.b ? e.a === e.b ? fmtD(e.a) : fmtD(e.a).slice(0, 5) + ' a ' + fmtD(e.b) : e.aConfirmar ? '' : 'A partir de ' + fmtD(e.a)}</div>
         ${o ? `${o.teste ? `<div class="t2">Teste de percepção de risco aplicado por: ${esc(o.teste)}</div>` : ''}${o.obs ? `<div class="t2">${esc(o.obs)}</div>` : ''}
           ${o.res === 'nao' ? `<div class="av bad">Resultado não satisfatório. ${e.id === 'av4' ? 'O gestor imediato e o gestor do contrato definem o que fazer.' : 'Defina o reforço e refaça a avaliação.'}</div>` : ''}
-          <label class="fi"><input type="checkbox" data-a="fiori" data-v="${e.id}" ${o.fiori ? 'checked' : ''} ${ed ? '' : 'disabled'}><span>Lançado no Fiori${o.fiori ? ' em ' + fmtD(o.fiori.em) + (o.fiori.por ? ' por ' + esc(o.fiori.por) : '') : D.cfg.fiori ? ' (quem lança: ' + QUEM[D.cfg.fiori].toLowerCase() + ')' : ''}</span></label>
-          ${o.arq ? '' : `<div class="t2">${o.antes ? 'Feita antes de entrar no portal. ' : ''}Papel assinado ainda não anexado.</div>`}<div class="actions">${o.arq ? `<button class="btn sm ghost" data-a="arq" data-v="${esc(o.arq)}" type="button">Abrir papel assinado</button>` : ed ? `<button class="btn sm ghost" data-a="anexa" data-v="${e.id}" type="button">Anexar papel</button>` : ''}${ed ? `<button class="btn sm ghost" data-a="desfaz" data-v="${e.id}" type="button">${o.res === 'nao' ? 'Refazer avaliação' : 'Corrigir registro'}</button>` : ''}</div>`
+          ${o.leitura && o.leitura.avisos && o.leitura.avisos.length ? `<div class="av warn">Papel conferido por ${esc(o.por)} com aviso: ${esc(o.leitura.avisos.join(' '))}</div>` : ''}
+          ${tFecha(a, e, o, ed)}<div class="actions">${ed ? `<button class="btn sm ghost" data-a="desfaz" data-v="${e.id}" type="button">${o.res === 'nao' ? 'Refazer avaliação' : 'Corrigir registro'}</button>` : ''}</div>`
         : `${tPapeis(a, e)}${lDocs(e)}<div class="t2" style="margin-top:6px">${esc(e.quem)}</div>${e.nota ? `<div class="t2" style="margin-top:6px">${esc(e.nota)}</div>` : ''}
           ${tc ? `<div class="av info">Em Treinamentos consta Take Care ${tcn} em ${fmtD(tc)}.</div>` : ''}${e.id === 'rit' && reprov ? '<div class="av bad">Bloqueado: a avaliação final não foi satisfatória.</div>' : ''}
           ${ed && jaPode ? `<div class="actions"><button class="btn sm ${s.k === 'bad' || s.k === 'warn' ? 'primary' : 'ghost'}" data-a="reg" data-v="${e.id}" type="button" ${e.id === 'ini' && R.semPadrinho(a) ? 'disabled' : ''}>Registrar etapa</button></div>` : ''}`}</div></li>`; }).join('')}</ol></div></div>`;
@@ -124,7 +125,25 @@ function tFicha(a) {
 /* formulários da etapa, prontos para imprimir e assinar */
 const lDocs = e => e.docs.length ? `<ul class="docs">${e.docs.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
 const tPapeis = (a, e) => (e.pap || []).map(k => { const m = PP.modelo(k), tem = (D.cfg.modelos || {})[k], cont = k === 'checklist' && e.id !== 'ini';
-  return `<div class="pap"><div class="main"><b>${esc(m.nome)}</b><div class="t2">${esc(m.ref)}${cont ? '. Continua a folha aberta no início' : ''}${k === 'termo' && R.semPadrinho(a) ? '. Sai sem o padrinho até você escolher' : ''}</div></div>${tem ? `<button class="btn sm ghost" data-a="papel" data-v="${k}" type="button">Baixar</button>` : bd('warn', 'Falta o modelo')}</div>`; }).join('');
+  return `<div class="pap"><div class="main"><b>${esc(m.nome)}</b><div class="t2">${esc(m.ref)}${cont ? '. Continua a folha aberta no início' : ''}${k === 'termo' && R.semPadrinho(a) ? '. Sai sem o padrinho até você escolher' : ''}</div></div>${tem ? `<button class="btn sm ghost" data-a="papel" data-v="${k}" data-e="${e.id}" type="button">Baixar</button>` : bd('warn', 'Falta o modelo')}</div>`; }).join('');
+/* da etapa feita ao comprovante guardado: papel, lançamento e comprovante */
+const passo = (ok, t, x) => `<div class="fp"><span class="dot ${ok ? 'ok' : ''}">${ok ? CK : ''}</span><div><b>${t}</b>${x ? `<div class="t2">${x}</div>` : ''}</div></div>`;
+function tFecha(a, e, o, ed) {
+  const s = R.estado(e, a, D.cfg), fora = (D.cfg.fioriFora || []).includes(e.id), q = quemFiori(), robo = D.cfg.fiori === 'robo', b = (t, ac, c) => `<button class="btn sm ${c || 'ghost'}" data-a="${ac}" data-v="${e.id}" type="button">${t}</button>`, abre = (id, t) => `<button class="btn sm ghost" data-a="arq" data-v="${esc(id)}" type="button">${t}</button>`;
+  if (s === 'nao') return o.arq ? `<div class="actions">${abre(o.arq, 'Abrir papel')}</div>` : '';
+  const f = o.fiori, bt = [o.arq ? abre(o.arq, 'Abrir papel') : ed ? b('Anexar papel', 'anexa', 'primary') : '', f && f.arq ? abre(f.arq, 'Abrir comprovante') : '', ed && !fora && o.arq && s !== 'ok' ? b(s === 'prova' ? 'Anexar comprovante' : 'Lancei à mão', 'fiori', robo && s === 'fila' ? 'ghost' : 'primary') : '', ed && s === 'erro' && robo ? b('Pôr de novo na fila', 'refila') : ''].filter(Boolean).join('');
+  return `<div class="fps">${passo(o.arq, 'Papel assinado', o.arq ? '' : o.antes ? 'Feita antes de entrar no portal.' : 'Ainda não anexado.')}
+    ${fora ? '' : passo(!!f, 'Lançamento no Fiori', f ? `Em ${fmtD(f.em)}${f.robo ? ', pelo robô' : f.por ? ', por ' + esc(f.por) : ''}.` : s === 'erro' ? `<span class="cb">${esc(o.fioriErro.motivo || 'Deu erro.')}</span>` : `${esc(R.itemFiori(e.id))}.${o.arq ? robo ? ' Na fila do robô.' : q ? ' Quem lança: ' + esc(q) + '.' : '' : ''}`) + passo(f && f.arq, 'Comprovante', f && !f.arq ? 'Marcado sem comprovante.' : '')}</div>${bt ? `<div class="actions">${bt}</div>` : ''}`;
+}
+/* fila do Fiori: de todos os novatos, o que falta entre a etapa feita e o comprovante */
+function tFiori() {
+  const L = R.filaFiori(D.ap, D.cfg), robo = D.cfg.fiori === 'robo', q = quemFiori();
+  const G = [['erro', 'Deu erro: precisa de uma pessoa'], ['fila', robo ? 'Na fila do robô' : 'Para lançar'], ['prova', 'Falta o comprovante'], ['papel', 'Falta o papel assinado']];
+  return `<p class="note" style="margin-top:0">${robo ? D.cfg.robo && D.cfg.robo.ligado ? 'O robô lança o que está na fila e guarda o comprovante. O que der erro volta para cá.' : '<b>O robô ainda não está ligado.</b> A fila já mostra o que ele vai lançar. Até lá, dá para lançar à mão e anexar o comprovante.' : q ? 'Quem lança: ' + esc(q) + '. Depois de lançar, anexe o comprovante (print ou PDF).' : 'Escolha em Ajustes quem lança no Fiori.'}</p>
+    ${G.map(([k, t]) => { const M = L.filter(x => x.s === k); return M.length ? `<h3>${t} <span class="t2">(${M.length})</span></h3><div class="list">${M.map(x => { const pn = pnDe(fId(x.r.fid)); return `<div class="item ${k === 'erro' ? 'late' : ''}" style="cursor:default"><div class="main"><div class="t1">${esc(x.e.t)}</div><div class="t2"><button class="link" data-a="abre" data-v="${esc(x.r.id)}" type="button" style="padding:0">${esc(x.r.nome)}</button> · ${pn ? 'matrícula ' + esc(pn) : '<span class="cb">sem matrícula da ArcelorMittal</span>'} · feita em ${fmtD(x.o.data)}</div>
+        ${k === 'erro' ? `<div class="av bad">${esc(x.o.fioriErro.motivo || 'Deu erro.')}</div>` : ''}<div class="nx">${esc(R.itemFiori(x.e.id))}</div>
+        <div class="actions" style="justify-content:flex-start">${x.o.arq ? `<button class="btn sm ghost" data-a="arq" data-v="${esc(x.o.arq)}" type="button" style="flex:none">Abrir papel</button>` : ''}${PODE ? k === 'papel' ? `<button class="btn sm primary" data-a="anexa" data-r="${esc(x.r.id)}" data-v="${x.e.id}" type="button" style="flex:none">Anexar papel</button>` : `<button class="btn sm ${robo && k === 'fila' ? 'ghost' : 'primary'}" data-a="fiori" data-r="${esc(x.r.id)}" data-v="${x.e.id}" type="button" style="flex:none">${k === 'prova' ? 'Anexar comprovante' : 'Lancei à mão'}</button>${k === 'erro' && robo ? `<button class="btn sm ghost" data-a="refila" data-r="${esc(x.r.id)}" data-v="${x.e.id}" type="button" style="flex:none">Pôr de novo na fila</button>` : ''}` : ''}</div></div></div>`; }).join('')}</div>` : ''; }).join('') || '<div class="empty">Nada pendente no Fiori.</div>'}`;
+}
 function tAgenda() {
   const h = hoje(), G = R.agenda(andamento().filter(novo).filter(passa), D.cfg, h);
   return `<div class="top2"><input id="buscag" type="search" placeholder="Buscar novato, padrinho ou área" aria-label="Buscar" value="${esc(V.busca)}" style="flex:1;min-width:180px"><button class="btn ghost" data-a="agendaT" type="button">Baixar agenda</button></div><div id="ag">${lAgenda(G)}</div>`;
@@ -132,7 +151,7 @@ function tAgenda() {
 const lAgenda = G => G.map(q => `<h3>${esc(q.g)} <span class="t2">(${q.L.length})</span></h3><div class="list">${q.L.map(i => `<button class="item ${i.s.k === 'bad' ? 'late' : ''}" data-a="abre" data-v="${esc(i.r.id)}" type="button"><div class="dd"><b>${i.d.slice(8, 10)}</b><span>${['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][+i.d.slice(5, 7) - 1]}</span></div><div class="main"><div class="t1">${esc(i.t)}</div><div class="t2">${esc(i.r.nome)}${i.r.padrinho ? ' · padrinho ' + esc(i.r.padrinho) : ''}</div>${i.e ? `<div class="t2">${esc(i.e.quem)}</div>` : ''}</div>${bd(i.s.k === 'mut' ? 'ok' : i.s.k, i.s.k === 'mut' ? 'No prazo' : i.s.l)}</button>`).join('')}</div>`).join('') || `<div class="empty">${V.busca ? 'Ninguém com esse nome.' : 'Nada para fazer.'}</div>`;
 function baixaAgenda(L, quem) {
   const h = hoje(); PrevRel.escolher({ modelo: 'rel_painel', titulo: 'Agenda de apadrinhamento', cols: [{ t: 'Novato' }, { t: 'Etapa' }, { t: 'De', tipo: 'data' }, { t: 'Até', tipo: 'data' }, { t: 'Quem faz' }, { t: 'Papéis' }, { t: 'Padrinho' }, { t: 'Situação' }],
-    linhas: L.flatMap(a => R.tarefas(a, D.cfg).map(e => [a.nome, e.t, e.a, e.b, e.quem, (e.pap || []).map(k => PP.modelo(k).nome).concat(e.docs).join(', '), a.padrinho || (R.semPadrinho(a) ? 'Falta escolher' : ''), (o => o ? 'Feita em ' + fmtD(o.data) : R.situacao(e, a, h).l)((a.et || {})[e.id])])), filtros: quem, arquivo: 'Agenda de apadrinhamento' });
+    linhas: L.flatMap(a => R.tarefas(a, D.cfg).map(e => [a.nome, e.t, e.a, e.b, e.quem, (e.pap || []).map(k => PP.modelo(k).nome).concat(e.docs).join(', '), a.padrinho || (R.semPadrinho(a) ? 'Falta escolher' : ''), (o => o ? 'Feita em ' + fmtD(o.data) : R.situacao(e, a, h, D.cfg).l)((a.et || {})[e.id])])), filtros: quem, arquivo: 'Agenda de apadrinhamento' });
 }
 function tAcomp(a, ed) {
   return `<div class="card"><div class="ct">Conversas com o padrinho</div>${(a.acomp || []).map(x => `<div class="ritem"><div class="main"><b>${fmtD(x.data)}</b> · ${esc(x.por)}<br>${esc(x.texto)}</div>${x.ok ? bd('ok', 'Evoluindo bem') : bd('warn', 'Precisa de atenção')}</div>`).join('') || '<p class="cs">Nenhuma conversa registrada.</p>'}
@@ -163,7 +182,7 @@ function tPad() {
 function tAvisos(L) {
   const q = D.cfg.avisos || [];
   return `<p class="note" style="margin-top:0">A tela avisa ${R.AVISO} dias antes do prazo e quando ele vence. ${q.length ? 'No celular, recebem: ' + PERFIS.filter(p => q.includes(p[0])).map(p => p[1]).join(', ') + '.' : 'Ninguém recebe no celular ainda: escolha em Ajustes.'}</p>
-    <div class="list">${L.map(a => `<button class="item ${a.k === 'bad' ? 'late' : ''}" data-a="abre" data-v="${esc(a.id)}" type="button"><div class="main"><div class="t1">${esc(a.t)}</div><div class="t2">${esc(a.x)}</div></div>${bd(a.k, a.k === 'bad' ? 'Agir agora' : a.k === 'warn' ? 'Chegando' : 'Fiori')}</button>`).join('') || '<div class="empty">Nenhum aviso.</div>'}</div>`;
+    <div class="list">${L.map(a => `<button class="item ${a.k === 'bad' ? 'late' : ''}" data-a="abre" data-v="${esc(a.id)}" type="button"><div class="main"><div class="t1">${esc(a.t)}</div><div class="t2">${esc(a.x)}</div></div>${bd(a.k, a.k === 'bad' ? 'Agir agora' : a.k === 'warn' ? a.tipo === 'papel' ? 'Papel' : 'Chegando' : 'Fiori')}</button>`).join('') || '<div class="empty">Nenhum aviso.</div>'}</div>`;
 }
 function tEnc() {
   const L = D.ap.filter(a => a.status !== 'andamento').sort((a, b) => str(b.fim).localeCompare(str(a.fim)));
@@ -174,7 +193,8 @@ function tAjustes() {
   const c = D.cfg, d = !CFG, areas = [...new Set(ativos().map(f => str(f.area).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt')), U = usuarios();
   return `${d ? '<div class="ro-banner">Só Administrador e Gestão mudam os ajustes.</div>' : ''}
     <div class="card"><div class="ct">Quem recebe os avisos no celular</div><p class="cs">Sem ninguém marcado, os avisos ficam só na aba Avisos. O padrinho não aparece aqui porque não tem usuário no portal.</p>${PERFIS.map(([k, t]) => `<label class="fi"><input type="checkbox" data-cfg="avisos" value="${k}" ${(c.avisos || []).includes(k) ? 'checked' : ''} ${d ? 'disabled' : ''}><span>${t}</span></label>`).join('')}</div>
-    <div class="card"><div class="ct">Quem lança no Fiori</div><p class="cs">O PO 0058 dá essa tarefa ao gestor imediato e deixa o padrinho lançar se a liderança definir.</p>${sel('cfg-fiori', 'Responsável', [['', 'Ainda não definido']].concat(Object.entries(QUEM)), c.fiori || '', d)}</div>
+    <div class="card"><div class="ct">Quem lança no Fiori</div><p class="cs">O robô ainda vai ser criado; escolhido aqui, ele já ganha a fila. O PO 0058 dá essa tarefa ao gestor imediato e deixa o padrinho lançar se a liderança definir.</p>${sel('cfg-fiori', 'Responsável', [['', 'Ainda não definido'], ['robo', 'Robô do portal']].concat(Object.entries(QUEM), U.map(u => ['u:' + u.uid, u.nome])), c.fiori || '', d)}
+      <p class="cs" style="margin-top:12px">Etapas que precisam ir para o Fiori</p>${[...new Map(['adm', 'r30', 'sf'].flatMap(m => R.tarefas({ inicio: hoje(), mot: m, et: {} }, c)).map(e => [e.id, e.t]))].map(([k, t]) => `<label class="fi"><input type="checkbox" data-cfg="fioriFora" value="${k}" ${(c.fioriFora || []).includes(k) ? '' : 'checked'} ${d ? 'disabled' : ''}><span>${esc(t)}<br><span class="t2">${esc(R.itemFiori(k))}</span></span></label>`).join('')}</div>
     <div class="card"><div class="ct">Prazo do Take Care 2</div><p class="cs">Os dois padrões da ArcelorMittal divergem. Até escolher, a etapa fica sem prazo e não gera aviso.</p>${sel('cfg-tc2', 'Regra', [['', 'A confirmar com a ArcelorMittal'], ['0058', 'PO 0058: da 13ª à 24ª semana'], ['0050', 'Manual de contratadas: 6 meses depois do Take Care 1']], c.tc2 || '', d)}</div>
     <div class="card"><div class="ct">Gestor imediato de cada área</div><p class="cs">Ele faz as avaliações com o padrinho e acompanha o novato quando falta padrinho.</p><datalist id="dl-g">${ativos().map(f => `<option value="${esc(f.nome)}">`).join('')}</datalist>${areas.map((a, i) => { const g = gestorDe(a); return `<label for="g-${i}">${esc(a)}</label><input id="g-${i}" list="dl-g" data-gest="${esc(a)}" value="${esc(g ? g.nome : '')}" placeholder="A definir" ${d ? 'disabled' : ''}>${g && !U.some(u => u.uid === g.uid) ? '<div class="tip">Sem usuário no portal: não recebe aviso no celular.</div>' : ''}`; }).join('') || '<p class="cs">Nenhuma área no cadastro.</p>'}</div>
     <div class="card"><div class="ct">Modelos para baixar</div><p class="cs">Cada etapa oferece estes formulários já com os dados do novato. Os arquivos ficam guardados aqui, só para quem entra no portal.</p>${PP.MODELOS.map(m => { const x = (c.modelos || {})[m.id]; return `<div class="pap"><div class="main"><b>${esc(m.nome)}</b><div class="t2">${esc(m.ref)}${x ? ' · enviado em ' + fmtD(x.em) + (x.por ? ' por ' + esc(x.por) : '') : ''}</div></div>${x ? `<button class="btn sm ghost" data-a="papelB" data-v="${m.id}" type="button">Em branco</button>` : bd('warn', 'Falta o modelo')}</div>`; }).join('')}${PODE ? '<label for="m-arq">Enviar ou trocar modelos (PDF)</label><input type="file" id="m-arq" accept="application/pdf" multiple><p class="tip">Pode escolher os cinco de uma vez. A tela reconhece cada um.</p>' : ''}</div>
@@ -260,47 +280,96 @@ const pdfLib = () => window.PDFLib ? Promise.resolve(window.PDFLib) : new Promis
 function baixa(nome, u8) { const url = URL.createObjectURL(new Blob([u8], { type: 'application/pdf' })), l = document.createElement('a'); l.href = url; l.download = nome; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
 /* matrícula na ArcelorMittal (PN); sem ela o campo sai em branco para preencher à mão */
 const pnDe = f => { if (!f) return ''; for (const k of ['matCliente', 'pn', 'matriculaAM', 'matricula']) { const n = str(f[k]).replace(/\D/g, ''); if (/^70\d{6}$/.test(n)) return n; } return ''; };
-const dadosPapel = (a, k) => { const f = fId(a.fid), p = fId(a.padrinhoId), g = gestorDe(areaBase(a)); return { nome: a.nome, pn: pnDe(f), funcao: a.funcao, empresa: D.emp || 'PREVINE', area: a.area, setor: str(a.area).split(' / ').pop(), unidade: a.unidade, admissao: fmtD((f && f.admissao) || a.inicio), data: k === 'termo' ? fmtD(a.inicio) : '', padrinho: a.padrinho || '', padrinhoPn: pnDe(p), padrinhoExc: a.exc ? a.padrinho : '', gestor: g ? g.nome : '', gestorContrato: '' }; };
+const dadosPapel = (a, k) => { const f = fId(a.fid), p = fId(a.padrinhoId), g = gestorDe(areaBase(a)); return { nome: a.nome, pn: pnDe(f), funcao: a.funcao, empresa: D.emp || 'PREVINE', area: a.area, setor: str(a.area).split(' / ').pop(), unidade: a.unidade, admissao: fmtD((f && f.admissao) || a.inicio), data: k === 'termo' ? fmtD(a.inicio) : '', padrinho: a.padrinho || '', padrinhoPn: pnDe(p), padrinhoExc: a.exc ? a.padrinho : '', gestor: g ? g.nome : '', gestorContrato: '', ['mot_' + LE.linhaMot(a.mot)]: 'X' }; };
+/* o código leva só o id do registro: quem ler o QR fora do portal não descobre de quem é */
+const seloDe = async (a, k, et) => ({ qrcode: await LE.qrGen(), texto: i => LE.qrTexto({ reg: a.id, form: k, et, mot: a.mot, pag: i }) });
 async function baixaPapel(k, a, b) {
   const x = (D.cfg.modelos || {})[k], t = b.textContent; if (!x) return; b.disabled = true; b.textContent = 'Preparando…';
-  try { const u = await bytes(x.arq); await baixa(PP.modelo(k).nome + (a ? ' - ' + a.nome : ' (em branco)') + '.pdf', a ? await PP.preencher(await pdfLib(), u, dadosPapel(a, k)) : u); } catch (e) { handle(e, 'Não foi possível baixar o formulário.'); }
+  try { const u = await bytes(x.arq); await baixa(PP.modelo(k).nome + (a ? ' - ' + a.nome : ' (em branco)') + '.pdf', a ? await PP.preencher(await pdfLib(), u, dadosPapel(a, k), await seloDe(a, k, b.dataset.e || '')) : u); } catch (e) { handle(e, 'Não foi possível baixar o formulário.'); }
   b.disabled = false; b.textContent = t;
 }
 async function enviaModelos(files) {
   const novos = {}, sobra = []; toast('Enviando…');
   try { const L = await pdfLib(); for (const f of files) { const k = await PP.identifica(L, new Uint8Array(await f.arrayBuffer()), f.name).catch(() => ''); if (!k) { sobra.push(f.name); continue; } novos[k] = { arq: await guardaArq(f, 'apadrinhamento/modelo/' + k), nome: str(f.name), em: hoje(), por: MEU }; } }
   catch (e) { handle(e, 'Não foi possível enviar.'); }
-  if (Object.keys(novos).length) { await salvaCfg({ modelos: novos }); D.cfg.modelos = Object.assign({}, D.cfg.modelos, novos); }
+  if (Object.keys(novos).length) { await salvaCfg({ modelos: novos }); GAB = null; D.cfg.modelos = Object.assign({}, D.cfg.modelos, novos); }
   render(); if (sobra.length) toast('Não reconheci: ' + sobra.join(', ') + '. Ponha no nome termo, orientação, carteirinha, avaliação ou percepção.', 'bad');
 }
-function jReg(a, e) {
-  const tcn = { tc1: 1, tc2: 2 }[e.id], tc = tcn && D.tc.get(a.fid + '|' + tcn);
+/* ---------- papel anexado: lê, sugere e quem anexa confirma ---------- */
+let GAB = null, PAP = null; // PAP = { file, l, lendo, n }: papel escolhido na janela aberta
+const gabarito = () => GAB || (GAB = (async () => { const x = (D.cfg.modelos || {}).checklist; if (!x) return null; const L = await pdfLib(), u = await bytes(x.arq); return LE.gabaritoDe(new File([await PP.preencher(L, u, {})], 'g.pdf', { type: 'application/pdf' }), await PP.caixas(L, u)); })().catch(e => { console.warn('gabarito', e); GAB = null; return null; }));
+const pessoas = () => { const em = andamento().filter(novo); return em.map(a => ({ id: a.id, nome: a.nome, pn: pnDe(fId(a.fid)) })).concat(ativos().filter(f => !em.some(a => a.fid === f.id)).map(f => ({ id: 'f:' + f.id, nome: f.nome, pn: pnDe(f) }))); };
+const nomeMot = m => R.motivo(m).nome;
+async function lePapel(file, fim) {
+  const n = (PAP ? PAP.n : 0) + 1; PAP = { file, l: null, lendo: !!file, n }; fim(); if (!file) return;
+  const l = await LE.ler(file, pessoas(), t => { const x = $('#r-lt'); if (x && PAP && PAP.n === n) x.textContent = t; }, gabarito); if (!PAP || PAP.n !== n) return; PAP.l = l; PAP.lendo = false; fim();
+}
+const lendoH = '<div class="av info"><span id="r-lt">Lendo o papel…</span> <button class="link" data-a="semLer" type="button">Continuar sem ler</button></div>';
+const avisosP = (a, e) => PAP && PAP.l ? LE.avisosDe(PAP.l, a, e.id, R, D.cfg) : [];
+function leituraH(a, e) {
+  if (!PAP || !PAP.file) return ''; if (PAP.lendo) return lendoH; const l = PAP.l; if (!l) return '';
+  if (l.erro || !l.form) return `<div class="av info">${l.erro ? 'Não consegui ler este papel.' : 'Não reconheci este papel como um dos formulários.'} Dá para anexar assim mesmo: confira se é o certo.</div>`;
+  const L = avisosP(a, e), via = l.via === 'qr' ? 'Reconhecido pelo código do portal.' : 'Lido pelo texto do papel; confira.', mt = l.form !== 'checklist' ? '' : l.mot ? ` · ${esc(nomeMot(l.mot))}` : `. ${l.motDois ? 'Parece ter mais de um motivo marcado.' : 'Não consegui ver qual motivo está marcado.'}`;
+  return `<div class="av ${L.length ? 'warn' : 'info'}"><b>${esc(PP.modelo(l.form).nome)}</b>${mt}<br>${via}${L.length ? `<br>${L.map(esc).join('<br>')}<label class="fi"><input type="checkbox" id="r-cf"><span>Conferi, é este papel mesmo</span></label>` : ''}</div>`;
+}
+const campoPapel = () => PAP && PAP.file ? `<label>Papel assinado</label><div class="sel" style="background:#fff;border:1px solid #cfd4dc"><span class="main" style="overflow:hidden;text-overflow:ellipsis">${esc(PAP.file.name)}</span></div><div id="r-lei"></div>` : '<label for="r-arq">Papel assinado (foto ou PDF)</label><input type="file" id="r-arq" accept="application/pdf,image/*"><div id="r-lei"></div>';
+const ligaPapel = (a, e) => { const m = () => { const x = $('#r-lei'); if (x) x.innerHTML = leituraH(a, e); const b = $('#r-ok'); if (b) b.disabled = !!(PAP && PAP.lendo); }, i = $('#r-arq'); if (i) i.onchange = () => lePapel(i.files[0], m); LIGA = m; m(); };
+let LIGA = null;
+/* papel conferido? devolve o que fica no registro, ou null se falta confirmar */
+function valPapel(a, e) { if (!PAP || !PAP.l || !PAP.l.form) return {}; const L = avisosP(a, e); if (L.length && !($('#r-cf') || {}).checked) { toast('Confira os avisos do papel e marque a caixa.', 'bad'); return null; } return { leitura: { via: PAP.l.via, form: PAP.l.form, mot: PAP.l.mot || '', avisos: L } }; }
+function jReg(a, e, pap) {
+  const tcn = { tc1: 1, tc2: 2 }[e.id], tc = tcn && D.tc.get(a.fid + '|' + tcn), vaiF = !(D.cfg.fioriFora || []).includes(e.id); PAP = pap || null;
   sheet(topo(e.t) + `<p class="t2" style="margin:0">${esc(a.nome)} · ${esc(e.quem)}</p><label for="r-data">Data em que foi feita</label><input type="date" id="r-data" max="${hoje()}" value="${esc(tc || (e.id === 'ini' && a.inicio <= hoje() ? a.inicio : hoje()))}">
     ${e.av ? sel('r-res', 'Resultado', [['', 'Escolha'], ['sim', 'Satisfatório'], ['nao', 'Não satisfatório']], '') : ''}
     ${e.av >= 3 ? '<label for="r-pt">Pontos da avaliação do afilhado (se o formulário tiver)</label><input type="number" id="r-pt" min="0" max="100" inputmode="numeric">' : ''}
     ${e.av === 2 ? sel('r-tst', 'Quem aplicou o teste de percepção de risco', [['', 'Escolha'], ['ArcelorMittal', 'ArcelorMittal'], ['Segurança da Previne', 'Segurança da Previne']], '') + '<div class="tip">O PO 0058 cita os dois em partes diferentes.</div>' : ''}
-    <label for="r-arq">Papel assinado (foto ou PDF)</label><input type="file" id="r-arq" accept="application/pdf,image/*"><div class="tip">${esc((e.pap || []).map(k => PP.modelo(k).nome).concat(e.docs).join(', '))}</div><label class="fi"><input type="checkbox" id="r-sp"><span>Anexar o papel depois</span></label>
-    <label for="r-obs">Observação</label><textarea id="r-obs" rows="2"></textarea><label class="fi"><input type="checkbox" id="r-fi"><span>Já lançado no Fiori</span></label><button class="btn big primary" id="r-ok" type="button" style="margin-top:10px">Registrar etapa</button>`);
+    ${campoPapel()}<div class="tip">${esc((e.pap || []).map(k => PP.modelo(k).nome).concat(e.docs).join(', '))}</div>${pap ? '' : '<label class="fi"><input type="checkbox" id="r-sp"><span>Anexar o papel depois</span></label>'}
+    <label for="r-obs">Observação</label><textarea id="r-obs" rows="2"></textarea>${vaiF ? '<label for="r-fi">Comprovante do Fiori, se já lançou (print ou PDF)</label><input type="file" id="r-fi" accept="application/pdf,image/*">' : ''}<button class="btn big primary" id="r-ok" type="button" style="margin-top:10px">Registrar etapa</button>`);
+  ligaPapel(a, e);
   $('#r-ok').onclick = async ev => {
-    const d = $('#r-data').value, res = $('#r-res') && $('#r-res').value, tst = $('#r-tst') && $('#r-tst').value, fl = $('#r-arq').files[0];
+    const d = $('#r-data').value, res = $('#r-res') && $('#r-res').value, tst = $('#r-tst') && $('#r-tst').value, fl = PAP && PAP.file, pf = $('#r-fi') && $('#r-fi').files[0];
     if (!d) return toast('Preencha a data.', 'bad'); if (d > hoje()) return toast('A data não pode ser futura.', 'bad');
     if (!LIVRE.test(e.id) && d < e.a) return toast('Esta etapa só pode ser feita a partir de ' + fmtD(e.a) + '.', 'bad');
-    if (e.av && !res) return toast('Escolha o resultado.', 'bad'); if (e.av === 2 && !tst) return toast('Informe quem aplicou o teste.', 'bad'); if (!fl && !$('#r-sp').checked) return toast('Anexe o papel assinado ou marque que vai anexar depois.', 'bad');
-    const b = ev.target; b.disabled = true; b.textContent = 'Salvando…';
-    try { const arq = fl ? await guardaArq(fl, `apadrinhamento/${a.id}/${e.id}`) : '', agora = new Date().toISOString();
-      const o = { data: d, por: MEU, em: agora, arq, arqNome: fl ? str(fl.name) : '', fiori: $('#r-fi').checked ? { em: hoje(), por: MEU } : null, obs: $('#r-obs').value.trim() }; if (e.av) o.res = res; if (tst) o.teste = tst; const pt = $('#r-pt') && $('#r-pt').value; if (pt) o.pontos = +pt;
-      await db.doc('apadrinhamento/' + a.id).update({ ['et.' + e.id]: o }); a.et = Object.assign({}, a.et, { [e.id]: o }); toast('Etapa registrada.', 'ok'); fechar();
+    if (e.av && !res) return toast('Escolha o resultado.', 'bad'); if (e.av === 2 && !tst) return toast('Informe quem aplicou o teste.', 'bad'); if (!fl && !($('#r-sp') || {}).checked) return toast('Anexe o papel assinado ou marque que vai anexar depois.', 'bad');
+    const le = fl ? valPapel(a, e) : {}; if (!le) return; const b = ev.target; b.disabled = true; b.textContent = 'Salvando…';
+    try { const arq = fl ? await guardaArq(fl, `apadrinhamento/${a.id}/${e.id}`) : '', pq = pf ? await guardaArq(pf, `apadrinhamento/${a.id}/${e.id}/fiori`) : '', agora = new Date().toISOString();
+      const o = { data: d, por: MEU, em: agora, arq, arqNome: fl ? str(fl.name) : '', fiori: pq ? { em: hoje(), por: MEU, arq: pq, arqNome: str(pf.name) } : null, obs: $('#r-obs').value.trim(), ...le }; if (e.av) o.res = res; if (tst) o.teste = tst; const pt = $('#r-pt') && $('#r-pt').value; if (pt) o.pontos = +pt;
+      await db.doc('apadrinhamento/' + a.id).update({ ['et.' + e.id]: o }); a.et = Object.assign({}, a.et, { [e.id]: o }); toast(arq && !pq && vaiF && res !== 'nao' ? D.cfg.fiori === 'robo' ? 'Etapa registrada. Foi para a fila do Fiori.' : 'Etapa registrada. Falta lançar no Fiori.' : 'Etapa registrada.', 'ok'); fechar();
     } catch (x) { b.disabled = false; b.textContent = 'Registrar etapa'; handle(x); }
   };
 }
+/* etapa já registrada, papel chegou depois */
+function jAnexa(a, e, pap) { PAP = pap || null;
+  sheet(topo('Anexar papel') + `<p class="t2" style="margin:0">${esc(e.t)} · ${esc(a.nome)}</p>${campoPapel()}<button class="btn big primary" id="r-ok" type="button" style="margin-top:12px">Anexar papel</button>`); ligaPapel(a, e);
+  $('#r-ok').onclick = async ev => { const fl = PAP && PAP.file; if (!fl) return toast('Escolha a foto ou o PDF.', 'bad'); const le = valPapel(a, e); if (!le) return; const b = ev.target; b.disabled = true; b.textContent = 'Salvando…';
+    try { const u = { arq: await guardaArq(fl, `apadrinhamento/${a.id}/${e.id}`), arqNome: str(fl.name), ...le }; await db.doc('apadrinhamento/' + a.id).update(Object.fromEntries(Object.entries(u).map(([k, v]) => [`et.${e.id}.${k}`, v]))); Object.assign(a.et[e.id], u); toast('Papel anexado.', 'ok'); fechar(); } catch (x) { b.disabled = false; b.textContent = 'Anexar papel'; handle(x); } };
+}
+/* lançado à mão no Fiori: só vale com o comprovante */
+function jFiori(a, e) { const o = a.et[e.id], er = o.fioriErro;
+  sheet(topo('Lançamento no Fiori') + `<p class="t2" style="margin:0">${esc(e.t)} · ${esc(a.nome)}</p>${er ? `<div class="av bad">${esc(er.motivo)}</div>` : ''}<div class="card" style="margin-top:12px"><div class="ct">No Fiori, em CHRContractors</div><ol class="docs"><li>Manutenção de Atividades: abra o terceiro${pnDe(fId(a.fid)) ? ' (matrícula ' + esc(pnDe(fId(a.fid))) + ')' : ''} e, em Dados do Exames, inclua: ${esc(R.itemFiori(e.id))}.</li><li>Registro de Documentação: envie o papel assinado.</li></ol><p class="tip">Passos do manual PO 0050 Rev. 3.</p>${o.arq ? `<button class="btn sm ghost" data-a="arq" data-v="${esc(o.arq)}" type="button">Abrir papel</button>` : ''}</div>
+    <label for="f-em">Data do lançamento</label><input type="date" id="f-em" max="${hoje()}" value="${esc((o.fiori && o.fiori.em) || hoje())}"><label for="f-arq">Comprovante (print ou PDF)</label><input type="file" id="f-arq" accept="application/pdf,image/*"><button class="btn big primary" id="f-ok" type="button" style="margin-top:12px">Guardar comprovante</button>`);
+  $('#f-ok').onclick = async ev => { const fl = $('#f-arq').files[0], em = $('#f-em').value; if (!em || em > hoje()) return toast('Confira a data do lançamento.', 'bad'); if (!fl) return toast('Anexe o comprovante do Fiori.', 'bad'); const b = ev.target; b.disabled = true; b.textContent = 'Salvando…';
+    try { const v = { em, por: MEU, arq: await guardaArq(fl, `apadrinhamento/${a.id}/${e.id}/fiori`), arqNome: str(fl.name) }; await db.doc('apadrinhamento/' + a.id).update({ [`et.${e.id}.fiori`]: v, [`et.${e.id}.fioriErro`]: null }); Object.assign(o, { fiori: v, fioriErro: null }); toast('Etapa fechada.', 'ok'); fechar(); } catch (x) { b.disabled = false; b.textContent = 'Guardar comprovante'; handle(x); } };
+}
+/* papel avulso: descobre de quem é e de que etapa */
+function jLer() { const l = PAP && PAP.l, em = andamento().filter(novo).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt'));
+  let h = topo('Ler um papel') + (PAP && PAP.file ? `<p class="t2" style="margin:0">${esc(PAP.file.name)}</p>` : '<p class="t2" style="margin:0">Escolha a foto ou o PDF do papel assinado. A tela sugere de quem é, o motivo e a etapa, e você confirma.</p><label for="l-arq">Papel (foto ou PDF)</label><input type="file" id="l-arq" accept="application/pdf,image/*">');
+  if (PAP && PAP.lendo) h += lendoH;
+  else if (PAP && PAP.file) { const a = D.ap.find(x => x.id === PAP.a), fora = l && l.pessoa && /^f:/.test(l.pessoa.id) && !a ? fId(l.pessoa.id.slice(2)) : null, T = a ? R.tarefas(a, D.cfg) : [];
+    h += `<div class="av ${l && l.form ? 'info' : 'warn'}">${l && l.form ? `<b>${esc(PP.modelo(l.form).nome)}</b>${l.mot ? ' · ' + esc(nomeMot(l.mot)) : l.form === 'checklist' ? '. Não consegui ver qual motivo está marcado' : ''}<br>${l.via === 'qr' ? 'Reconhecido pelo código do portal.' : 'Lido pelo texto do papel; confira.'}` : 'Não consegui ler este papel. Escolha de quem é e a etapa.'}</div>
+      ${fora ? `<div class="av warn">${esc(fora.nome)} ainda não está em apadrinhamento.</div><div class="actions"><button class="btn primary" data-a="novoLido" data-v="${esc(fora.id)}" type="button">Cadastrar${l.mot ? ' com este motivo' : ''}</button></div>` : ''}
+      ${sel('l-a', 'Novato', [['', 'Escolha']].concat(em.map(x => [x.id, x.nome])), a ? a.id : '')}${a ? sel('l-e', 'Etapa', [['', 'Escolha']].concat(T.map(e => [e.id, e.t + (((a.et || {})[e.id] || {}).arq ? ' (já tem papel)' : (a.et || {})[e.id] ? ' (falta o papel)' : '')])), PAP.e || '') : ''}
+      <button class="btn big primary" data-a="segue" type="button" style="margin-top:12px">Continuar</button>`; }
+  sheet(h); const i = $('#l-arq'); if (i) i.onchange = () => lePapel(i.files[0], () => { if (PAP.l && !PAP.lendo) { const q = PAP.l; const a = D.ap.find(x => x.id === (q.reg || (q.pessoa && q.pessoa.id)) && x.status === 'andamento'); PAP.a = a ? a.id : ''; PAP.e = a && q.form ? LE.etapaDe(R, a, D.cfg, q.form, q.et, hoje()) : ''; } jLer(); });
+}
 function exportar() {
   const enc = V.tab === 'enc', h = hoje(), L = D.ap.filter(a => (a.status === 'andamento') !== enc).filter(a => enc || passa(a));
-  PrevRel.escolher({ modelo: 'rel_painel', titulo: 'Apadrinhamento', cols: [{ t: 'Novato' }, { t: 'Função' }, { t: 'Área' }, { t: 'Motivo' }, { t: 'Entrada', tipo: 'data' }, { t: 'Padrinho' }, { t: 'Situação' }, { t: 'Próxima etapa' }, { t: 'Prazo', tipo: 'data' }, { t: 'Etapas feitas' }, { t: 'Sem Fiori', tipo: 'int' }],
+  PrevRel.escolher({ modelo: 'rel_painel', titulo: 'Apadrinhamento', cols: [{ t: 'Novato' }, { t: 'Função' }, { t: 'Área' }, { t: 'Motivo' }, { t: 'Entrada', tipo: 'data' }, { t: 'Padrinho' }, { t: 'Situação' }, { t: 'Próxima etapa' }, { t: 'Prazo', tipo: 'data' }, { t: 'Etapas feitas' }, { t: 'A fechar (papel ou Fiori)', tipo: 'int' }],
     linhas: L.map(a => { const n = novo(a), p = n && !enc && R.proxima(a, D.cfg, h), T = n ? R.tarefas(a, D.cfg) : []; return [a.nome, a.funcao, a.area, n ? R.motivo(a.mot).nome : 'Registro antigo', a.inicio, a.padrinho || '', enc ? (a.status === 'liberado' ? 'Liberado' : 'Encerrado') + ' em ' + fmtD(a.fim) : { bad: 'Vencido', warn: 'Chegando', ok: 'Em dia', fim: 'Completo' }[sitDe(a)], p ? p.t : '', p ? p.b : n ? '' : a.fimPrevisto, n ? T.filter(e => (a.et || {})[e.id]).length + ' de ' + T.length : '', n ? R.semFiori(a, D.cfg).length : null]; }), filtros: enc ? 'Encerrados' : V.busca || 'Em andamento', arquivo: 'Apadrinhamento' });
 }
 
 /* ---------- ações ---------- */
-const reg = () => D.ap.find(x => x.id === V.id), refA = () => db.doc('apadrinhamento/' + V.id);
+const reg = () => D.ap.find(x => x.id === V.id), alvo = b => { const a = b.dataset.r ? D.ap.find(x => x.id === b.dataset.r) : reg(); return [a, a && R.tarefas(a, D.cfg).find(x => x.id === b.dataset.v)]; }, refA = () => db.doc('apadrinhamento/' + V.id);
 const A = {
   fechar, exportar,
   filtro(b) { V.filtro = V.filtro === b.dataset.v ? '' : b.dataset.v; render(); },
@@ -319,13 +388,16 @@ const A = {
   async defPad(b) { const a = reg(), pd = valPad(areaBase(a)); if (!pd) return; b.disabled = true; const u = { padrinhoId: pd.f.id, padrinho: str(pd.f.nome), conf: pd.conf, exc: !!F.exc }; try { await refA().update(u); Object.assign(a, u); toast('Padrinho escolhido. O termo já sai completo.', 'ok'); fechar(); } catch (e) { b.disabled = false; handle(e); } },
   papel(b) { return baixaPapel(b.dataset.v, reg(), b); }, papelB(b) { return baixaPapel(b.dataset.v, null, b); },
   agendaT() { baixaAgenda(andamento().filter(novo).filter(passa), V.busca || 'Em andamento'); }, agenda1() { const a = reg(); baixaAgenda([a], a.nome); },
-  anexa(b) { const a = reg(), k = b.dataset.v, i = document.createElement('input'); i.type = 'file'; i.accept = 'application/pdf,image/*'; i.onchange = async () => { const fl = i.files[0]; if (!fl) return; b.disabled = true; b.textContent = 'Salvando…'; try { const arq = await guardaArq(fl, `apadrinhamento/${a.id}/${k}`); await refA().update({ ['et.' + k + '.arq']: arq, ['et.' + k + '.arqNome']: str(fl.name) }); Object.assign(a.et[k], { arq, arqNome: str(fl.name) }); toast('Papel anexado.', 'ok'); } catch (e) { handle(e); } render(); }; i.click(); },
+  anexa(b) { const [a, e] = alvo(b); if (e) jAnexa(a, e); }, fiori(b) { const [a, e] = alvo(b); if (e) jFiori(a, e); },
+  async refila(b) { const [a, e] = alvo(b); try { await db.doc('apadrinhamento/' + a.id).update({ [`et.${e.id}.fioriErro`]: null }); a.et[e.id].fioriErro = null; toast('Voltou para a fila.', 'ok'); } catch (x) { handle(x); } render(); },
+  lerPapel() { PAP = null; jLer(); }, semLer() { if (!PAP) return; PAP.n++; PAP.lendo = false; PAP.l = null; if ($('#r-ok')) LIGA(); else jLer(); },
+  segue() { const a = D.ap.find(x => x.id === PAP.a), e = a && R.tarefas(a, D.cfg).find(x => x.id === PAP.e); if (!a) return toast('Escolha o novato.', 'bad'); if (!e) return toast('Escolha a etapa.', 'bad'); const o = (a.et || {})[e.id]; if (o && o.arq) return toast('Esta etapa já tem papel. Para trocar, use Corrigir registro na ficha.', 'bad'); if (!o && e.id === 'ini' && R.semPadrinho(a)) return toast('Escolha o padrinho antes de registrar o início.', 'bad'); V.id = a.id; V.tab = 'nov'; o ? jAnexa(a, e, PAP) : jReg(a, e, PAP); },
+  novoLido(b) { const m = PAP && PAP.l && PAP.l.mot; A.novo(b); if (m) { F.mot = m; redes(); } },
   trocar() { const a = reg(); F = { t: 'trocar', fid: a.fid, atual: a.padrinhoId, exc: false, q: '', p: '', conf: false, tmot: 'Afastamento do padrinho' }; sheet(jTrocar()); },
   async troca(b) { const a = reg(), pd = valPad(areaBase(a)); if (!pd) return; const fl = $('#t-arq').files[0]; b.disabled = true;
     try { const arq = fl ? await guardaArq(fl, `apadrinhamento/${a.id}/troca`) : ''; const u = { padrinhoId: pd.f.id, padrinho: str(pd.f.nome), conf: pd.conf, exc: false, padHist: (a.padHist || []).concat([{ id: a.padrinhoId, nome: a.padrinho, ate: hoje(), motivo: F.tmot, por: MEU, arq }]) }; await refA().update(u); Object.assign(a, u); toast('Padrinho trocado.', 'ok'); fechar(); } catch (e) { b.disabled = false; handle(e); } },
   reg(b) { const a = reg(), e = R.tarefas(a, D.cfg).find(x => x.id === b.dataset.v); if (e) jReg(a, e); },
   arq(b) { abreArq(b.dataset.v); },
-  async fiori(b) { const a = reg(), k = b.dataset.v, v = b.checked ? { em: hoje(), por: MEU } : null; try { await refA().update({ ['et.' + k + '.fiori']: v }); a.et[k].fiori = v; toast(v ? 'Marcado como lançado no Fiori.' : 'Marca do Fiori retirada.', 'ok'); } catch (e) { handle(e); } render(); },
   async desfaz(b) { const a = reg(), k = b.dataset.v, o = a.et[k], nao = o.res === 'nao'; if (!confirm((nao ? 'Refazer a avaliação?' : 'Corrigir este registro?') + ' A etapa volta a ficar aberta, e o registro atual fica guardado no histórico.')) return;
     const et = Object.assign({}, a.et); delete et[k]; const desf = (a.desf || []).concat([Object.assign({ etapa: k, desfPor: MEU, desfEm: new Date().toISOString() }, o)]); try { await refA().update({ et, desf }); Object.assign(a, { et, desf }); toast('Etapa reaberta.', 'ok'); } catch (e) { handle(e); } render(); },
   async acomp() { const a = reg(), t = $('#c-tx').value.trim(); if (!t) return toast('Escreva o que foi conversado.', 'bad'); const acomp = (a.acomp || []).concat([{ data: hoje(), por: MEU, texto: t, ok: $('#c-ok').checked }]); try { await refA().update({ acomp }); a.acomp = acomp; toast('Conversa registrada.', 'ok'); render(); } catch (e) { handle(e); } },
@@ -338,7 +410,7 @@ const A = {
 };
 document.addEventListener('click', e => {
   const t = e.target.closest('#seg [data-tab]'); if (t) { V.tab = t.dataset.tab; V.id = ''; render(); return; }
-  if (e.target.id === 'modal') { if (!F && !$('#r-ok') && !$('#p-ok')) fechar(); return; }
+  if (e.target.id === 'modal') { if (!F && !$('#r-ok') && !$('#p-ok') && !$('#f-ok') && !$('#l-a')) fechar(); return; }
   const b = e.target.closest('[data-a]'); if (b && b.type !== 'checkbox' && !b.disabled) A[b.dataset.a](b);
 });
 document.addEventListener('input', e => {
@@ -350,9 +422,11 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const x = e.target, i = x.id;
-  if (x.dataset.a === 'fiori') return A.fiori(x); if (i === 'm-arq') return enviaModelos([...x.files]);
+  if (i === 'l-a') { PAP.a = x.value; const a = D.ap.find(q => q.id === x.value); PAP.e = a && PAP.l && PAP.l.form ? LE.etapaDe(R, a, D.cfg, PAP.l.form, PAP.l.et, hoje()) : ''; return jLer(); } if (i === 'l-e') { PAP.e = x.value; return; }
+  if (i === 'm-arq') return enviaModelos([...x.files]);
   if (x.dataset.cfg === 'avisos') return salvaCfg({ avisos: $$('[data-cfg="avisos"]').filter(c => c.checked).map(c => c.value) });
-  if (i === 'cfg-fiori') return salvaCfg({ fiori: x.value }); if (i === 'cfg-tc2') return salvaCfg({ tc2: x.value });
+  if (x.dataset.cfg === 'fioriFora') return salvaCfg({ fioriFora: $$('[data-cfg="fioriFora"]').filter(c => !c.checked).map(c => c.value) });
+  if (i === 'cfg-fiori') { const u = usuarios().find(q => 'u:' + q.uid === x.value); return salvaCfg({ fiori: x.value, fioriNome: u ? u.nome : '' }); } if (i === 'cfg-tc2') return salvaCfg({ tc2: x.value });
   if (x.dataset.gest !== undefined) { const ar = x.dataset.gest, n = x.value.trim(), f = n && fDe(n); if (n && !f) return toast('Escolha o gestor da lista.', 'bad'); const u = f && usuarios().find(q => norm(q.nome) === norm(f.nome)); return salvaCfg({ gestores: (D.cfg.gestores || []).filter(g => norm(g.area) !== norm(ar)).concat(f ? [{ area: ar, nome: str(f.nome), fid: f.id, uid: u ? u.uid : '' }] : []) }); }
   if (!F) return;
   const ft = x.dataset.ft || x.dataset.ftr || x.dataset.ftf; if (ft) { const q = F.feitas[ft] = F.feitas[ft] || {}; if (x.dataset.ft) q.data = x.value; else if (x.dataset.ftr) q.res = x.value; else q.fiori = x.checked; return; }
@@ -366,7 +440,7 @@ document.addEventListener('change', e => {
 window.addEventListener('prev-voltar', e => { if (!$('#modal').hidden) { e.preventDefault(); fechar(); } else if (V.id) { e.preventDefault(); A.volta(); } });
 
 (async () => {
-  V.id = new URLSearchParams(location.search).get('id') || ''; if (!PP) return toast('Recarregue a página.', 'bad');
+  { const q = new URLSearchParams(location.search); V.id = q.get('id') || ''; if (q.get('tab') === 'fio') V.tab = 'fio'; } if (!PP || !LE) return toast('Recarregue a página.', 'bad');
   db = await claude.use('db'); const B = window.__FB || {}; MEU = B.nome || ''; PODE = ['admin', 'gerente', 'gestao', 'tst', 'rh'].includes(B.papelGeral); CFG = ['admin', 'gestao'].includes(B.papelGeral);
   const re = () => { if ($('#modal').hidden && !(document.activeElement && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox' && $('#body').contains(document.activeElement))) render(); };
   db.collection('apadrinhamento').onSnapshot(s => { const L = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); D.cfg = L.find(x => x.id === '_cfg') || {}; D.ap = L.filter(x => x.id !== '_cfg'); D.prontoAp = true; re(); }, () => toast('Sem permissão para ver o apadrinhamento.', 'bad'));

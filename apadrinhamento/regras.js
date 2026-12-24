@@ -76,12 +76,22 @@
       { id: 'av4', av: 4, t: '4ª avaliação (final)', a: addMeses(e, 11), b: addDias(addMeses(e, 12), -1), quem: GP, docs: [], pap: ['checklist', 'avaliacao'] },
       { id: 'rit', t: 'Ritual de passagem', a: addMeses(e, 12), b: '', quem: 'RH marca a data', docs: ['Retirada do adesivo', 'Documentação encerrada'], nota: 'Só depois de 12 meses e com a avaliação final satisfatória. O padrão não dá prazo.' }];
   }
+  /* Fiori (manual SSTSF ST PO 0050 Rev. 3, tela CHRContractors): em "Manutenção de Atividades" abre-se o terceiro e, em Dados do Exames, inclui-se o item da etapa; em "Registro de Documentação" vai o papel.
+     Itens como aparecem na tela do manual, que corta a lista no 87. duv = a ligação com a etapa é nossa leitura, falta confirmar. */
+  const FIORI = { ini: { i: ['82 Designação de padrinho', '83 Checklist de orientação'] }, av1: { i: ['84 Auditoria de chão de fábrica'], duv: true }, tc1: { i: ['Take Care'], duv: true }, tc2: { i: ['Take Care'], duv: true }, av2: { i: ['85 Avaliação de percepção'] }, av3: { i: ['86 Apadrinhamento 120'] }, av4: { i: ['87 Apadrinhamento 365'] } };
+  const itemFiori = id => FIORI[id] ? FIORI[id].i.join(' e ') + (FIORI[id].duv ? ' (item a confirmar)' : '') : 'O manual não mostra o item desta etapa';
+  /* depois de feita, a etapa só fecha com o papel assinado e o comprovante do Fiori: papel → fila → ok (ou erro, que volta para uma pessoa; ou prova = marcada sem comprovante).
+     cfg.fioriFora = etapas que não vão para o Fiori. antes = feita antes de a pessoa entrar no portal: vale a palavra de quem cadastrou. */
+  function estado(e, r, cfg) { const o = feita(r, e.id), f = o && o.fiori; if (!o) return 'aberta'; if (o.res === 'nao') return 'nao'; if (!o.arq && !o.antes) return 'papel'; if (((cfg || {}).fioriFora || []).includes(e.id)) return 'ok';
+    if (f) return f.arq || o.antes ? 'ok' : 'prova'; if (!o.arq) return 'papel'; return o.fioriErro ? 'erro' : 'fila'; }
+  const EST = { papel: ['warn', 'Falta o papel'], fila: ['info', 'Falta lançar no Fiori'], erro: ['bad', 'Erro no Fiori'], prova: ['warn', 'Falta o comprovante'], ok: ['ok', 'Fechada'], nao: ['bad', 'Não satisfatória'] };
+  const selo = (k, cfg) => k === 'fila' && (cfg || {}).fiori === 'robo' ? ['info', 'Na fila do robô'] : EST[k];
   const tarefas = (r, cfg) => etapas(r, cfg).filter(e => !e.fase);
   const feita = (r, id) => (r.et || {})[id];
   /* situação de uma etapa: k = cor do selo do portal */
-  function situacao(e, r, hoje) {
+  function situacao(e, r, hoje, cfg) {
     const o = feita(r, e.id);
-    if (o) return o.res === 'nao' ? { k: 'bad', l: 'Não satisfatória' } : o.fiori ? { k: 'ok', l: 'Feita' } : { k: 'info', l: 'Falta o Fiori' };
+    if (o) { const [k, l] = selo(estado(e, r, cfg), cfg); return { k, l }; }
     if (!e.b) return e.aConfirmar ? { k: 'info', l: 'Prazo a confirmar' } : e.a > hoje ? { k: 'mut', l: 'A partir de ' + fmt(e.a).slice(0, 5) } : { k: 'info', l: 'Sem prazo' };
     const d = dif(hoje, e.b);
     if (d < 0) return { k: 'bad', l: 'Venceu há ' + -d + (d === -1 ? ' dia' : ' dias'), d };
@@ -92,16 +102,21 @@
     const p = tarefas(r, cfg).filter(e => !feita(r, e.id)); const ord = e => e.b || (e.a > hoje || e.aConfirmar ? '9999' : '9998');
     return p.sort((x, y) => ord(x) < ord(y) ? -1 : ord(x) > ord(y) ? 1 : 0)[0] || null;
   }
-  const completo = (r, cfg) => { const t = tarefas(r, cfg); return t.length > 0 && t.every(e => feita(r, e.id) && feita(r, e.id).res !== 'nao'); };
+  const completo = (r, cfg) => { const t = tarefas(r, cfg); return t.length > 0 && t.every(e => estado(e, r, cfg) === 'ok'); };
   /* bad (vencido) | warn (chegando) | ok | fim */
-  function geral(r, cfg, hoje) { if (semPadrinho(r)) return r.inicio <= hoje ? 'bad' : 'warn'; const L = tarefas(r, cfg).filter(e => !feita(r, e.id)); if (!L.length) return 'fim'; const k = L.map(e => situacao(e, r, hoje).k); return k.includes('bad') ? 'bad' : k.includes('warn') ? 'warn' : 'ok'; }
-  const semFiori = (r, cfg) => tarefas(r, cfg).filter(e => feita(r, e.id) && !feita(r, e.id).fiori);
+  function geral(r, cfg, hoje) { if (semPadrinho(r)) return r.inicio <= hoje ? 'bad' : 'warn'; const L = tarefas(r, cfg).filter(e => !feita(r, e.id)); if (!L.length) return completo(r, cfg) ? 'fim' : 'ok'; const k = L.map(e => situacao(e, r, hoje).k); return k.includes('bad') ? 'bad' : k.includes('warn') ? 'warn' : 'ok'; }
+  const semFiori = (r, cfg) => tarefas(r, cfg).map(e => ({ e, s: estado(e, r, cfg) })).filter(x => ['papel', 'fila', 'erro', 'prova'].includes(x.s));
+  /* tudo que está entre a etapa feita e o comprovante guardado, de todos os novatos */
+  const filaFiori = (regs, cfg) => regs.filter(r => r.status === 'andamento' && r.mot).flatMap(r => semFiori(r, cfg).map(x => Object.assign({ r, o: feita(r, x.e.id) }, x))).sort((a, b) => a.o.data < b.o.data ? -1 : 1);
+  /* pendência no início do portal: erro (e o que falta comprovar) vai para quem administra; a fila, só para quem foi escolhido para lançar */
+  function fioriMeu(regs, cfg, u) { cfg = cfg || {}; const chefe = ['admin', 'gerente', 'gestao', 'rh'].includes(u.papel), eu = cfg.fiori === 'u:' + u.uid || cfg.fiori === u.papel; return filaFiori(regs, cfg).filter(x => x.s === 'erro' ? chefe || eu : x.s === 'fila' || x.s === 'prova' ? eu : false); }
   const semana = (r, hoje) => Math.floor(dif(r.inicio, hoje) / 7) + 1;
   const guardarAte = r => addMeses(r.inicio, 24);
   /* o que o novato pode fazer hoje: a data sozinha não libera; falta de treinamento, carteira ou 2ª avaliação segura a fase */
   function fase(r, cfg, hoje) {
     const m = motivo(r.mot), w = semana(r, hoje), ok = id => { const o = feita(r, id); return !!o && o.res !== 'nao'; };
-    if (completo(r, cfg)) return ['Todas as etapas registradas', 'Já dá para encerrar o apadrinhamento.'];
+    if (completo(r, cfg)) return ['Todas as etapas fechadas', 'Já dá para encerrar o apadrinhamento.'];
+    if (tarefas(r, cfg).every(e => ok(e.id))) return ['Todas as etapas feitas', 'Falta fechar o papel ou o lançamento no Fiori.'];
     if (w < 1) return ['Ainda não começou', 'Início em ' + fmt(r.inicio) + '.' + (semPadrinho(r) ? ' Falta escolher o padrinho.' : '')];
     if (semPadrinho(r)) return ['Falta escolher o padrinho', 'Sem padrinho, o novato não começa a acompanhar atividade.'];
     if (m.tipo === 'ret') return ['Falta concluir os treinamentos', 'Este motivo não pede padrinho.'];
@@ -156,14 +171,17 @@
       if (feita(r, e.id)) { if (feita(r, e.id).res === 'nao') L.push({ o: 1, k: 'bad', tipo: 'nao', t: `${e.t} de ${r.nome}: não satisfatória`, x: e.id === 'av4' ? 'O gestor imediato e o gestor do contrato definem o que fazer.' : 'Definir o reforço e refazer a avaliação.', id: r.id, e: e.id }); return; }
       if (s.k === 'bad') L.push({ o: 0, k: 'bad', tipo: 'venceu', t: `${e.t} de ${r.nome} venceu em ${fmt(e.b)}`, x: e.quem + '.', id: r.id, e: e.id, d: s.d });
       else if (s.k === 'warn') L.push({ o: 2 + s.d / 100, k: 'warn', tipo: 'chegando', t: `${e.t} de ${r.nome} vence em ${fmt(e.b)}`, x: e.quem + '.', id: r.id, e: e.id, d: s.d }); });
-    const sf = semFiori(r, cfg); if (sf.length) L.push({ o: 4, k: 'info', tipo: 'fiori', t: 'Falta lançar no Fiori: ' + r.nome, x: sf.map(e => e.t).join(', ') + '.', id: r.id });
+    const sf = semFiori(r, cfg), nm = k => sf.filter(x => k.includes(x.s)).map(x => x.e.t).join(', ');
+    sf.filter(x => x.s === 'erro').forEach(x => L.push({ o: 1, k: 'bad', tipo: 'fioriErro', t: `Erro no Fiori: ${x.e.t} de ${r.nome}`, x: str(feita(r, x.e.id).fioriErro.motivo) || 'Lançar à mão ou pôr de novo na fila.', id: r.id, e: x.e.id }));
+    if (nm(['papel'])) L.push({ o: 3, k: 'warn', tipo: 'papel', t: 'Falta anexar o papel: ' + r.nome, x: nm(['papel']) + '.', id: r.id });
+    if (nm(['fila', 'prova'])) L.push({ o: 4, k: 'info', tipo: 'fiori', t: ((cfg || {}).fiori === 'robo' ? 'Na fila do robô do Fiori: ' : 'Falta lançar no Fiori: ') + r.nome, x: nm(['fila', 'prova']) + '.', id: r.id });
     return L;
   }
   /* agenda: o que falta fazer, por data. Junta todos os novatos (ou só um) */
   function agenda(regs, cfg, hoje) {
     const L = []; regs.filter(r => r.status === 'andamento' && r.mot).forEach(r => {
       if (semPadrinho(r)) L.push({ r, e: null, t: 'Escolher o padrinho', d: r.inicio, s: r.inicio <= hoje ? { k: 'bad', l: 'Pendente' } : { k: 'warn', l: 'Pendente' } });
-      tarefas(r, cfg).filter(e => !feita(r, e.id)).forEach(e => L.push({ r, e, t: e.t, d: e.b || e.a, sem: !e.b, s: situacao(e, r, hoje) })); });
+      tarefas(r, cfg).filter(e => !feita(r, e.id)).forEach(e => L.push({ r, e, t: e.t, d: e.b || e.a, sem: !e.b, s: situacao(e, r, hoje, cfg) })); });
     const grupo = i => { if (i.sem) return i.e.aConfirmar ? 'Prazo a confirmar' : i.d <= hoje ? 'Sem prazo no padrão' : mes(i.d); const n = dif(hoje, i.d); return n < 0 || (!i.e && i.s.k === 'bad') ? 'Atrasado' : n <= 7 ? 'Próximos 7 dias' : mes(i.d); };
     const ord = i => { const g = grupo(i); return g === 'Atrasado' ? '0' + i.d : g === 'Próximos 7 dias' ? '1' + i.d : /^Sem prazo|^Prazo/.test(g) ? '3' + g + i.d : '2' + i.d; };
     const G = []; L.sort((x, y) => ord(x) < ord(y) ? -1 : ord(x) > ord(y) ? 1 : 0).forEach(i => { const g = grupo(i); let q = G.find(z => z.g === g); if (!q) G.push(q = { g, L: [] }); q.L.push(i); }); return G;
@@ -173,6 +191,6 @@
   const idAdm = admId => 'adm_' + admId;
   const daAdmissao = (a, fid, inicio, por, agora) => ({ v: 2, fid, nome: str(a.nome), funcao: str(a.funcao), area: [a.area, a.subarea].filter(Boolean).join(' / '), unidade: str(a.unidade), mot: 'adm', vin: 'fc', inicio, padrinhoId: '', padrinho: '', exc: false, conf: null, local: '',
     padHist: [], et: {}, acomp: [], obs: '', status: 'andamento', origem: 'contratacao', admissaoId: a.id, criadoPor: por, criadoEm: agora });
-  const API = { semPadrinho, agenda, idAdm, daAdmissao, AVISO, MOTIVOS, VINCULOS, motivo, pedePadrinho, etapas, tarefas, situacao, proxima, completo, geral, semFiori, semana, guardarAte, fase, padrinho, trocaPor, avisos, addDias, addMeses, dif, fmt };
+  const API = { semPadrinho, agenda, idAdm, daAdmissao, AVISO, MOTIVOS, VINCULOS, motivo, pedePadrinho, etapas, tarefas, situacao, proxima, completo, geral, semFiori, filaFiori, fioriMeu, estado, selo, itemFiori, semana, guardarAte, fase, padrinho, trocaPor, avisos, addDias, addMeses, dif, fmt };
   if (typeof module === 'object' && module.exports) module.exports = API; else raiz.APR = API;
 })(typeof self !== 'undefined' ? self : this);

@@ -1,7 +1,8 @@
 /* Papéis do apadrinhamento para baixar, imprimir e assinar. Os formulários são da ArcelorMittal: NÃO vão para este repositório (público).
    Ficam em arquivos/{id} (atrás do login), enviados em Apadrinhamento › Ajustes, e apadrinhamento/_cfg.modelos = { <id>: { arq, nome, em, por } } diz qual vale.
    O PDF traz campos com nome (nome, pn, funcao, empresa, area, setor, unidade, admissao, data, padrinho, padrinhoPn, padrinhoExc, gestor, gestorContrato;
-   repetido = nome__2). preencher() escreve os dados nesses campos; PDF sem campos sai em branco, como veio. */
+   repetido = nome__2; mot_<motivo> = parênteses do motivo, que saem com X). preencher() escreve os dados nesses campos; PDF sem campos sai em branco.
+   selo = { qrcode, texto(página) }: código QR em dois cantos de cada folha, só com o id do registro (leitura.js lê na volta). Sem nome nem matrícula no código. */
 (function (raiz) {
   'use strict';
   const MODELOS = [
@@ -20,14 +21,22 @@
   }
   async function identifica(L, bytes, arquivo) { const d = await L.PDFDocument.load(bytes, { updateMetadata: false }); return qual(d.getKeywords(), arquivo); }
   const limpo = s => str(s).normalize('NFC').replace(/[^\x20-\x7e\u00a0-\u00ff]/g, ' '); // a fonte padrão do PDF só tem letras latinas
-  async function preencher(L, bytes, v) {
+  function carimba(L, d, selo) {
+    const T = d.getPages(); T.forEach((p, i) => { const q = selo.qrcode(0, 'M'); q.addData(selo.texto(i + 1)); q.make(); const n = q.getModuleCount(), lado = 40, m = lado / n;
+      for (const [X, Y] of [[p.getWidth() - 32 - lado, p.getHeight() - 11], [p.getWidth() - 32 - lado, 11 + lado]]) for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { if (!q.isDark(r, c)) continue; let k = c; while (k + 1 < n && q.isDark(r, k + 1)) k++; p.drawRectangle({ x: X + c * m, y: Y - (r + 1) * m, width: (k - c + 1) * m + .02, height: m + .02, color: L.rgb(0, 0, 0) }); c = k; } });
+  }
+  /* onde ficam os parênteses do motivo (campos mot_), em fração da largura da folha: usado por leitura.js para achar o X */
+  async function caixas(L, bytes) { const d = await L.PDFDocument.load(bytes, { updateMetadata: false }), p = d.getPage(0), W = p.getWidth(), H = p.getHeight(), o = {}; if (!d.catalog.get(L.PDFName.of('AcroForm'))) return o;
+    d.getForm().getFields().forEach(f => { if (!/^mot_/.test(f.getName())) return; const r = f.acroField.getWidgets()[0].getRectangle(); o[f.getName().slice(4)] = [r.x / W, (H - r.y - r.height) / W, (r.x + r.width) / W, (H - r.y) / W]; }); return o; }
+  async function preencher(L, bytes, v, selo) {
     const d = await L.PDFDocument.load(bytes, { updateMetadata: false }), N = L.PDFName.of.bind(L.PDFName);
-    if (!d.catalog.get(N('AcroForm'))) return bytes;
-    const ft = await d.embedFont(L.StandardFonts.Helvetica), pgs = d.getPages(), form = d.getForm();
+    if (!d.catalog.get(N('AcroForm'))) { if (!selo) return bytes; carimba(L, d, selo); return d.save(); }
+    const ft = await d.embedFont(L.StandardFonts.Helvetica), neg = await d.embedFont(L.StandardFonts.HelveticaBold), pgs = d.getPages(), form = d.getForm();
     for (const f of form.getFields()) {
       const tx = limpo(v[f.getName().replace(/__\d+$/, '')]).trim(), varias = !!(f.isMultiline && f.isMultiline());
       for (const w of f.acroField.getWidgets()) {
         const p = pgs.find(q => q.ref === w.P()); if (!p || !tx) continue; const r = w.getRectangle(), lim = r.width - 4;
+        if (/^mot_/.test(f.getName())) { p.drawText(tx, { x: r.x + r.width / 2 - neg.widthOfTextAtSize(tx, 10) / 2, y: r.y + r.height / 2 - 3.6, size: 10, font: neg }); continue; }
         let s = varias ? 7.5 : 9, L1 = [tx];
         if (varias && ft.widthOfTextAtSize(tx, s) > lim) { L1 = ['']; tx.split(' ').forEach(q => { const t = (L1[L1.length - 1] + ' ' + q).trim(); if (ft.widthOfTextAtSize(t, s) <= lim || !L1[L1.length - 1]) L1[L1.length - 1] = t; else L1.push(q); }); }
         while (s > 4 && L1.some(q => ft.widthOfTextAtSize(q, s) > lim)) s -= .25;
@@ -35,9 +44,9 @@
         const alto = L1.length * s * 1.15; L1.forEach((q, i) => p.drawText(q, { x: r.x + 2, y: r.y + (r.height + alto) / 2 - s * .95 - i * s * 1.15, size: s, font: ft }));
       }
     }
-    pgs.forEach(p => p.node.delete(N('Annots'))); d.catalog.delete(N('AcroForm'));
+    pgs.forEach(p => p.node.delete(N('Annots'))); d.catalog.delete(N('AcroForm')); if (selo) carimba(L, d, selo);
     return d.save();
   }
-  const API = { MODELOS, modelo, qual, identifica, preencher };
+  const API = { MODELOS, modelo, qual, identifica, caixas, preencher };
   if (typeof module === 'object' && module.exports) module.exports = API; else raiz.APPAPEIS = API;
 })(typeof self !== 'undefined' ? self : this);
