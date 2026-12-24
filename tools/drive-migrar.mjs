@@ -127,7 +127,8 @@ if (MODO === 'simular') {
   await tenta(() => drive.files.create({ requestBody: { name: `_lista_migracao_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tsv.gz`, parents: [LISTAS] }, media: { mimeType: 'application/gzip', body: Readable.from(zlib.gzipSync(txt, { level: 9 })) }, fields: 'id', supportsAllDrives: true }));
   console.log('Lista gravada:', linhas.length, 'linhas');
 } else {
-  const fazer = lista.filter(a => (a.sit === 'falta' || a.sit === 'google') && (SENSIVEL || !a.sens)).filter(a => a.tarde === TARDE).sort((a, b) => (+a.f.size || 0) - (+b.f.size || 0)).slice(0, MAX || undefined);
+  const grupo = a => ((+a.f.size || 0) > 1e6 ? 2 : 0) + (a.sens ? 1 : 0); // até 1 MB primeiro; os sensíveis depois dos comuns
+  const fazer = lista.filter(a => (a.sit === 'falta' || a.sit === 'google') && (SENSIVEL || !a.sens)).filter(a => a.tarde === TARDE).sort((a, b) => grupo(a) - grupo(b) || (+a.f.size || 0) - (+b.f.size || 0)).slice(0, MAX || undefined);
   let ok = 0, difere = 0, ja = 0, erros = 0, copBytes = 0, i = 0, parou = ''; const porMotivo = {};
   await Promise.all(Array.from({ length: 10 }, async () => {
     while (i < fazer.length && !parou) {
