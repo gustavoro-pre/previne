@@ -38,7 +38,7 @@ export async function copiar(db, F, { dir, dia, mensal, pacote, sabe }) {
 
 /* ---------- voltar ----------  lê o arquivo do dia e, para os anexos, o pacote certo de cada um */
 async function percorre(dir, dia, quer, faz) {
-  if (!await inteiro(path.join(dir, dia))) throw new Error('cópia incompleta'); let L = [], b = 0; const P = new Map(); const lote = async () => { if (L.length) await faz(L); L = []; b = 0; }, por = async (x, tam) => { if (b + tam > 6e6 || L.length >= 200) await lote(); L.push(x); b += tam; };
+  if (!await inteiro(path.join(dir, dia))) throw new Error('cópia incompleta'); let L = [], b = 0; const P = new Map(); const lote = async () => { if (L.length) await faz(L); L = []; b = 0; }, por = async (x, tam) => { if (b + tam > 3e6 || L.length >= 200) await lote(); L.push(x); b += tam; };
   for await (const l of linhas(path.join(dir, dia))) { const x = JSON.parse(l); if (x.c && quer(x.c)) { if (!P.has(x.k)) P.set(x.k, new Map()); P.get(x.k).set(x.c, x.u); } else if (x.p && quer(x.p)) await por(x, l.length); }
   for (const [k, M] of P) { let achou = 0; for await (const l of linhas(path.join(dir, k))) { const x = JSON.parse(l); if (x.p && M.get(x.p) === x.u) { achou++; await por(x, l.length); } } if (achou !== M.size) throw new Error('falta conteúdo num pacote'); } await lote();
 }
