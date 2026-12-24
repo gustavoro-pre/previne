@@ -1,0 +1,19 @@
+name: "Conferir regras no ar (só leitura)"
+on:
+  push:
+    branches: [drive-mao-dupla]
+    paths: ['.github/workflows/conferir-regras.yml', '.conferir']
+permissions:
+  contents: read
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: cd tools && npm init -y >/dev/null && npm install googleapis@144 --no-audit --no-fund >/dev/null && node conferir-regras.mjs
