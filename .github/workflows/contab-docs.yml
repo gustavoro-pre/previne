@@ -1,10 +1,10 @@
 name: Contabilidade - documentos do Conta Azul
-# Só leitura no Conta Azul. Roda à mão ou quando .rodar-contab-docs muda no branch contab-docs-ca. Sem agenda.
+# Guarda na pasta do mês do Drive o PDF e o XML das notas de compra e os cupons da CONTA IA. Só leitura no Conta Azul. Roda à mão ou quando .rodar-contab-docs muda no branch contab-docs-ca. Sem agenda.
 on:
   workflow_dispatch:
     inputs:
       mes: { description: 'AAAA-MM', required: true }
-      modo: { description: 'sondar | gravar', default: sondar }
+      modo: { description: 'ensaio (só conta) | gravar', default: ensaio }
   push:
     branches: [contab-docs-ca]
     paths: ['.rodar-contab-docs']
@@ -14,25 +14,7 @@ concurrency:
   group: conta-azul-tela
   cancel-in-progress: false
 jobs:
-  parcelas:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency: { group: conta-azul, cancel-in-progress: false }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: '22' }
-      - env:
-          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
-          CA_CLIENT_ID: ${{ secrets.CA_CLIENT_ID }}
-          CA_CLIENT_SECRET: ${{ secrets.CA_CLIENT_SECRET }}
-          MES_ENTRADA: ${{ inputs.mes }}
-        run: |
-          export MES="${MES_ENTRADA:-$(grep -oP '^MES=\K[\d-]+' .rodar-contab-docs)}"
-          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null
-          node contab-parcelas.mjs
   documentos:
-    needs: parcelas
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
