@@ -24,7 +24,7 @@ const filhos = async p => { const o = []; let pageToken; do { const r = await d.
 const pasta = async (pai, nome) => { const f = (await filhos(pai)).find(x => x.mimeType === DIR && x.name === nome); if (!f) throw new Error('pasta do mês incompleta: crie as pastas antes'); return f.id; };
 const pm = await pasta(RAIZ, `${MES} ${MESES[+MES.slice(5) - 1]}`), fis = await pasta(pm, 'Fiscal'), P = { nota: await pasta(fis, 'Notas fiscais'), cupom: await pasta(fis, 'Cupons fiscais') };
 const tem = { nota: await filhos(P.nota), cupom: await filhos(P.cupom) }, md5s = new Set([...tem.nota, ...tem.cupom].map(f => f.md5Checksum)), chs = new Set(tem.nota.map(f => chaveNome(f.name)).filter(Boolean));
-const lista = []; const linha = (...a) => lista.push(a);
+const lista = [], pares = new Set(), f5 = f => norm(f).replace(/[^a-z0-9]/g, '').slice(0, 5); const linha = (...a) => lista.push(a);
 async function guardar(tipo, nome, mime, buf) {
   const md5 = crypto.createHash('md5').update(buf).digest('hex'); if (md5s.has(md5)) { soma(tipo + ': arquivo repetido'); return 'já estava na pasta'; }
   const p = nome.lastIndexOf('.'); let f = nome, i = 2; while (tem[tipo].some(x => x.name === f)) f = `${nome.slice(0, p)} (${i++})${nome.slice(p)}`;
@@ -44,7 +44,7 @@ for (const x of notas) {
   const c = String(x.invoiceId || '').replace(/^NFe/, ''), b = `${S}/app/invoice/import/purchase/download/${c}`, xml = await cru(b + '.xml');
   if (!xml || !/<infNFe[\s>]/.test(xml.toString('utf8'))) { soma('nota: XML não veio'); linha('Nota', '', x.recipient, x.number, brl(x.value), 'XML não veio'); continue; }
   const t = xml.toString('utf8'), ide = bloco(t, 'ide'), dia = (tag(ide, 'dhEmi') || tag(ide, 'dEmi')).slice(0, 10), dev = tag(ide, 'finNFe') === '4' || /devoluc/i.test(norm(tag(ide, 'natOp')));
-  const base = `${dia} - ${limpo(ent(tag(bloco(t, 'emit'), 'xNome')))} - NF ${tag(ide, 'serie')}-${tag(ide, 'nNF')}${dev ? ' (devolucao)' : ''}`, val = brl(tag(bloco(t, 'ICMSTot'), 'vNF')); let sit = [];
+  const base = `${dia} - ${limpo(ent(tag(bloco(t, 'emit'), 'xNome')))} - NF ${tag(ide, 'serie')}-${tag(ide, 'nNF')}${dev ? ' (devolucao)' : ''}`, val = brl(tag(bloco(t, 'ICMSTot'), 'vNF')); let sit = []; pares.add(f5(ent(tag(bloco(t, 'emit'), 'xNome'))) + '|' + val);
   if (chs.has(chaveNome(base + '.xml'))) soma('nota: XML já estava'); else { await guardar('nota', base + '.xml', 'application/xml', xml); chs.add(chaveNome(base + '.xml')); sit.push('XML'); }
   if (chs.has(chaveNome(base + '.pdf'))) soma('nota: PDF já estava'); else { const pdf = await cru(b + '.pdf'); if (pdf?.subarray(0, 4).toString() === '%PDF') { await guardar('nota', base + '.pdf', 'application/pdf', pdf); chs.add(chaveNome(base + '.pdf')); sit.push('PDF'); } else { soma('nota: PDF não veio'); sit.push('faltou o PDF'); } }
   linha('Nota', dia, ent(tag(bloco(t, 'emit'), 'xNome')), tag(ide, 'nNF'), val, (sit.length ? 'Entrou agora: ' + sit.join(' e ') : 'Já estava na pasta') + (dev ? '. Devolução' : '') + (tag(ide, 'natOp') && /remessa|retorno|bonifica|comodato|conserto/i.test(norm(tag(ide, 'natOp'))) ? '. Não é compra (remessa ou retorno)' : ''));
@@ -73,7 +73,7 @@ for (const x of docs) {
   const nf = String(det.externalReference || '').replace(/\D/g, '').replace(/^0+/, ''), v = s.value ?? null, k = [norm(forn), brl(v), nf || dia].join('|');
   if (vistos.has(k)) { soma('conta ia: repetido'); continue; } vistos.add(k);
   const tipo = s.documentType === 'FISCAL_RECEIPT' ? 'cupom' : 'nota', rot = tipo === 'cupom' ? 'Cupom' : s.documentType === 'SERVICE_INVOICE' ? 'NFS-e' : 'NF', base = tipo === 'cupom' ? `${dia} - ${limpo(forn) || 'A conferir'} - Cupom${nf ? ' ' + nf : ''}${v != null ? ' - R$ ' + brl(v) : ''}` : `${dia} - ${limpo(forn) || 'A conferir'} - ${rot} ${nf || 'sem numero'}`;
-  if (tipo === 'nota' && nf && [...chs].some(c => c.startsWith(nf + '|') && c.endsWith('|img'))) { soma('conta ia: nota já estava'); linha(TIPO[s.documentType], dia, forn, nf, brl(v), 'Já estava na pasta'); continue; }
+  if (tipo === 'nota' && ((s.documentType === 'PRODUCT_INVOICE' && pares.has(f5(forn) + '|' + brl(v))) || nf && [...chs].some(c => c.startsWith(nf + '|') && c.endsWith('|img')))) { soma('conta ia: nota já estava'); linha(TIPO[s.documentType], dia, forn, nf, brl(v), 'Já estava na pasta'); continue; }
   const a = (await ca.api('POST', S + '/contaazul-bff/ca-gateway/v1/attachment-downloads', { id: x.externalFileId })).j, f = a?.url && /^https:\/\/[\w.-]+\.amazonaws\.com\//.test(a.url) ? await fetch(a.url).catch(() => null) : null;
   if (!f?.ok) { soma('conta ia: arquivo não veio'); linha(TIPO[s.documentType], dia, forn, nf, brl(v), 'O arquivo não veio'); continue; }
   const buf = Buffer.from(await f.arrayBuffer()), h = buf.subarray(0, 12), m = h.toString('latin1').startsWith('%PDF') ? ['application/pdf', 'pdf'] : h[0] === 0xff ? ['image/jpeg', 'jpg'] : h[0] === 0x89 ? ['image/png', 'png'] : h.toString('latin1').includes('WEBP') ? ['image/webp', 'webp'] : h.toString('latin1').includes('ftyp') ? ['image/heic', 'heic'] : null;
