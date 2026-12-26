@@ -55,6 +55,14 @@ if (DATAS) {
   console.log(`${GRAVA ? 'DATAS GRAVAR' : 'DATAS TESTE'} itens ${ITENS.length} · registros a acertar ${alvos.length} · acertados e relidos ${certos} · fora ${rel.fora.length} · registros ${TR.length} -> ${depois} · relatório ${idRel}`);
   process.exit(0);
 }
+// MODO=certificados: só leitura. Lista no Drive cada registro de Take Care / Safety dos ativos e o nome do arquivo ligado, para saber quem está sem certificado.
+if (MODO === 'certificados') {
+  const at = new Map(F.map(f => [f.id, f])), L = TR.filter(r => at.has(r.funcionarioId)), ids = [...new Set(L.map(r => r.arquivoId).filter(Boolean))], A = {};
+  for (const d of ids.length ? await db.getAll(...ids.map(i => db.doc('arquivos/' + i))) : []) A[d.id] = d.exists ? { nome: d.data().nome || '', tipo: d.data().tipo || '' } : null;
+  const rel = { modo: MODO, geradoEm: new Date().toISOString(), ativos: F.length, registros: L.map(r => ({ id: r.id, funcionarioId: r.funcionarioId, cod: str(at.get(r.funcionarioId).codFolha), nome: at.get(r.funcionarioId).nome, tipoId: r.tipoId, nivel: r.nivel ?? null, termino: r.termino || '', origem: r.origem || '', desconsiderar: !!r.desconsiderar, arquivoDrive: r.arquivoDrive || null, arquivoId: r.arquivoId || '', anexo: A[r.arquivoId] || null })) };
+  const id = (await drive.files.create({ requestBody: { name: `take_care_safety_certificados_${rel.geradoEm.slice(0, 16).replace(/[:T]/g, '-')}.json`, parents: [PASTA] }, media: { mimeType: 'application/json', body: Readable.from(Buffer.from(JSON.stringify(rel, null, 1))) }, fields: 'id', supportsAllDrives: true })).data.id;
+  console.log(`CERTIFICADOS TESTE registros de ativos ${L.length} · com arquivo ligado ${rel.registros.filter(r => (r.arquivoDrive && r.arquivoDrive.id) || r.arquivoId).length} · relatório ${id}`); process.exit(0);
+}
 const R = { modo: GRAVAR ? 'gravar' : 'teste', geradoEm: new Date().toISOString(), criar: [], jaTem: [], jaTemSemData: [], semNivelMesmaData: [], naoAchou: [], outrosSemNivel: [], antes: [] };
 const agora = new Date().toISOString(), tocados = new Set(), vistos = new Set(), novos = [];
 for (const x of ITENS) {
