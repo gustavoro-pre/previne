@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       modo:
-        description: "teste, gravar (cria os aprovados), certificados (só lista), datas-teste ou datas-gravar (acerta a data dos que já existem)"
+        description: "teste, gravar (cria os aprovados), certificados (só lista), ligar-teste ou ligar-gravar (liga certificado do Drive), datas-teste ou datas-gravar (acerta a data dos que já existem)"
         required: true
         default: teste
       dec:

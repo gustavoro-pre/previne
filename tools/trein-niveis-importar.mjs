@@ -63,6 +63,27 @@ if (MODO === 'certificados') {
   const id = (await drive.files.create({ requestBody: { name: `take_care_safety_certificados_${rel.geradoEm.slice(0, 16).replace(/[:T]/g, '-')}.json`, parents: [PASTA] }, media: { mimeType: 'application/json', body: Readable.from(Buffer.from(JSON.stringify(rel, null, 1))) }, fields: 'id', supportsAllDrives: true })).data.id;
   console.log(`CERTIFICADOS TESTE registros de ativos ${L.length} · com arquivo ligado ${rel.registros.filter(r => (r.arquivoDrive && r.arquivoDrive.id) || r.arquivoId).length} · relatório ${id}`); process.exit(0);
 }
+// MODO=ligar-teste | ligar-gravar: liga ao registro que já existe o certificado que estava no Drive (só quando o registro ainda não tem arquivo). Não muda nível nem data.
+if (MODO.startsWith('ligar-')) {
+  const G = MODO === 'ligar-gravar', M = new Map(TR.map(r => [r.id, r])), at = new Set(F.map(f => f.id)), rel = { modo: MODO, geradoEm: new Date().toISOString(), ligar: [], jaLigado: [], fora: [], antes: [] };
+  for (const x of D.ligar || []) {
+    const r = M.get(x.id), a = x.arquivoDrive || {};
+    if (!r || !at.has(r.funcionarioId) || nm(r.nome) !== nm(x.nome) || r.tipoId !== x.tipoId || +r.nivel !== +x.nivel || r.termino !== x.termino || !/^[\w-]{20,}$/.test(str(a.id))) { rel.fora.push(x); continue; }
+    if (r.arquivoId || (r.arquivoDrive && r.arquivoDrive.id)) { rel.jaLigado.push(x); continue; }
+    const { cpf, assinAluno, ...o } = r; rel.ligar.push(x); rel.antes.push(o);
+  }
+  const idRel = (await drive.files.create({ requestBody: { name: `take_care_safety_${MODO}_${rel.geradoEm.slice(0, 16).replace(/[:T]/g, '-')}.json`, parents: [PASTA] }, media: { mimeType: 'application/json', body: Readable.from(Buffer.from(JSON.stringify(rel, null, 1))) }, fields: 'id', supportsAllDrives: true })).data.id;
+  let certos = 0;
+  if (G && rel.ligar.length && !rel.fora.length) {
+    await db.runTransaction(async t => {
+      const S = await t.getAll(...rel.ligar.map(x => db.doc('treinamentos/' + x.id)));
+      S.forEach(d => { if (!d.exists || d.data().arquivoId || (d.data().arquivoDrive || {}).id) throw new Error('registro mudou desde a conferência'); });
+      S.forEach((d, i) => t.update(d.ref, { arquivoDrive: { id: rel.ligar[i].arquivoDrive.id, nome: str(rel.ligar[i].arquivoDrive.nome), caminho: str(rel.ligar[i].arquivoDrive.caminho) }, certificadoPor: 'Certificado que já estava no Drive', certificadoEm: rel.geradoEm, _upd: admin.firestore.FieldValue.serverTimestamp() }));
+    });
+    const D2 = new Map((await lerTr()).map(r => [r.id, r])); certos = rel.ligar.filter(x => { const r = D2.get(x.id), o = M.get(x.id); return r && (r.arquivoDrive || {}).id === x.arquivoDrive.id && r.termino === o.termino && +r.nivel === +o.nivel; }).length;
+  }
+  console.log(`${G ? 'LIGAR GRAVAR' : 'LIGAR TESTE'} certificados a ligar ${rel.ligar.length} · ligados e relidos ${certos} · já ligados ${rel.jaLigado.length} · fora ${rel.fora.length} · relatório ${idRel}`); process.exit(0);
+}
 const R = { modo: GRAVAR ? 'gravar' : 'teste', geradoEm: new Date().toISOString(), criar: [], jaTem: [], jaTemSemData: [], semNivelMesmaData: [], naoAchou: [], outrosSemNivel: [], antes: [] };
 const agora = new Date().toISOString(), tocados = new Set(), vistos = new Set(), novos = [];
 for (const x of ITENS) {
