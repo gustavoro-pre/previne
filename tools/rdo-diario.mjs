@@ -227,9 +227,11 @@ if (MODO === 'montar') {
         // Horário previsto: ADM 07–17 (sexta 07–16); turno 08–16 (perto disso pelo horário), 16–24 e 00–08. Catraca dentro de 45 min de cada lado →
         // variante K na escala comp, com os 30 min (turno com intervalo de 1 min; ADM com o almoço de sempre). O decidir só usa a K se o portal
         // calcular sem HE e sem restrição; senão fica o que o robô já fazia. Fim de semana e feriado ficam como estão.
-        if (!fds) {
-          const minDia = x => ((x % 1440) + 1440) % 1440, d0 = x => x - minDia(x);
-          const turnoDia = tur === 'dia' && turnoHor(E, S) && (!sexta || Math.abs(minDia(E) - 480) <= 30);
+        // sábado: vale para o turno, não para o ADM (Gustavo 26/12: "Sábado e domingo no turno é a mesma coisa"). Domingo fica como estava até
+        // sabermos quem é XY ("No xy domingo é h3"), porque turno e XY têm os mesmos horários.
+        const minDia = x => ((x % 1440) + 1440) % 1440, d0 = x => x - minDia(x);
+        const turnoDia = tur === 'dia' && turnoHor(E, S) && (!sexta || Math.abs(minDia(E) - 480) <= 30);
+        if (!fds || (wd === 6 && (tur !== 'dia' || turnoDia))) {
           let pI, pF;
           if (tur === 'noite') { pI = minDia(E) >= 720 ? d0(E) + 1440 : d0(E); pF = pI + 480; }
           else if (tur === 'tarde') { pI = d0(E) + 960; pF = pI + 480; }
