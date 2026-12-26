@@ -28,6 +28,8 @@ const hOf = m => (((m % 1440) + 1440) % 1440) / 60 | 0;
 const nk = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
 const ESC = { 4200: { dia: 'PREVINEADM', dia2: '07x17hcomp', tarde: 'PREV_16x24', noite: 'PREV_00x08' }, 4300: { dia: 'PREV-COMPE', dia2: 'PREV-COMPE', tarde: 'PREV-16X00', noite: 'PERV-00X08' } };
 const LAMINADOR = '900037128241';
+// turno ou XY pelo horário do dia (Gustavo 26/12: "Sempre que for algo próximo de 8 as 16, 16 as 24 ou 24 as 08"): intervalo de no máximo 1 minuto
+const turnoHor = (i, f) => { const a = ((i % 1440) + 1440) % 1440; return Math.abs(f - i - 480) <= 90 && [0, 480, 960, 1440].some(x => Math.abs(a - x) <= 45 && Math.abs(a + (f - i) - x - 480) <= 45); };
 // motivo de catraca off-line tem Id diferente em cada matrícula (4200: 115 "CATRACA OFFLINE."; 4300: 406 "CATRACA OFFILINE")
 const JUST = m => ({ motivoId: m === '4300' ? 406 : 115, texto: 'CATRACA OFFLINE', aceitarHorasInferiores: true, aceitarDivergente: true });
 
@@ -152,7 +154,16 @@ if (MODO === 'montar') {
       const cE = Es.length ? Math.min(...Es) : null, cS = Ss.length ? Math.max(...Ss) : null;
       let fora = 0, prev = null; for (const [t, k] of c) { if (k === 'S' && prev == null) prev = t; else if (k === 'E' && prev != null && cE != null && t > cE) { fora += t - prev; prev = null; } }
       const t0 = c[0][0], t1 = c[c.length - 1][0];
-      const rr = rts.filter(([t]) => t >= t0 - 240 && t <= t1 + 240); rr.forEach(x => usados.add(x));
+      let rr = rts.filter(([t]) => t >= t0 - 240 && t <= t1 + 240);
+      // catraca com uma ponta só (caso de 23 e 24/12): junta o bloco inteiro do ponto que encosta no grupo (batidas a menos de 11h umas das outras),
+      // senão o resto do turno (ex.: 05:00–08:01 depois da saída das 04:00) vira um segundo turno e é recusado como "já existe apontamento"
+      if (rr.length && (!Es.length || !Ss.length)) {
+        let i0 = rts.indexOf(rr[0]), i1 = rts.indexOf(rr[rr.length - 1]);
+        while (i0 > 0 && !usados.has(rts[i0 - 1]) && rts[i0][0] - rts[i0 - 1][0] < 660) i0--;
+        while (i1 < rts.length - 1 && !usados.has(rts[i1 + 1]) && rts[i1 + 1][0] - rts[i1][0] < 660) i1++;
+        rr = rts.slice(i0, i1 + 1);
+      }
+      rr.forEach(x => usados.add(x));
       if (!queroTurno(cE ?? t0)) continue;
       achados.push({ cE, cS, fora, rr });
     }
@@ -195,10 +206,13 @@ if (MODO === 'montar') {
         if (saidas.length) { const sa = Math.max(...saidas); IJ.push({ pn: p.pn, nome: p.nome, mat: p.mat, om: p.om, data: a.data, saida: toTs(sa), entrada: toTs(E), fim: toTs(S), descanso: E - sa }); }
       }
       const base = { matricula: p.mat, om: p.om, docId: p.docId, pn: p.pn, escala: esc, data: a.data, semAlocacao: true };
-      const almoco = (i, f) => { if (semAlmoco || f - i < 360) return {}; const c = fromTs(dOf(i) + 'T12:00'); if (!(i < c && c < f - 1)) return {}; const um = f - i - 60 >= 540 ? 60 : 1; return { intIni: toTs(c), intFim: toTs(c + um) }; };
+      const almoco = (i, f) => { if (semAlmoco || f - i < 360) return {}; const c = fromTs(dOf(i) + 'T12:00'); if (!(i < c && c < f - 1)) return {}; const um = f - i - 60 >= 540 && !turnoHor(i, f) ? 60 : 1; return { intIni: toTs(c), intFim: toTs(c + um) }; };
       if (restr) {
         // igual à folha: com 4 batidas, o intervalo é o do ponto
-        let iv = {}; if (s.rr.length >= 4 && !semAlmoco) iv = { intIni: toTs(s.rr[1][0]), intFim: toTs(s.rr[2][0]) };
+        // turno ou XY (noite, tarde ou horário perto de 08–16): turno inteiro com intervalo de 1 minuto, nunca o intervalo do ponto (Gustavo 26/12)
+        let iv = {};
+        if (tur !== 'dia' || (turnoHor(E, S) && !sexta && !fds)) { if (s.rr.length >= 4 && s.rr[1][1] === 'S') iv = { intIni: toTs(s.rr[1][0]), intFim: toTs(s.rr[1][0] + 1) }; else if (tur === 'dia') iv = almoco(E, S); }
+        else if (s.rr.length >= 4 && !semAlmoco) iv = { intIni: toTs(s.rr[1][0]), intFim: toTs(s.rr[2][0]) };
         else iv = almoco(E, S);
         t.variantes.P = { ...base, ini: toTs(E), fim: toTs(S), ...iv };
       } else {
@@ -338,7 +352,13 @@ if (MODO === 'fechar') {
       const f = { ...x._info, rds: fin.NumeroConsolidacao, status: fin.Status, valor: fin.ValorTotal, min: fin.TrabalhoTotal, ini: x.ini.slice(11), fim: x.fim.slice(11), restricao: !!x._restr, em: new Date().toISOString() };
       feitos.push(f);
       if (x._restr) { AC.itens.push(f); if (!f.abono) espelho.push({ busca: f.nome, de: f.data, ate: f.data, arquivo: `folha-${f.pn}-${f.data}.pdf` }); }
-    } else if (L && /já existe apontamento/.test(L.parou || '')) { feitos.push({ ...x._info, jaLancado: true }); }
+    } else if (L && /já existe apontamento/.test(L.parou || '')) {
+      // só conta como já lançado se o apontamento que existe cobre o horário do item; senão é um trecho que ficou de fora e vira pendência
+      const tm = v => Date.parse(String(v).slice(0, 16) + ':00-03:00'); const iI = tm(x.ini), iF = tm(x.fim);
+      const cobre = (L.mesmoDia || []).some(m => (m.horas || []).some(([a, b]) => tm(a) <= iI + 30 * 60000 && tm(b) >= iF - 30 * 60000));
+      if (cobre) feitos.push({ ...x._info, jaLancado: true });
+      else novas.push({ ...x._info, motivo: `portal já tem outro horário dessa pessoa no dia (${(L.mesmoDia || []).map(m => m.RDS).join(', ')}); faltou ${x.ini.slice(11)}–${x.fim.slice(11)}: relançar o turno inteiro`, reler: true });
+    }
     else novas.push({ ...x._info, motivo: 'portal não lançou: ' + String((L && L.parou) || (r && r.erro) || 'sem resultado').slice(0, 120), reler: true });
   }
   // lista para o RH (Gustavo 19/12): dias lançados pela catraca sem nenhuma batida no RHiD (o RH confere o ponto; sem envio de e-mail até ele dizer o destinatário)
