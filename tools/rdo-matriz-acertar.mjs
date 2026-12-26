@@ -22,5 +22,5 @@ for (const x of A.itens) {
   p.d[d] = Object.assign({ e: r > 0 ? 'R' : 'OK', s, r, med: +x.med || 0, n: `${brl(s + r)}. Relançado em 26/12 pelas regras novas (${(x.rds || []).join(', ')}); valor conferido no portal.` }, cel.esp ? { esp: cel.esp } : {});
   c.acertados++;
 }
-if (process.env.GRAVAR === '1' && c.acertados) { M.geradoEm = new Date().toISOString(); await ref.set(M); }
+if (process.env.GRAVAR === '1' && c.acertados) { M.geradoEm = new Date().toISOString(); delete M.aplicados; /* células acertadas pelo portal: daqui em diante só o que for gravado depois */ await ref.set(M); }
 console.log(`Acerto da matriz ${A.mes}: ${c.acertados} células acertadas, ${c.iguais} já certas, ${c.naoAchados} não achadas${process.env.GRAVAR === '1' ? ' (gravado)' : ' (só conferido)'}`);
