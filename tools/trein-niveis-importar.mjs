@@ -1,15 +1,17 @@
 // PREVINE · Lança as conclusões de Take Care e Safety aprovadas pelo Gustavo em 24/12/2026 (JSON de decisões no Drive compartilhado).
 // Cria o mesmo registro da tela Treinamentos > Take Care / Safety > "+ Registrar nível". Só cria: nunca altera nem apaga registro que já existe.
 // Não cria quando a pessoa já tem o mesmo nível no portal, ou um registro do mesmo treinamento sem nível lido com data parecida: esses vão no relatório para decisão.
+// MODO=datas-teste | datas-gravar (aprovado em 26/12/2026): acerta só a data de registro que já existe com o mesmo nível, quando a data atual é a esperada
+// (vazia, ou a que vem depois da sigla: "T1 aaaa-mm-dd sigla dataAtual"). Guarda a data anterior no próprio registro e a cópia completa no Drive.
 // MODO=teste (só confere) | gravar. O relatório (com a cópia do que já existia) vai para o Drive; repositório público: o log só mostra contagens.
 import admin from 'firebase-admin'; import { google } from 'googleapis'; import { Readable } from 'stream';
 const sa = JSON.parse(process.env.FIREBASE_SA || '{}'); admin.initializeApp({ credential: admin.credential.cert(sa) }); const db = admin.firestore();
 const drive = google.drive({ version: 'v3', auth: new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive'] }) });
-const PASTA = '1kX1RJ0zfZ9eMand9YHng4D4NbqqPATh5', GRAVAR = process.env.MODO === 'gravar';
+const PASTA = '1kX1RJ0zfZ9eMand9YHng4D4NbqqPATh5', MODO = process.env.MODO || 'teste', DATAS = MODO.startsWith('datas-'), GRAVAR = MODO === 'gravar';
 const D = (await drive.files.get({ fileId: process.env.DEC, alt: 'media', supportsAllDrives: true }, { responseType: 'json' })).data;
 // formato do JSON: fontes { sigla: texto } e linhas "codFolha|nome|matrícula AM|matrícula no portal (= igual, vazio = sem)|T1 aaaa-mm-dd sigla;S2 …" (T = Take Care, S = Safety)
 const ITENS = (D.linhas || []).flatMap(l => { const [cod, nome, pn, pm, cs] = l.split('|');
-  return cs.split(';').map(c => { const [k, data, sg] = c.split(' '); return { cod, nome, pn, portMat: pm === '=' ? [pn] : pm.split(',').filter(Boolean), tipo: { T: 'takecare', S: 'safety' }[k[0]], nivel: +k[1], data, fonte: (D.fontes || {})[sg] || '' }; }); });
+  return cs.split(';').map(c => { const [k, data, sg, de] = c.split(' '); return { de: de || '', cod, nome, pn, portMat: pm === '=' ? [pn] : pm.split(',').filter(Boolean), tipo: { T: 'takecare', S: 'safety' }[k[0]], nivel: +k[1], data, fonte: (D.fontes || {})[sg] || '' }; }); });
 const str = v => v == null ? '' : String(v), dig = v => str(v).replace(/\D/g, '');
 const nm = v => str(v).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
 const TP = { takecare: { nome: 'Take Care', norma: 'TAKE CARE', max: 3 }, safety: { nome: 'Safety', norma: 'SAFETY', max: 3 } };
@@ -31,6 +33,27 @@ function achar(x) {
   }
   const c = F.filter(f => nm(f.nome) === n); if (c.length !== 1) return { erro: 'nome não é único ou não foi achado' };
   return matAM(c[0]).includes(x.pn) ? { f: c[0] } : { erro: 'matrícula não confere' };
+}
+if (DATAS) {
+  const GRAVA = MODO === 'datas-gravar', rel = { modo: MODO, geradoEm: new Date().toISOString(), acertar: [], fora: [], antes: [] }, alvos = [], semCpf = r => { const { cpf, assinAluno, ...o } = r; return o; };
+  for (const x of ITENS) {
+    const { f, erro } = achar(x); if (!f || !TP[x.tipo] || !/^20\d\d-\d\d-\d\d$/.test(x.data)) { rel.fora.push({ ...x, erro: erro || 'item inválido' }); continue; }
+    const L = TR.filter(r => r.funcionarioId === f.id && r.tipoId === x.tipo && +r.nivel === x.nivel && !r.desconsiderar && str(r.termino) === x.de);
+    if (!L.length) { rel.fora.push({ ...x, erro: 'sem registro com a data esperada' }); continue; }
+    for (const r of L) { alvos.push([r.id, x]); rel.acertar.push({ id: r.id, nome: f.nome, tipo: x.tipo, nivel: x.nivel, de: x.de, para: x.data }); rel.antes.push(semCpf(r)); }
+  }
+  const sobe = async () => (await drive.files.create({ requestBody: { name: `take_care_safety_${MODO}_${rel.geradoEm.slice(0, 16).replace(/[:T]/g, '-')}.json`, parents: [PASTA] }, media: { mimeType: 'application/json', body: Readable.from(Buffer.from(JSON.stringify(rel, null, 1))) }, fields: 'id', supportsAllDrives: true })).data.id;
+  const idRel = await sobe(); let certos = 0, depois = TR.length; // a cópia vai para o Drive antes de gravar
+  if (GRAVA && alvos.length && !rel.fora.length) {
+    await db.runTransaction(async t => {
+      const S = await t.getAll(...alvos.map(([id]) => db.doc('treinamentos/' + id)));
+      S.forEach((d, i) => { if (!d.exists || str(d.data().termino) !== alvos[i][1].de) throw new Error('registro mudou desde a conferência'); });
+      S.forEach((d, i) => { const x = alvos[i][1]; t.update(d.ref, { inicio: x.data, termino: x.data, dataPendente: false, dataAnterior: x.de, dataFonte: x.fonte, dataAcertadaEm: rel.geradoEm, dataAcertadaPor: 'Acerto aprovado pelo Gustavo (26/12/2026)', _upd: admin.firestore.FieldValue.serverTimestamp() }); });
+    });
+    const D2 = await lerTr(), M = new Map(D2.map(r => [r.id, r])); depois = D2.length; certos = alvos.filter(([id, x]) => { const r = M.get(id); return r && r.termino === x.data && r.dataPendente === false && +r.nivel === x.nivel; }).length;
+  }
+  console.log(`${GRAVA ? 'DATAS GRAVAR' : 'DATAS TESTE'} itens ${ITENS.length} · registros a acertar ${alvos.length} · acertados e relidos ${certos} · fora ${rel.fora.length} · registros ${TR.length} -> ${depois} · relatório ${idRel}`);
+  process.exit(0);
 }
 const R = { modo: GRAVAR ? 'gravar' : 'teste', geradoEm: new Date().toISOString(), criar: [], jaTem: [], jaTemSemData: [], semNivelMesmaData: [], naoAchou: [], outrosSemNivel: [], antes: [] };
 const agora = new Date().toISOString(), tocados = new Set(), vistos = new Set(), novos = [];
