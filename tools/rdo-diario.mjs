@@ -234,7 +234,7 @@ if (MODO === 'montar') {
         if (big.E !== E || big.S !== S) t.variantes.C = { ...base, ini: toTs(E), fim: toTs(S), ...almoco(E, S) };
         if (s.fora > 0) { const fE = fds ? E : E - 29, fS = fds ? S - s.fora : S - s.fora + 29; t.variantes.F = { ...base, ini: toTs(fE), fim: toTs(fS), ...almoco(fE, fS) }; }
         // regra dos 30 min conta a partir da catraca: nunca passar de 29 min além dela
-        if (!fds) { const dE = Math.min(big.E, E - 29), dS = Math.max(big.S, S + 29); t.variantes.D = { ...base, ini: toTs(dE), fim: toTs(dS), ...almoco(dE, dS) }; }
+        if (!fds) { const dE = E - 29, dS = S + 29; /* nunca além de 29 min da catraca, mesmo que o ponto mostre mais: o portal recusa */ t.variantes.D = { ...base, ini: toTs(dE), fim: toTs(dS), ...almoco(dE, dS) }; }
         // Gustavo 26/12: "Se funcionário entrou 45 min antes e saiu 45 min depois no turno ou adm, não gerar HE. Colocar no comp".
         // Horário previsto: ADM 07–17 (sexta 07–16); turno 08–16 (perto disso pelo horário), 16–24 e 00–08. Catraca dentro de 45 min de cada lado →
         // variante K na escala comp, com os 30 min (turno com intervalo de 1 min; ADM com o almoço de sempre). O decidir só usa a K se o portal
@@ -253,7 +253,7 @@ if (MODO === 'montar') {
           else { pI = d0(E) + 420; pF = d0(E) + (sexta ? 960 : 1020); }
           t.previsto = toTs(pI).slice(11) + '–' + toTs(pF).slice(11);
           if (E >= pI - 45 && S <= pF + 45) {
-            const kE = Math.min(big.E, E - 29), kS = Math.max(big.S, S + 29);
+            const kE = E - 29, kS = S + 29; // no máximo 29 min da catraca, mesmo que o ponto mostre mais (portal recusou 32 min em 26/12)
             let iv;
             if (tur !== 'dia' || turnoDia) { const mid = tur === 'noite' ? pI + 240 : tur === 'tarde' ? pI + 240 : d0(kE) + 720; iv = mid > kE && mid + 1 < kS ? { intIni: toTs(mid), intFim: toTs(mid + 1) } : {}; }
             else iv = almoco(kE, kS);
