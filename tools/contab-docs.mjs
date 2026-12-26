@@ -8,25 +8,20 @@ const S = 'https://services.contaazul.com', IA = S + '/conta-ai-inbox/v1';
 const chaves = (o, n = 0) => o && typeof o === 'object' ? (Array.isArray(o) ? '[' + o.length + (o[0] ? ' ' + chaves(o[0], n + 1) : '') + ']' : '{' + Object.keys(o).map(k => k + (o[k] && typeof o[k] === 'object' && n < 3 ? chaves(o[k], n + 1) : ':' + (o[k] === null ? 'null' : typeof o[k] === 'string' && /^https?:/.test(o[k]) ? 'url' : typeof o[k]))).join(',') + '}') : typeof o;
 const molde = u => { try { const x = new URL(u); return x.hostname + x.pathname.split('/').map(p => /^[a-z][a-z._-]{0,40}$|^v\d$/i.test(p) || !p ? p : ':x').join('/') + (x.search ? '?' + [...x.searchParams.keys()].map(k => /^[\w-]{1,30}$/.test(k) ? k : 'x').join('&') : ''); } catch { return '?'; } };
 const ca = await caEntrar();
-const vistos = new Set(); ca.p.on('response', r => { if (!/\.(js|css|svg|woff2?|ico)(\?|$)/.test(r.url())) vistos.add(r.request().method() + ' ' + r.status() + ' ' + molde(r.url()) + ' ' + (r.headers()['content-type'] || '').split(';')[0]); });
-const cru = u => ca.p.evaluate(async ([u, h]) => { try { const r = await fetch(u, { credentials: 'include', headers: h }); const b = new Uint8Array(await r.arrayBuffer()); return { s: r.status, t: r.headers.get('content-type') || '', n: b.length, i: String.fromCharCode(...b.slice(0, 5)) }; } catch { return { s: 'erro' }; } }, [u, ca.cab]);
+let corpo = null; ca.p.on('request', r => { if (/attachment-downloads/.test(r.url())) corpo = r.postData(); });
 await ca.p.waitForTimeout(4000);
 await ca.p.evaluate(u => { location.href = u; }, 'https://pro.contaazul.com/#/ca/conta-ia/captura'); await ca.p.waitForTimeout(9000);
-const r = await ca.api('GET', IA + '/documents/inbox/entry'), docs = Array.isArray(r.j) ? r.j : (r.j?.items || r.j?.data || []);
-console.log('caixa:', r.status, docs.length, '| criados no mês:', docs.filter(d => String(d.createdAt).startsWith(MES)).length);
-const d = docs.find(x => x.statements?.length);
-if (d) {
-  console.log('documento:', chaves(d)); const k = await ca.api('GET', `${IA}/documents/${d.id}/financial/statements/${d.statements[0].extractionId}`); console.log('detalhe:', k.status, chaves(k.j));
-  for (const s of ['', '/file', '/download', '/url', '/preview', '/content', '/attachment']) { const x = await ca.api('GET', `${IA}/documents/${d.id}${s}`); console.log('GET documents/:id' + s, x.status, x.j ? chaves(x.j) : ''); }
-  vistos.clear(); const lin = ca.p.getByText(d.title || d.statements[0].beneficiaryName || '§', { exact: false }).first();
-  if (await lin.count()) { await lin.click().catch(() => {}); await ca.p.waitForTimeout(9000); console.log('ao abrir um documento:\n  ' + [...vistos].join('\n  ')); } else console.log('não achei a linha do documento');
-}
-const ini = Date.parse(MES + '-01T03:00:00Z'), notas = [];
-for (let pg = 0; pg < 10; pg++) { const x = await ca.api('GET', `${S}/app/productinvoice/v1/imported?page=${pg}&pageSize=100&modifiedAfter=${ini}`); const L = Array.isArray(x.j) ? x.j : (x.j?.items || x.j?.data || Object.values(x.j || {}).find(Array.isArray) || []); if (!pg) console.log('notas:', x.status, chaves(L[0])); notas.push(...L); if (L.length < 100) break; }
-console.log('notas importadas no mês:', notas.length, '| emitidas no mês:', notas.filter(n => n.emission && new Date(n.emission).toISOString().startsWith(MES)).length);
-const c = String(notas[0]?.invoiceId || '').replace(/^NFe/, '');
-for (const e of ['.xml', '.pdf', '/danfe']) console.log('nota' + e, JSON.stringify(await cru(`${S}/app/invoice/import/purchase/download/${c}${e}`)));
-const P = (await db.doc('config_priv/contab_parcelas').get()).data()?.itens || []; let com = 0, am = null; const st = {};
-for (const x of P) { const a = await ca.api('GET', `${S}/attachment-service/v2/attachments?entityId=${x.id}&asc=createdAt`); st[a.status] = (st[a.status] || 0) + 1; const L = Array.isArray(a.j) ? a.j : (a.j?.items || a.j?.content || a.j?.data || []); if (L.length) { com++; am ||= L[0]; } }
-console.log('parcelas:', P.length, '| situação:', JSON.stringify(st), '| com anexo:', com, '| campos do anexo:', chaves(am));
+const r = await ca.api('GET', IA + '/documents/inbox/entry'), docs = Array.isArray(r.j) ? r.j : [];
+const d = docs.find(x => x.statements?.length), lin = ca.p.getByText(d.title || '§', { exact: false }).first();
+await lin.click().catch(() => {}); await ca.p.waitForTimeout(8000);
+try { const b = JSON.parse(corpo), k = (await ca.api('GET', `${IA}/documents/${d.id}`)).j; console.log('pedido do arquivo:', chaves(b), JSON.stringify(Object.fromEntries(Object.entries(b).map(([a, v]) => [a, v === k.fileKey ? '=fileKey' : v === k.externalFileId ? '=externalFileId' : v === k.id ? '=id' : v === k.fileName ? '=fileName' : v === k.fileType ? '=fileType' : typeof v === 'string' && /^[A-Z_a-z-]{1,25}$/.test(v) ? v : typeof v])))); const x = await ca.api('POST', S + '/contaazul-bff/ca-gateway/v1/attachment-downloads', b); console.log('resposta:', x.status, chaves(x.j)); } catch (e) { console.log('sem corpo:', String(e).slice(0, 80)); }
+const ini = Date.parse(MES + '-01T03:00:00Z');
+console.log('tipos no mês:', JSON.stringify(docs.filter(x => Date.parse(x.createdAt) >= ini).flatMap(x => x.statements || []).reduce((o, x) => (o[x.documentType] = (o[x.documentType] || 0) + 1, o), {})));
+for (const q of ['/documents', '/documents?page=0&size=50', '/documents/inbox/resolved', '/documents/inbox/history', '/documents/history', '/documents/inbox/entry?resolved=true', '/documents/inbox/entry?isResolved=true', '/documents/resolved']) { const x = await ca.api('GET', IA + q); console.log('GET', q, x.status, Array.isArray(x.j) ? x.j.length : chaves(x.j).slice(0, 300)); }
+const est = (await db.doc('config_priv/contaia_estado').get()).data() || {}, f = Object.entries(est.feitos || {}), sv = Object.entries(est.svFeitos || {});
+console.log('anexados pelo robô:', f.length, '| com lançamento:', f.filter(([, v]) => String(v.chave || '').split('|')[2]).length, '| dos sem vínculo:', sv.length, '| em dezembro:', f.concat(sv).filter(([, v]) => String(v.em).startsWith(MES)).length);
+const urls = await ca.p.evaluate(async () => { const o = new Set(); for (const u of [...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(u => /contaazul.*\.js(\?|$)/.test(u)))].slice(0, 80)) { const t = await (await fetch(u)).text().catch(() => ''); for (const m of t.matchAll(/[`"'][^`"'\s]{0,140}(?:attachment|installments?\/)[^`"'\s]{0,140}[`"']/gi)) if (/\//.test(m[0])) o.add(m[0]); } return [...o].slice(0, 80); });
+console.log('endereços no código da tela:\n  ' + urls.join('\n  '));
+const id = f.map(([, v]) => String(v.chave || '').split('|')[2]).find(x => /^[0-9a-f-]{36}$/i.test(x));
+if (id) for (const u of [`${S}/attachment-service/v2/attachments?entityId=${id}`, `${S}/contaazul-bff/finance/v1/installments/${id}`, `${S}/finance-pro/v1/installments/${id}`, `${S}/finance-pro-reader/v1/installments/${id}`, `${S}/contaazul-bff/ca-gateway/v1/attachments?entityId=${id}`]) { const x = await ca.api('GET', u); console.log('GET', molde(u), x.status, chaves(x.j).slice(0, 900)); }
 await ca.fechar();
