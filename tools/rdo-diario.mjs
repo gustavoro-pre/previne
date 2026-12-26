@@ -53,6 +53,9 @@ async function abonosDoCliente() {
   } catch (e) { console.log('::warning title=Abonos::Não consegui ler os abonos do RHiD no Firestore: ' + String(e.message || e).slice(0, 120)); return []; }
 }
 const cfg = await ler('rdo-diario-pessoas.json', { pessoas: [] });
+// escala XY (Gustavo 26/12: oficina central e pedreiros de panela): no domingo é HE3. Lista de PNs só na pasta restrita.
+const XY = new Set(((await ler('rdo-diario-xy.json', { pns: [] })).pns || []).map(String));
+const HE3 = { 4200: 'PREVHE100%', 4300: 'H3-100%' };
 const FERIADOS = new Set(cfg.feriados || []);
 const pessoa = pn => cfg.pessoas.find(p => p.pn === pn);
 
@@ -197,7 +200,8 @@ if (MODO === 'montar') {
       if (S - E < 180) { pendDe(a, p, `dia curto (${S - E} min)`, { ...info, reler: true }); continue; }
       const h = hOf(E); const tur = h >= 20 || h < 3 ? 'noite' : h >= 13 ? 'tarde' : 'dia';
       const wd = new Date(a.data + 'T12:00:00Z').getUTCDay(); const fds = wd === 0 || wd === 6, sexta = wd === 5;
-      const esc = tur !== 'dia' ? ESC[p.mat][tur] : (fds || p.om === LAMINADOR) ? ESC[p.mat].dia : ESC[p.mat].dia2;
+      const xyDomingo = wd === 0 && XY.has(String(p.pn));
+      const esc = xyDomingo ? HE3[p.mat] : tur !== 'dia' ? ESC[p.mat][tur] : (fds || p.om === LAMINADOR) ? ESC[p.mat].dia : ESC[p.mat].dia2;
       const semAlmoco = tur !== 'dia' || sexta || fds || (/^08:00/.test(rd.jornada || '') && (h === 7 || h === 8));
       const t = { ...info, chave: k + '|' + E, tur, esc, fds, semAlmoco, restr, E, S, rE, rS, variantes: {} };
       // possível interjornada (Gustavo 19/12): entrou tarde num turno de dia porque saiu tarde no dia anterior → aviso para ele decidir (o dia é lançado normalmente)
@@ -227,11 +231,11 @@ if (MODO === 'montar') {
         // Horário previsto: ADM 07–17 (sexta 07–16); turno 08–16 (perto disso pelo horário), 16–24 e 00–08. Catraca dentro de 45 min de cada lado →
         // variante K na escala comp, com os 30 min (turno com intervalo de 1 min; ADM com o almoço de sempre). O decidir só usa a K se o portal
         // calcular sem HE e sem restrição; senão fica o que o robô já fazia. Fim de semana e feriado ficam como estão.
-        // sábado: vale para o turno, não para o ADM (Gustavo 26/12: "Sábado e domingo no turno é a mesma coisa"). Domingo fica como estava até
-        // sabermos quem é XY ("No xy domingo é h3"), porque turno e XY têm os mesmos horários.
+        // sábado e domingo: vale para o turno, não para o ADM (Gustavo 26/12: "Sábado e domingo no turno é a mesma coisa").
+        // XY no domingo é HE3 ("No xy domingo é h3"): fica na escala HE3 com o horário real, sem a K.
         const minDia = x => ((x % 1440) + 1440) % 1440, d0 = x => x - minDia(x);
         const turnoDia = tur === 'dia' && turnoHor(E, S) && (!sexta || Math.abs(minDia(E) - 480) <= 30);
-        if (!fds || (wd === 6 && (tur !== 'dia' || turnoDia))) {
+        if (!xyDomingo && (!fds || (tur !== 'dia' || turnoDia))) {
           let pI, pF;
           if (tur === 'noite') { pI = minDia(E) >= 720 ? d0(E) + 1440 : d0(E); pF = pI + 480; }
           else if (tur === 'tarde') { pI = d0(E) + 960; pF = pI + 480; }
