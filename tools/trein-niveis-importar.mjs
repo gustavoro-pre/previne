@@ -71,7 +71,7 @@ for (const x of ITENS) {
   if (sn.length) R.outrosSemNivel.push({ ...base, portal: sn.map(resumo) });
   const id = `tcs_${f.id}_${x.tipo}_${x.nivel}`; R.criar.push({ ...base, id });
   novos.push([id, { origem: 'manual', funcionarioId: f.id, nome: str(f.nome).trim(), matricula: str(f.matricula), cpf: str(f.cpf), funcao: str(f.funcao), tipoId: x.tipo, tipoNome: t.nome + ' ' + x.nivel, norma: t.norma, nivel: x.nivel,
-    inicio: x.data, termino: x.data, validade: '', cargaHoraria: 0, arquivoId: '', criadoEm: agora, por: 'Importação aprovada pelo Gustavo (24/12/2026)', fonte: str(x.fonte).slice(0, 160), _upd: admin.firestore.FieldValue.serverTimestamp() }]);
+    inicio: x.data, termino: x.data, validade: '', cargaHoraria: 0, arquivoId: '', criadoEm: agora, por: `Importação aprovada pelo Gustavo (${/^\d\d\/\d\d\/\d{4}$/.test(str(D.aprovadoEm)) ? D.aprovadoEm : '24/12/2026'})`, fonte: str(x.fonte).slice(0, 160), _upd: admin.firestore.FieldValue.serverTimestamp() }]);
 }
 R.antes = TR.filter(r => tocados.has(r.funcionarioId)).map(r => { const { cpf, assinAluno, ...o } = r; return o; });
 const salvar = async () => { const nome = `take_care_safety_${R.modo}_${R.geradoEm.slice(0, 16).replace(/[:T]/g, '-')}.json`;
