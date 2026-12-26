@@ -223,6 +223,27 @@ if (MODO === 'montar') {
         if (s.fora > 0) { const fE = fds ? E : E - 29, fS = fds ? S - s.fora : S - s.fora + 29; t.variantes.F = { ...base, ini: toTs(fE), fim: toTs(fS), ...almoco(fE, fS) }; }
         // regra dos 30 min conta a partir da catraca: nunca passar de 29 min além dela
         if (!fds) { const dE = Math.min(big.E, E - 29), dS = Math.max(big.S, S + 29); t.variantes.D = { ...base, ini: toTs(dE), fim: toTs(dS), ...almoco(dE, dS) }; }
+        // Gustavo 26/12: "Se funcionário entrou 45 min antes e saiu 45 min depois no turno ou adm, não gerar HE. Colocar no comp".
+        // Horário previsto: ADM 07–17 (sexta 07–16); turno 08–16 (perto disso pelo horário), 16–24 e 00–08. Catraca dentro de 45 min de cada lado →
+        // variante K na escala comp, com os 30 min (turno com intervalo de 1 min; ADM com o almoço de sempre). O decidir só usa a K se o portal
+        // calcular sem HE e sem restrição; senão fica o que o robô já fazia. Fim de semana e feriado ficam como estão.
+        if (!fds) {
+          const minDia = x => ((x % 1440) + 1440) % 1440, d0 = x => x - minDia(x);
+          const turnoDia = tur === 'dia' && turnoHor(E, S) && (!sexta || Math.abs(minDia(E) - 480) <= 30);
+          let pI, pF;
+          if (tur === 'noite') { pI = minDia(E) >= 720 ? d0(E) + 1440 : d0(E); pF = pI + 480; }
+          else if (tur === 'tarde') { pI = d0(E) + 960; pF = pI + 480; }
+          else if (turnoDia) { pI = d0(E) + 480; pF = pI + 480; }
+          else { pI = d0(E) + 420; pF = d0(E) + (sexta ? 960 : 1020); }
+          t.previsto = toTs(pI).slice(11) + '–' + toTs(pF).slice(11);
+          if (E >= pI - 45 && S <= pF + 45) {
+            const kE = Math.min(big.E, E - 29), kS = Math.max(big.S, S + 29);
+            let iv;
+            if (tur !== 'dia' || turnoDia) { const mid = tur === 'noite' ? pI + 240 : tur === 'tarde' ? pI + 240 : d0(kE) + 720; iv = mid > kE && mid + 1 < kS ? { intIni: toTs(mid), intFim: toTs(mid + 1) } : {}; }
+            else iv = almoco(kE, kS);
+            t.variantes.K = { ...base, escala: ESC[p.mat].dia2, ini: toTs(kE), fim: toTs(kS), ...iv };
+          }
+        }
       }
       turnos.push(t);
     }
@@ -286,6 +307,9 @@ if (MODO === 'decidir') {
       else { pend.push({ ...info, motivo: 'o portal deu restrição de catraca no horário da catraca', reler: true }); continue; }
     }
     let pri = { ...tira(base.x), esperado: base.r.minutos };
+    const rk = R('K'); // até 45 min de cada lado do previsto: comp com os 30 min, sem HE (Gustavo 26/12); só se o portal calcular sem HE e sem restrição
+    if (t.variantes.K && rk && rk.minutos && !hasHE(rk.minutos) && !(rk.calculo || {}).RestricaoRonda) { lanc.push({ ...tira(t.variantes.K), esperado: rk.minutos, _info: { ...info, comp: true } }); continue; }
+    if (t.variantes.K) console.log(`[decidir] dentro dos 45 min mas ficou como antes: ${rk && rk.minutos ? (hasHE(rk.minutos) ? 'comp deu HE' : 'comp deu restrição') : 'comp não calculou'}`);
     if (!hasHE(base.r.minutos) && !t.fds && base.x === t.variantes.A) {
       if (d && d.minutos && !hasHE(d.minutos) && !(d.calculo || {}).RestricaoRonda) pri = { ...tira(t.variantes.D), esperado: d.minutos };
       else { const hn = base.r.minutos.HN || 0, falta = 540 - hn;
