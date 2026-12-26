@@ -1,7 +1,7 @@
 // Contabilidade, passo 2: guarda na pasta do mês do Drive ("04 - Fiscal e contabilidade") o que só existe no Conta Azul:
 // PDF e XML das notas de compra importadas e os cupons e notas fotografados na CONTA IA.
 // SÓ LEITURA no Conta Azul (não anexa, não resolve, não exclui). No Drive só cria arquivo novo e atualiza a própria lista; não apaga, não move, não compartilha.
-// Folha, 13º, férias, rescisão, pró-labore, honorários de PJ e comprovantes de pagamento NÃO são gravados: a pasta é vista por quem não pode ver salário.
+// Folha, 13º, férias, rescisão, pró-labore, honorários de PJ, saúde e comprovantes de pagamento NÃO são gravados: a pasta é vista por quem não pode ver salário.
 // MODO=ensaio só conta | MODO=gravar grava. Repositório público: o log só mostra contagens.
 import admin from 'firebase-admin'; import crypto from 'crypto'; import { Readable } from 'stream'; import { google } from 'googleapis'; import { caEntrar } from './ca-login.mjs';
 const SA = JSON.parse(process.env.FIREBASE_SA || '{}');
@@ -16,6 +16,8 @@ const brl = v => v == null || v === '' || isNaN(+v) ? '' : (+v).toFixed(2).repla
 const RESTRITO = /\b(folha|holerites?|contra ?cheques?|salarios?|ordenados?|ferias|rescis\w*|trct|pro[- ]?labore|adiantamentos?|pensao|honorarios?|consultoria|liquido)\b|\b13\s?[ºo°]|decimo terceiro/;
 const tag = (x, t) => ((x.match(new RegExp(`<${t}(?:\\s[^>]*)?>([^<]*)<`)) || [])[1] || '').trim(), bloco = (x, t) => (x.match(new RegExp(`<${t}(?:\\s[^>]*)?>([\\s\\S]*?)</${t}>`)) || [])[1] || '';
 const ent = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&');
+// Saúde: nota de hospital, clínica ou farmácia costuma trazer o nome de quem foi atendido.
+const SAUDE = /\b(hospita\w*|clinicas?|medic\w*|odonto\w*|dentista|psico\w*|fisioterap\w*|laboratorios?|exames?|farmacias?|drogarias?|saude)\b/;
 // chave para não repetir a mesma nota com outro nome de fornecedor abreviado ou outro PDF
 const chaveNome = f => { const m = norm(f).match(/^\d{4}-\d{2}-\d{2} - (.+?) - (?:nfs-e|nf) (?:\d+-)?(\d+)(?: \(devolucao\))?\.(\w+)$/); return m ? m[2] + '|' + m[1].replace(/[^a-z0-9]/g, '').slice(0, 5) + '|' + (m[3] === 'xml' ? 'xml' : 'img') : null; };
 
@@ -70,6 +72,7 @@ for (const x of docs) {
   if (dia.slice(0, 7) !== MES) { soma('conta ia: documento de outro mês'); linha(TIPO[s.documentType] || 'CONTA IA', dia, '', '', '', 'É de outro mês, não guardado'); continue; }
   const forn = s.beneficiaryName || det.negotiatorName || '', tudo = norm([x.title, s.beneficiaryName, s.summary, s.description, s.categoryName, det.description, det.observation, det.categoryRatio?.categoryName, ...(Array.isArray(det.categoryRatio) ? det.categoryRatio.map(c => c.categoryName) : [])].join(' '));
   if (!TIPO[s.documentType] || RESTRITO.test(tudo)) { soma('conta ia: fora (pagamento, pessoal ou honorário)'); linha('CONTA IA', dia, '', '', '', 'Não guardado: pode mostrar pagamento a pessoa'); continue; }
+  if (SAUDE.test(norm(forn) + ' ' + tudo)) { soma('conta ia: fora (saúde)'); linha('CONTA IA', dia, '', '', '', 'Não guardado: pode mostrar atendimento de saúde de uma pessoa'); continue; }
   const nf = String(det.externalReference || '').replace(/\D/g, '').replace(/^0+/, ''), v = s.value ?? null, k = [norm(forn), brl(v), nf || dia].join('|');
   if (vistos.has(k)) { soma('conta ia: repetido'); continue; } vistos.add(k);
   const tipo = s.documentType === 'FISCAL_RECEIPT' ? 'cupom' : 'nota', rot = tipo === 'cupom' ? 'Cupom' : s.documentType === 'SERVICE_INVOICE' ? 'NFS-e' : 'NF', base = tipo === 'cupom' ? `${dia} - ${limpo(forn) || 'A conferir'} - Cupom${nf ? ' ' + nf : ''}${v != null ? ' - R$ ' + brl(v) : ''}` : `${dia} - ${limpo(forn) || 'A conferir'} - ${rot} ${nf || 'sem numero'}`;
