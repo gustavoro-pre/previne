@@ -52,6 +52,10 @@ for (const x of notas) {
 // 2) Documentos da CONTA IA enviados desde o começo do mês (inclusive os já resolvidos)
 const r = await ca.api('GET', IA + '/documents'), docs = (Array.isArray(r.j) ? r.j : []).filter(x => Date.parse(x.createdAt) >= ini), vistos = new Set();
 console.log('CONTA IA: status', r.status, '| do mês em diante:', docs.length, '| situações:', JSON.stringify(docs.reduce((o, x) => (o[x.status] = (o[x.status] || 0) + 1, o), {})));
+const caixa = new Map(((await ca.api('GET', IA + '/documents/inbox/entry')).j || []).map(x => [x.id, x.statements])), acha = {};
+for (const x of docs) { x.statements ||= caixa.get(x.id); if (x.statements?.length) continue;
+  for (const q of ['/financial/statements', '/statements', '/extractions', '/financial']) { const y = await ca.api('GET', `${IA}/documents/${x.id}${q}`), L = Array.isArray(y.j) ? y.j : (y.j?.statements || y.j?.items || y.j?.extractions || y.j?.data || (y.j?.extractionId ? [y.j] : [])); acha[q + ' ' + y.status + ' ' + L.length + ' ' + Object.keys(L[0] || (y.status < 300 && y.j) || {}).slice(0, 25).join(',')] = (acha[q + ' ' + y.status + ' ' + L.length + ' ' + Object.keys(L[0] || (y.status < 300 && y.j) || {}).slice(0, 25).join(',')] || 0) + 1; if (L.length) { x.statements = L; break; } } }
+console.log('leituras:', JSON.stringify(acha, null, 1));
 const TIPO = { FISCAL_RECEIPT: 'Cupom', PRODUCT_INVOICE: 'Nota (foto)', SERVICE_INVOICE: 'Nota de serviço' };
 for (const x of docs) {
   if (x.deletedAt || x.deleted) { soma('conta ia: excluído'); continue; }
