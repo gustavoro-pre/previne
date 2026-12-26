@@ -210,13 +210,21 @@ if (MODO === 'montar') {
         if (saidas.length) { const sa = Math.max(...saidas); IJ.push({ pn: p.pn, nome: p.nome, mat: p.mat, om: p.om, data: a.data, saida: toTs(sa), entrada: toTs(E), fim: toTs(S), descanso: E - sa }); }
       }
       const base = { matricula: p.mat, om: p.om, docId: p.docId, pn: p.pn, escala: esc, data: a.data, semAlocacao: true };
-      const almoco = (i, f) => { if (semAlmoco || f - i < 360) return {}; const c = fromTs(dOf(i) + 'T12:00'); if (!(i < c && c < f - 1)) return {}; const um = f - i - 60 >= 540 && !turnoHor(i, f) ? 60 : 1; return { intIni: toTs(c), intFim: toTs(c + um) }; };
+      // almoço (Gustavo 26/12): turno sempre 1 min; ADM no sábado, domingo ou em dia de horário de turno, 1 min; ADM em dia de semana, 1 hora,
+      // e só se não passar de 540 com 1 hora diminui o necessário para ficar perto de 560 (nunca menos de 1 min)
+      const mD = x => ((x % 1440) + 1440) % 1440;
+      const ehTurno = tur !== 'dia' || (turnoHor(E, S) && (!sexta || Math.abs(mD(E) - 480) <= 30) && (!fds || (p.tipos || []).some(x => x === 'tarde' || x === 'noite')));
+      const almoco = (i, f) => { if (f - i < 360) return {};
+        const c = tur === 'noite' ? fromTs(dOf(f) + 'T04:00') : tur === 'tarde' ? fromTs(dOf(i) + 'T20:00') : fromTs(dOf(i) + 'T12:00');
+        if (!(i < c && c < f - 1)) return {};
+        const d = f - i; const um = (ehTurno || fds) ? 1 : d - 60 >= 540 ? 60 : Math.max(1, Math.min(60, d - 560));
+        return { intIni: toTs(c), intFim: toTs(c + um) }; };
       if (restr) {
         // igual à folha: com 4 batidas, o intervalo é o do ponto
         // turno ou XY (noite, tarde ou horário perto de 08–16): turno inteiro com intervalo de 1 minuto, nunca o intervalo do ponto (Gustavo 26/12)
         let iv = {};
         // sexta: só conta como turno 08–16 se entrou perto das 08 (até 30 min); o ADM de sexta entra às 07 e fica como era
-        if (tur !== 'dia' || (turnoHor(E, S) && (!sexta || Math.abs((((E % 1440) + 1440) % 1440) - 480) <= 30))) { if (s.rr.length >= 4 && s.rr[1][1] === 'S') iv = { intIni: toTs(s.rr[1][0]), intFim: toTs(s.rr[1][0] + 1) }; else if (tur === 'dia') iv = almoco(E, S); }
+        if (tur !== 'dia' || (turnoHor(E, S) && (!sexta || Math.abs((((E % 1440) + 1440) % 1440) - 480) <= 30))) { if (s.rr.length >= 4 && s.rr[1][1] === 'S') iv = { intIni: toTs(s.rr[1][0]), intFim: toTs(s.rr[1][0] + 1) }; else iv = almoco(E, S); }
         else if (s.rr.length >= 4 && !semAlmoco) iv = { intIni: toTs(s.rr[1][0]), intFim: toTs(s.rr[2][0]) };
         else iv = almoco(E, S);
         t.variantes.P = { ...base, ini: toTs(E), fim: toTs(S), ...iv };
