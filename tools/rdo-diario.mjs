@@ -211,7 +211,8 @@ if (MODO === 'montar') {
         // igual à folha: com 4 batidas, o intervalo é o do ponto
         // turno ou XY (noite, tarde ou horário perto de 08–16): turno inteiro com intervalo de 1 minuto, nunca o intervalo do ponto (Gustavo 26/12)
         let iv = {};
-        if (tur !== 'dia' || (turnoHor(E, S) && !sexta && !fds)) { if (s.rr.length >= 4 && s.rr[1][1] === 'S') iv = { intIni: toTs(s.rr[1][0]), intFim: toTs(s.rr[1][0] + 1) }; else if (tur === 'dia') iv = almoco(E, S); }
+        // sexta: só conta como turno 08–16 se entrou perto das 08 (até 30 min); o ADM de sexta entra às 07 e fica como era
+        if (tur !== 'dia' || (turnoHor(E, S) && (!sexta || Math.abs((((E % 1440) + 1440) % 1440) - 480) <= 30))) { if (s.rr.length >= 4 && s.rr[1][1] === 'S') iv = { intIni: toTs(s.rr[1][0]), intFim: toTs(s.rr[1][0] + 1) }; else if (tur === 'dia') iv = almoco(E, S); }
         else if (s.rr.length >= 4 && !semAlmoco) iv = { intIni: toTs(s.rr[1][0]), intFim: toTs(s.rr[2][0]) };
         else iv = almoco(E, S);
         t.variantes.P = { ...base, ini: toTs(E), fim: toTs(S), ...iv };
