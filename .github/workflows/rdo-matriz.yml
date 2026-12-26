@@ -51,4 +51,4 @@ jobs:
         run: cd tools && node rdo-matriz-ler.mjs
       - name: Acertar células com o valor do portal
         if: github.event_name == 'workflow_dispatch' && github.event.inputs.modo == 'acertar'
-        run: cd tools && GRAVAR="${{ github.event.inputs.gravar }}" node rdo-matriz-acertar.mjs
+        run: cd tools && RESTRITO="${{ github.event.inputs.arquivo }}" GRAVAR="${{ github.event.inputs.gravar }}" node rdo-matriz-acertar.mjs
