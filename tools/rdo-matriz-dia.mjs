@@ -55,10 +55,9 @@ for (const x of EXC) {
 }
 // 1) o que o robô lançou (soma os RDS do mesmo dia)
 const grupos = new Map();
-// RDS apagado: ignora só o que foi lançado antes da exclusão (o portal pode reaproveitar o número no relançamento)
-const apagados = new Map(); for (const x of EXC) { const e = String(x.em || ''); if (!(apagados.get(x.rds) > e)) apagados.set(x.rds, e); }
+const apagados = new Set(EXC.map(x => x.rds));
 for (const x of H.itens || []) {
-  if (!x.rds || (apagados.has(x.rds) && !(String(x.em || '') > apagados.get(x.rds))) || String(x.data || '').slice(0, 7) !== MES) continue;
+  if (!x.rds || apagados.has(x.rds) || String(x.data || '').slice(0, 7) !== MES) continue;
   const p = acha(x); if (!p) { c.naoAchados++; continue; }
   const k = p.nome + '|' + p.om + '|' + x.data; const g = grupos.get(k) || { p, data: x.data, itens: [] }; g.itens.push(x); grupos.set(k, g);
 }
