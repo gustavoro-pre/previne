@@ -52,15 +52,20 @@ for (const x of notas) {
 // 2) Documentos da CONTA IA enviados desde o começo do mês (inclusive os já resolvidos)
 const r = await ca.api('GET', IA + '/documents'), docs = (Array.isArray(r.j) ? r.j : []).filter(x => Date.parse(x.createdAt) >= ini), vistos = new Set();
 console.log('CONTA IA: status', r.status, '| do mês em diante:', docs.length, '| situações:', JSON.stringify(docs.reduce((o, x) => (o[x.status] = (o[x.status] || 0) + 1, o), {})));
-const caixa = new Map(((await ca.api('GET', IA + '/documents/inbox/entry')).j || []).map(x => [x.id, x.statements])), acha = {};
+// Documento já resolvido não traz a lista de leituras: a leitura única vem direto no detalhe.
+const caixa = new Map(((await ca.api('GET', IA + '/documents/inbox/entry')).j || []).map(x => [x.id, x.statements]));
+const valorDe = b => { const p = Array.isArray(b.installments) ? b.installments : [], um = i => { const c = i.valueComposition || {}; return [c.netValue, c.totalValue, c.grossValue, c.value, i.value].map(v => v == null || v === '' ? NaN : +v).find(v => v > 0); }, L = p.map(um); return L.length && L.every(v => v > 0) ? Math.round(L.reduce((a, v) => a + v, 0) * 100) / 100 : null; };
+let forma = '';
 for (const x of docs) { x.statements ||= caixa.get(x.id); if (x.statements?.length) continue;
-  for (const q of ['/financial/statements', '/statements', '/extractions', '/financial']) { const y = await ca.api('GET', `${IA}/documents/${x.id}${q}`), L = Array.isArray(y.j) ? y.j : (y.j?.statements || y.j?.items || y.j?.extractions || y.j?.data || (y.j?.extractionId ? [y.j] : [])); acha[q + ' ' + y.status + ' ' + L.length + ' ' + Object.keys(L[0] || (y.status < 300 && y.j) || {}).slice(0, 25).join(',')] = (acha[q + ' ' + y.status + ' ' + L.length + ' ' + Object.keys(L[0] || (y.status < 300 && y.j) || {}).slice(0, 25).join(',')] || 0) + 1; if (L.length) { x.statements = L; break; } } }
-console.log('leituras:', JSON.stringify(acha, null, 1));
+  const b = (await ca.api('GET', `${IA}/documents/${x.id}/financial/statements`)).j?.businessData; if (!b) continue;
+  forma ||= 'leitura: ' + Object.keys(b).join(',') + ' | parcela: ' + Object.keys((b.installments || [])[0]?.valueComposition || {}).join(',');
+  x.det = b; x.statements = [{ documentType: b.documentType, beneficiaryName: b.negotiatorName, value: valorDe(b) }]; }
+console.log(forma, '| resolvidos sem valor:', docs.filter(x => x.det && x.statements[0].value == null).length, '| tipos:', JSON.stringify(docs.reduce((o, x) => { const t = x.statements?.[0]?.documentType || 'sem leitura'; o[t] = (o[t] || 0) + 1; return o; }, {})));
 const TIPO = { FISCAL_RECEIPT: 'Cupom', PRODUCT_INVOICE: 'Nota (foto)', SERVICE_INVOICE: 'Nota de serviço' };
 for (const x of docs) {
   if (x.deletedAt || x.deleted) { soma('conta ia: excluído'); continue; }
   if (!x.statements?.length) { soma('conta ia: sem leitura'); linha('CONTA IA', '', '', '', '', 'O Conta Azul não leu o documento'); continue; }
-  const s = x.statements[0], det = (await ca.api('GET', `${IA}/documents/${x.id}/financial/statements/${s.extractionId}`)).j?.businessData || {};
+  const s = x.statements[0], det = x.det || (await ca.api('GET', `${IA}/documents/${x.id}/financial/statements/${s.extractionId}`)).j?.businessData || {};
   const dia = [s.documentDate, det.competenceDate].map(v => v ? new Date(typeof v === 'number' ? v : String(v).length === 10 ? v + 'T12:00:00Z' : v) : null).filter(v => v && !isNaN(v)).map(v => v.toISOString().slice(0, 10))[0] || new Date(Date.parse(x.createdAt) - 3 * 36e5).toISOString().slice(0, 10);
   if (dia.slice(0, 7) !== MES) { soma('conta ia: documento de outro mês'); linha(TIPO[s.documentType] || 'CONTA IA', dia, '', '', '', 'É de outro mês, não guardado'); continue; }
   const forn = s.beneficiaryName || det.negotiatorName || '', tudo = norm([x.title, s.beneficiaryName, s.summary, s.description, s.categoryName, det.description, det.observation, det.categoryRatio?.categoryName, ...(Array.isArray(det.categoryRatio) ? det.categoryRatio.map(c => c.categoryName) : [])].join(' '));
