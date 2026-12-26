@@ -235,7 +235,9 @@ if (MODO === 'montar') {
         // XY no domingo é HE3 ("No xy domingo é h3"): fica na escala HE3 com o horário real, sem a K.
         const minDia = x => ((x % 1440) + 1440) % 1440, d0 = x => x - minDia(x);
         const turnoDia = tur === 'dia' && turnoHor(E, S) && (!sexta || Math.abs(minDia(E) - 480) <= 30);
-        if (!xyDomingo && (!fds || (tur !== 'dia' || turnoDia))) {
+        // no fim de semana, horário de dia perto de 08–16 só conta como turno para quem faz turno (tarde ou noite no cadastro); ADM fica como está
+        const fazTurno = (p.tipos || []).some(x => x === 'tarde' || x === 'noite');
+        if (!xyDomingo && (!fds || tur !== 'dia' || (turnoDia && fazTurno))) {
           let pI, pF;
           if (tur === 'noite') { pI = minDia(E) >= 720 ? d0(E) + 1440 : d0(E); pF = pI + 480; }
           else if (tur === 'tarde') { pI = d0(E) + 960; pF = pI + 480; }
