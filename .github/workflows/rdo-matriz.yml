@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       modo:
-        description: 'dia = atualiza com o lançamento diário; inteira = grava o JSON da pasta restrita'
+        description: 'dia = atualiza com o lançamento diário; inteira = grava o JSON da pasta restrita; ler = só copia a matriz para a pasta restrita'
         required: true
         default: 'inteira'
       arquivo:
@@ -44,5 +44,8 @@ jobs:
           # mês anterior também (lançamentos à mão de dias do mês passado), se a matriz dele existir
           MES=$(date -u -d "$(date -u +%Y-%m-01) -1 day" +%Y-%m) GRAVAR="${{ github.event.inputs.gravar || '1' }}" node rdo-matriz-dia.mjs || true
       - name: Gravar a matriz inteira
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.modo != 'dia'
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.modo != 'dia' && github.event.inputs.modo != 'ler'
         run: cd tools && RESTRITO="${{ github.event.inputs.arquivo }}" GRAVAR="${{ github.event.inputs.gravar }}" node rdo-matriz-gravar.mjs
+      - name: Copiar a matriz (só leitura)
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.modo == 'ler'
+        run: cd tools && node rdo-matriz-ler.mjs
