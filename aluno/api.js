@@ -33,6 +33,8 @@ window.API = {
     try { await signInWithEmailAndPassword(auth, lg.email, senha); SENHA_ATUAL = senha; } catch (e) { throw { message: errPt(e) }; }
   },
   temSenhaAtual: () => !!SENHA_ATUAL,
+  /* a senha nova não pode ser a provisória (nem o CPF com pontos e traço) */
+  senhaRepetida: (nova, prov) => { const at = SENHA_ATUAL || prov || '', d = String(nova).replace(/\D/g, ''); return !!at && (nova === at || (d.length === 11 && d === at)); },
   sair: () => signOut(auth),
   /* o Firebase exige login recente para trocar a senha: reautentica com a senha provisória (guardada só na memória desta aba) */
   async trocarSenha(nova, uid, atual) { try { const u = auth.currentUser; const sa = atual || SENHA_ATUAL; if (sa) await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, sa)); await updatePassword(u, nova); SENHA_ATUAL = ''; await updateDoc(doc(fs, 'usuarios/' + uid), { trocarSenha: false, senhaTrocadaEm: new Date().toISOString() }); } catch (e) { throw { message: errPt(e) }; } },

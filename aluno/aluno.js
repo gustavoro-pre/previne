@@ -22,6 +22,7 @@ const gmsg = (t, bad) => { const m = gate.querySelector('.msg'); if (m) { m.text
 /* entrada direta pelo link da admissão: o candidato não digita CPF nem senha */
 /* link da turma enviado pelo RH/TST: #t=<treinamento> (entra com a própria senha) ou #c=<login + senha provisória + treinamento> (entra direto) */
 /* padrão operacional: #p=<padrão> (ou p dentro de #c=) abre o padrão direto para ler e assinar */
+let PRIMEIRO = /^#primeiro\b/i.test(location.hash); /* lido antes de o endereço ser limpo */
 const LINK = (() => { const h = new URLSearchParams(location.hash.slice(1)); const o = { t: h.get('t') || '', m: h.get('m') || '', p: h.get('p') || '', c: null };
   if (h.get('c')) { try { const b = h.get('c').replace(/-/g, '+').replace(/_/g, '/'); o.c = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4))))); if (o.c && o.c.t) o.t = o.c.t; if (o.c && o.c.m) o.m = o.c.m; if (o.c && o.c.p) o.p = o.c.p; } catch (_) { o.c = null; } }
   if (location.hash) try { history.replaceState(null, '', location.pathname + location.search); } catch (_) {}
@@ -31,22 +32,45 @@ function autoLogin() { let a = null; try { a = JSON.parse(localStorage.getItem('
   if (LINK.c && LINK.c.l && LINK.c.s) { const c = LINK.c; LINK.c = null; showGate('<h1>Abrindo o seu treinamento…</h1><p class="msg"></p>');
     API.entrar(c.l, c.s).catch(() => { telaLogin(true); const m = $('#lm'); if (m) m.value = c.l; gmsg('Este link já foi usado (a senha provisória já foi trocada). Entre com o seu login e a senha que você criou. Esqueceu? Fale com o RH.', true); }); return true; }
   if (!a || !a.l || !a.s || Date.now() - a.t > 10 * 60 * 1000) return false; try { sessionStorage.setItem('alunoAutoOk', '1'); } catch (_) {} showGate('<h1>Abrindo os seus treinamentos…</h1><p class="msg"></p>'); API.entrar(a.l, a.s).catch(er => { telaLogin(true); gmsg(er.message || 'Não foi possível entrar.', true); }); return true; }
+/* primeiro acesso pelo link único (#primeiro): matrícula + CPF e, em seguida, a pessoa cria a própria senha. O CPF é só a senha provisória da conta: depois da troca não abre mais.
+   A mensagem de erro é sempre a mesma, para não revelar qual dos dois está errado nem quem tem acesso; o Firebase bloqueia por um tempo quem erra muitas vezes. */
+const PRI = { n: 0, ate: 0 };
+function telaPrimeiro() {
+  showGate(`<h1>Primeiro acesso</h1><p class="gsub">Digite a sua matrícula e o seu CPF. Em seguida você cria a sua senha.</p>
+    <form id="pf"><label for="pm">Matrícula</label><input id="pm" inputmode="numeric" autocomplete="off" required>
+    <p class="note" style="margin:4px 0 0">Use a matrícula da ArcelorMittal (8 números). Ainda não tem? Use o seu código da folha da Previne (3 números).</p>
+    <label for="pc">CPF</label><input id="pc" inputmode="numeric" autocomplete="off" maxlength="14" required>
+    <button class="btn primary" type="submit">Continuar</button></form><p class="msg"></p>
+    <button class="link" id="pl" type="button">Já criei a minha senha</button>`);
+  $('#pl').onclick = () => { PRIMEIRO = false; telaLogin(true); };
+  $('#pf').onsubmit = async e => { e.preventDefault(); const b = $('#pf .btn'), cpf = $('#pc').value.replace(/\D/g, '');
+    if (cpf.length !== 11) return gmsg('O CPF tem 11 números. Confira e tente de novo.', true);
+    if (Date.now() < PRI.ate) return gmsg('Muitas tentativas. Aguarde alguns minutos ou fale com o RH.', true);
+    b.disabled = true; gmsg('Conferindo…');
+    try { await API.entrar($('#pm').value.trim(), cpf); PRIMEIRO = false; }
+    catch (er) { b.disabled = false; if (++PRI.n >= 5) { PRI.n = 0; PRI.ate = Date.now() + 5 * 60 * 1000; }
+      gmsg(/internet|Muitas tentativas/.test(er.message || '') ? er.message : 'Não foi possível entrar com esses dados. Confira a matrícula e o CPF. Se você já criou a sua senha, toque em “Já criei a minha senha”. Se continuar, fale com o RH.', true); } };
+}
 function telaLogin(semAuto) {
   if (!semAuto && autoLogin()) return;
+  if (PRIMEIRO) return telaPrimeiro();
   showGate(`<h1>Meus treinamentos</h1><p class="gsub">Entre com a sua matrícula e a senha.</p>
     <form id="lf"><label for="lm">Matrícula</label><input id="lm" inputmode="text" autocomplete="username" required>
     <label for="ls">Senha</label><input id="ls" type="password" autocomplete="current-password" required>
     <button class="btn primary" type="submit">Entrar</button></form>
-    <p class="note" style="margin-top:12px">Esqueceu a senha ou ainda não recebeu? Peça ao RH ou ao técnico de segurança uma senha nova.</p><p class="msg"></p>`);
+    <p class="msg"></p><button class="btn ghost" id="lp" type="button">Primeiro acesso: criar a minha senha</button>
+    <p class="note" style="margin-top:12px">Esqueceu a senha? Peça ao RH ou ao técnico de segurança uma senha nova.</p>`);
+  $('#lp').onclick = telaPrimeiro;
   $('#lf').onsubmit = async e => { e.preventDefault(); gmsg('Entrando…'); try { await API.entrar($('#lm').value.trim(), $('#ls').value); } catch (er) { gmsg(er.message || 'Não foi possível entrar.', true); } };
 }
 function telaTrocar() {
-  showGate(`<h1>Crie a sua senha</h1><p class="gsub">Primeiro acesso: troque a senha provisória por uma só sua (mínimo 6 caracteres).</p>
-    <form id="tf">${API.temSenhaAtual() ? '' : '<label for="t0">Senha provisória (a que o RH passou)</label><input id="t0" type="password" autocomplete="current-password" required>'}<label for="t1">Nova senha</label><input id="t1" type="password" autocomplete="new-password" minlength="6" required>
+  showGate(`<h1>Crie a sua senha</h1><p class="gsub">Primeiro acesso: crie uma senha só sua (mínimo 6 caracteres). Ela vale a partir de agora: a matrícula com o CPF não abre mais o seu acesso.</p>
+    <form id="tf">${API.temSenhaAtual() ? '' : '<label for="t0">Senha provisória que o RH passou (no primeiro acesso, o seu CPF só com números)</label><input id="t0" type="password" autocomplete="current-password" required>'}<label for="t1">Nova senha</label><input id="t1" type="password" autocomplete="new-password" minlength="6" required>
     <label for="t2">Repita a nova senha</label><input id="t2" type="password" autocomplete="new-password" minlength="6" required>
     <button class="btn primary" type="submit">Salvar senha</button></form><p class="msg"></p>`);
   $('#tf').onsubmit = async e => { e.preventDefault(); const a = $('#t1').value, b = $('#t2').value;
     if (a.length < 6) return gmsg('Use pelo menos 6 caracteres.', true); if (a !== b) return gmsg('As senhas não são iguais.', true); if (/^\d{6}$/.test(a) && new Set(a).size < 3) return gmsg('Senha fácil demais. Escolha outra.', true);
+    if (API.senhaRepetida(a, $('#t0') ? $('#t0').value : '') || a === str(A.perfil.login)) return gmsg('Não use o CPF, a matrícula nem a senha provisória. Escolha uma senha só sua.', true);
     gmsg('Salvando…'); try { await API.trocarSenha(a, A.uid, $('#t0') ? $('#t0').value : ''); A.perfil.trocarSenha = false; gate.hidden = true; carregar(); } catch (er) { gmsg(er.message, true); } };
 }
 function telaBloq(t) { showGate(`<h1>Acesso não liberado</h1><p class="gsub">${t}</p><button class="btn ghost" id="bo" type="button">Sair</button>`); $('#bo').onclick = () => API.sair(); }
