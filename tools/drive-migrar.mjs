@@ -42,7 +42,7 @@ async function listar(params) {
   } while (pageToken);
   return out;
 }
-const CAMPOS = 'id, name, mimeType, md5Checksum, size, modifiedTime, createdTime';
+const CAMPOS = 'id, name, mimeType, md5Checksum, size, modifiedTime, createdTime, owners(emailAddress)';
 
 /* ---------- destino: tudo o que já existe no Drive compartilhado ---------- */
 const destino = await listar({ corpora: 'drive', driveId: SD, q: 'trashed = false', fields: `nextPageToken, incompleteSearch, files(${CAMPOS}, parents, appProperties)` });
@@ -122,8 +122,8 @@ async function pastaDe(cam) { let p = base; for (const c of cam) p = await sub(p
 if (MODO === 'simular') {
   await tenta(() => drive.files.update({ fileId: LISTAS, requestBody: { name: 'MIGRAÇÃO DO DRIVE ANTIGO - listas (restrito)' }, supportsAllDrives: true }));
   // lista completa num arquivo do Drive compartilhado (só quem já tem acesso a ele vê)
-  const linhas = lista.map(a => [a.sit, a.sens ? 1 : 0, a.portal ? 1 : 0, a.f.id, a.de || '', a.f.md5Checksum || '', +a.f.size || 0, a.f.createdTime, a.f.modifiedTime, a.f.mimeType, a.cam.join(' / '), a.f.name].map(x => String(x).replace(/[\t\r\n]+/g, ' ')).join('\t'));
-  const txt = ['sit\tsens\tportal\tid\tde\tmd5\ttam\tcriado\talterado\ttipo\tcaminho\tnome', ...linhas].join('\n');
+  const linhas = lista.map(a => [a.sit, a.sens ? 1 : 0, a.portal ? 1 : 0, a.f.id, a.de || '', a.f.md5Checksum || '', +a.f.size || 0, a.f.createdTime, a.f.modifiedTime, a.f.mimeType, a.cam.join(' / '), a.f.name, (a.f.owners || [])[0]?.emailAddress || ''].map(x => String(x).replace(/[\t\r\n]+/g, ' ')).join('\t'));
+  const txt = ['sit\tsens\tportal\tid\tde\tmd5\ttam\tcriado\talterado\ttipo\tcaminho\tnome\tdono', ...linhas].join('\n');
   await tenta(() => drive.files.create({ requestBody: { name: `_lista_migracao_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.tsv.gz`, parents: [LISTAS] }, media: { mimeType: 'application/gzip', body: Readable.from(zlib.gzipSync(txt, { level: 9 })) }, fields: 'id', supportsAllDrives: true }));
   // lista do destino, para achar conteúdo repetido dentro do próprio Drive compartilhado
   const porId = new Map(destino.map(f => [f.id, f]));
