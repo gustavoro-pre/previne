@@ -1058,7 +1058,7 @@ function tNiveis() {
   const q = norm(NVF.q);
   const F = FL[NVF.ch] || FL.todos;
   const L = D.filter(F).filter(d => !q || norm(d.f.nome + ' ' + d.f.funcao + ' ' + d.f.matricula + ' ' + str(d.f.area)).includes(q));
-  $('#nv-body').innerHTML = L.length ? `<table class="tb"><thead><tr><th>Funcionário</th><th>Função</th><th>Take Care</th><th>Safety</th></tr></thead><tbody>${L.map(d => `<tr><td><b>${esc(d.f.nome)}</b><div class="note">${esc(d.f.matricula || '')}</div></td><td>${esc(d.f.funcao || '')}<div class="note">${esc(d.f.area || '')}</div></td><td>${nvCel(d.tc, 'tc', d.f.id)}</td><td>${nvCel(d.sf, 'sf', d.f.id)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Ninguém neste filtro.</div>';
+  $('#nv-body').innerHTML = L.length ? `<table class="tb"><thead><tr><th>Funcionário</th><th>Take Care</th><th>Safety</th></tr></thead><tbody>${L.map(d => `<tr><td><b>${esc(d.f.nome)}</b><div class="note">${[d.f.funcao, d.f.area, d.f.matricula].filter(Boolean).map(esc).join(' · ')}</div></td><td>${nvCel(d.tc, 'tc', d.f.id)}</td><td>${nvCel(d.sf, 'sf', d.f.id)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Ninguém neste filtro.</div>';
   $$('#nv-ch [data-nvch]').forEach(b => b.onclick = () => { NVF.ch = b.dataset.nvch; tNiveis(); });
   $$('#nv-body [data-nvver]').forEach(b => b.onclick = () => { const r = S.tr.find(x => x.id === b.dataset.nvver); if (r) nvVerCert(r); });
   $$('#nv-body [data-nvanx]').forEach(b => b.onclick = () => { const r = S.tr.find(x => x.id === b.dataset.nvanx); if (r) nvAnexar(r); });
