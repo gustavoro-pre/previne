@@ -469,11 +469,15 @@ function rNova() {
     <div class="grid3"><div${VS() ? '' : ' hidden'}><label for="n-sal">Salário (R$)</label><input id="n-sal" inputmode="decimal"></div><div><label class="req" for="n-area">Área</label><select id="n-area">${optAreas('')}</select></div><div><label for="n-sub" style="display:flex;justify-content:space-between;align-items:center">Sub-área ${PODE ? '<button class="link" id="n-subn" type="button" style="font-size:12px">+ nova sub-área</button>' : ''}</label><select id="n-sub">${optSubs('')}</select></div></div>
     <div class="grid3"><div><label for="n-un">Unidade</label><input id="n-un" placeholder="Ex.: Barra Mansa"></div><div><label for="n-ped">Cadastro / pedido (Fiori)</label><input id="n-ped" list="n-pedl" placeholder="Pedido em que será cadastrado"><datalist id="n-pedl">${[...new Set(D.func.map(f => str(f.pedidoCad).trim()).filter(Boolean))].sort().map(x => `<option value="${esc(x)}">`).join('')}</datalist></div><div><label for="n-int">Previsão de integração</label><input type="date" id="n-int" value="${addDays(PRAZO - 1)}"></div><div><label for="n-alt">Trabalho em altura</label><select id="n-alt"><option value="">Não</option><option value="1">Sim</option></select></div><div><label for="n-que">Trabalho a quente (NR-34)</label><select id="n-que"><option value="">Não</option><option value="1">Sim</option></select></div></div>
     <div class="grid3"><div><label class="req" for="n-adc">Adicional</label><select id="n-adc"><option value="">Escolha…</option>${['Sem adicional', 'Com insalubridade', 'Com periculosidade'].map(o => `<option>${o}</option>`).join('')}</select></div></div>
-    <div class="grid3"><div><label for="n-vin">Vínculo</label><select id="n-vin"><option value="CLT">CLT</option><option value="PJ">PJ (prestador de serviço)</option></select></div></div>
+    <div class="grid3"><div><label for="n-vin">Vínculo</label><select id="n-vin"><option value="CLT">CLT</option><option value="PJ">PJ (prestador de serviço)</option></select></div><div><label for="n-rep">Vem para um reparo (RG)?</label><select id="n-rep"><option value="">Não</option><option value="1">Sim</option></select></div><div id="n-repb" hidden><label class="req" for="n-repn">Qual reparo</label><input id="n-repn" list="n-repl" placeholder="Ex.: RG Aciaria jan/2027"><datalist id="n-repl">${[...new Set(D.func.concat(D.adm).map(REPARO.nome).filter(Boolean))].sort().map(x => `<option value="${esc(x)}">`).join('')}</datalist></div></div>
+    <p class="note" style="margin:6px 0 0">Quem vem para reparo não conta no turnover. Se ficar, passa a contar na data da efetivação, preenchida no cadastro do funcionário.</p>
     <label for="n-obs">Observação (só RH)</label><input id="n-obs">
     <p class="ct" style="margin-top:16px">Treinamentos admissionais (EaD)</p>${cursosPick(new Set(D.cfg.cursos || []), 'n')}
     <div class="actions"><button class="btn primary big" id="n-save">Abrir admissão e gerar link</button></div></div>`;
-  $('#n-area').onchange = () => $('#n-sub').innerHTML = optSubs($('#n-area').value);
+  /* sub-área de RG já sugere "Sim" (dá para trocar); a escolha feita à mão fica */
+  const rp = $('#n-rep'), rpVer = () => { $('#n-repb').hidden = !rp.value; }, rpSug = () => { if (rp.dataset.mao) return; const o = $('#n-sub').selectedOptions[0]; rp.value = o && o.value && REPARO.subRG(o.textContent) ? '1' : ''; rpVer(); };
+  rp.onchange = () => { rp.dataset.mao = '1'; rpVer(); }; $('#n-sub').addEventListener('change', rpSug);
+  $('#n-area').onchange = () => { $('#n-sub').innerHTML = optSubs($('#n-area').value); rpSug(); };
   { const fi = $('#n-fun'); fi.oninput = () => { clearTimeout(fi._t); fi._t = setTimeout(() => exigAtual(true), 250); }; fi.onchange = () => exigAtual(true); ['#n-alt', '#n-que'].forEach(q => { const el = $(q); if (el) el.onchange = () => exigAtual(true); }); }
   const sn = $('#n-subn'); if (sn) sn.onclick = () => novaSub($('#n-area').value);
   $('#n-save').onclick = criar;
@@ -506,10 +510,12 @@ function cursosPick(sel, px, excluir) {
     <p class="note" style="margin:6px 0 0">A data de início e o término (pela carga horária, 8 h por dia útil) saem no certificado. Dá para ajustar depois, no detalhe da admissão.</p>
     ${px === 'n' ? '<label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="n-padrao" style="width:18px;height:18px"> Usar estes como padrão nas próximas admissões</label>' : ''}`;
 }
+/* marca de reparo: a da admissão; admissão aberta antes de o campo existir mantém a que já estiver no cadastro */
+const reparoDe = (a, f) => a.reparo !== undefined ? { reparo: str(a.reparo), efetivadoEm: '' } : { reparo: str(f && f.reparo), efetivadoEm: str(f && f.efetivadoEm) };
 /* funcionário "em admissão" (inativo) para o candidato ter acesso ao portal do aluno antes da contratação */
 async function garantirFunc(a) {
   let f = D.func.find(x => x.id === a.funcionarioId) || D.func.find(x => ADM.dig(x.cpf) === a.cpf && x.ativo === false);
-  const base = { nome: a.nome, cpf: a.cpf, pedidoCad: a.pedidoCad || '', funcao: a.funcao, area: a.area, areaId: a.areaId, subareaId: a.subareaId || '', subarea: a.subarea || '', subareas: a.subareaId ? [a.subareaId] : [], unidade: a.unidade || '', altura: !!a.altura, quente: !!a.quente, vinculo: a.vinculo || 'CLT', admissaoId: a.id };
+  const rep = reparoDe(a, f); const base = { nome: a.nome, cpf: a.cpf, pedidoCad: a.pedidoCad || '', funcao: a.funcao, area: a.area, areaId: a.areaId, subareaId: a.subareaId || '', subarea: a.subarea || '', subareas: a.subareaId ? [a.subareaId] : [], unidade: a.unidade || '', altura: !!a.altura, quente: !!a.quente, vinculo: a.vinculo || 'CLT', reparo: rep.reparo, efetivadoEm: rep.efetivadoEm, admissaoId: a.id };
   if (f) { await db.doc('funcionarios/' + f.id).update(Object.assign(base, { situacao: 'Em admissão', ativo: false })); return f.id; }
   const r = db.collection('funcionarios').doc(); await r.set(Object.assign(base, { matricula: '', situacao: 'Em admissão', ativo: false, criadoEm: new Date().toISOString() })); return r.id;
 }
@@ -533,7 +539,7 @@ async function aplicarVaga() {
     const d = await db.doc('vagas/' + vid).get(); if (!d.exists) return toast('Vaga não encontrada.', 'bad'); const v = d.data(); let sal = null;
     if (VS()) { const q = await db.doc('vagas_sal/' + vid).get().catch(() => null); if (q && q.exists) sal = q.data().salario; }
     V.tab = 'nova'; render(); window.__vagaSel = { id: vid, nome: v.nome || v.funcao || '' };
-    const ar = D.areas.find(a => norm(a.nome) === norm(v.area)); $('#n-fun').value = str(v.funcao || v.nome); if (ar) { $('#n-area').value = ar.id; $('#n-sub').innerHTML = optSubs(ar.id); const sb = (ar.subs || []).find(x => norm(x.nome) === norm(v.subarea)); if (sb) $('#n-sub').value = sb.id; }
+    const ar = D.areas.find(a => norm(a.nome) === norm(v.area)); $('#n-fun').value = str(v.funcao || v.nome); if (ar) { $('#n-area').value = ar.id; $('#n-sub').innerHTML = optSubs(ar.id); const sb = (ar.subs || []).find(x => norm(x.nome) === norm(v.subarea)); if (sb) { $('#n-sub').value = sb.id; $('#n-sub').dispatchEvent(new Event('change')); } }
     if (v.unidade) $('#n-un').value = v.unidade; if (v.pedidoCad && $('#n-ped')) $('#n-ped').value = v.pedidoCad; if (sal != null && $('#n-sal')) $('#n-sal').value = String(sal).replace('.', ',');
     exigAtual(true); const cs = document.querySelector('#body .cs'); if (cs) cs.insertAdjacentHTML('afterend', `<p class="note" style="background:#eef4ff;padding:8px;border-radius:8px">Contratação para a vaga <b>${esc(window.__vagaSel.nome)}</b>: função, área, unidade${sal != null ? ' e salário' : ''} já vêm da vaga. Falta o candidato.</p>`);
   } catch (e) { toast('Não foi possível ler a vaga.', 'bad'); }
@@ -568,8 +574,9 @@ async function criar() {
   const ex = D.func.find(f => ADM.dig(f.cpf) === cpf && f.ativo !== false); if (ex) return toast(`CPF já cadastrado como funcionário ativo: ${ex.nome}.`, 'bad');
   const ar = areaBy(areaId), sid = $('#n-sub').value, sub = ((ar && ar.subs) || []).find(s => s.id === sid);
   const tk = ADM.rand(20); const agora = new Date().toISOString();
+  const reparo = $('#n-rep').value ? $('#n-repn').value.trim().replace(/\s+/g, ' ') : ''; if ($('#n-rep').value && !reparo) return toast('Informe para qual reparo a pessoa vem.', 'bad');
   if (!$('#n-adc').value) return toast('Marque o adicional: sem adicional, com insalubridade ou com periculosidade.', 'bad');
-  const a = { nome, cpf, telefone: tel, funcao, areaId, area: ar ? ar.nome : '', subareaId: sid, subarea: sub ? sub.nome : '', unidade: $('#n-un').value.trim(), pedidoCad: ($('#n-ped') ? $('#n-ped').value.trim() : ''), altura: $('#n-alt').value === '1', quente: !!$('#n-que') && $('#n-que').value === '1', adicional: $('#n-adc').value, vinculo: $('#n-vin').value,
+  const a = { nome, cpf, telefone: tel, funcao, areaId, area: ar ? ar.nome : '', subareaId: sid, subarea: sub ? sub.nome : '', unidade: $('#n-un').value.trim(), pedidoCad: ($('#n-ped') ? $('#n-ped').value.trim() : ''), altura: $('#n-alt').value === '1', quente: !!$('#n-que') && $('#n-que').value === '1', adicional: $('#n-adc').value, vinculo: $('#n-vin').value, reparo,
     status: 'aberto', abertoEm: agora, abertoPor: MEU, vagaId: (window.__vagaSel || {}).id || '', vagaNome: (window.__vagaSel || {}).nome || '', etapas: { integ: { agendada: $('#n-int').value, agendadaEm: $('#n-int').value ? agora.slice(0, 10) : '' } }, rev: {}, cand: { dados: {}, docs: {} }, obs: $('#n-obs').value.trim() };
   /* lê tudo do formulário ANTES de gravar: a gravação dispara o snapshot, que redesenha a tela e limpa os campos */
   const salTxt = $('#n-sal').value; const sal = numBR(salTxt); if (salTxt.trim() && sal == null) return toast('Salário inválido. Ex.: 2500,00', 'bad');
@@ -978,7 +985,7 @@ async function concluir(a) {
     const b = $('#c-go'); b.disabled = true;
     const f = { nome: a.nome, matricula: mat, cpf: a.cpf, funcao: a.funcao, area: a.area, areaId: a.areaId, subareaId: a.subareaId || '', subarea: a.subarea || '', subareas: a.subareaId ? [a.subareaId] : [], unidade: a.unidade || '',
       admissao: adm, nascimento: dd.nascimento || '', sexo: dd.sexo || '', situacao: 'Trabalhando', tamCamisa: dd.tamCamisa || '', tamRoupa: dd.tamCamisa || '', tamCalca: dd.tamCalca || '', tamCalcado: dd.tamCalcado || '',
-      telefone: dd.telefone || a.telefone, email: dd.email || '', altura: !!a.altura, quente: !!a.quente, pedidoCad: a.pedidoCad || '', adicional: a.adicional || '', vinculo: a.vinculo || 'CLT', ativo: true, admissaoId: a.id,
+      telefone: dd.telefone || a.telefone, email: dd.email || '', altura: !!a.altura, quente: !!a.quente, pedidoCad: a.pedidoCad || '', adicional: a.adicional || '', vinculo: a.vinculo || 'CLT', ...reparoDe(a, exist), ativo: true, admissaoId: a.id,
       asoData: e.aso.data || '', asoValidade: e.aso.validade || '', integracaoData: e.integ.realizada || '', integracaoValidade: '' };
     try {
       let fid; if (exist) { fid = exist.id; await db.doc('funcionarios/' + fid).update(f); } else { const r = db.collection('funcionarios').doc(); fid = r.id; await r.set(Object.assign({ criadoEm: new Date().toISOString() }, f)); }

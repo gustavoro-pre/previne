@@ -351,6 +351,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
 <div id="gate"><div class="gbox"><p class="gsub">Carregando…</p></div></div>
 
 <script src="../logo.js"></script>
+<script src="../reparo.js?v=1"></script>
 <script>
 window.__FBMODE = true; window.__MODULO = 'ferramentas';
 window.claude = { use: n => new Promise(r => { const go = () => window.__fbUse ? r(window.__fbUse(n)) : setTimeout(go, 50); go(); }) };
@@ -1482,6 +1483,8 @@ function openFunc(id) {
       <div><label for="uf-hor">Horário</label><select id="uf-hor"><option value="">Não informado</option>${HORARIOS.map(x => `<option ${f && str(f.horario) === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
       <div><label for="uf-fx">Fixo ou móvel (spot)</label><select id="uf-fx"><option value="">A definir</option><option value="fixo" ${f && f.fixoSpot === 'fixo' ? 'selected' : ''}>Fixo</option><option value="spot" ${f && f.fixoSpot === 'spot' ? 'selected' : ''}>Móvel (spot)</option></select></div>
       <div><label for="uf-nam">Take Care ou Safety</label><select id="uf-nam">${[['', 'Pelo cargo'], ['PNM', 'Take Care (operacional)'], ['SUP', 'Take Care e Safety (supervisor)'], ['PNS', 'Safety (engenharia e gestão)']].map(([x, t]) => `<option value="${x}" ${f && str(f.nivelAM) === x ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div><label for="uf-rep">Veio para reparo (RG)? Qual</label><input id="uf-rep" list="uf-repl" value="${v('reparo')}" placeholder="Deixe vazio se não veio"><datalist id="uf-repl">${[...new Set(S.func.map(REPARO.nome).filter(Boolean))].sort().map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
+      <div id="uf-efe-box" style="${f && REPARO.eh(f) ? '' : 'display:none'}"><label for="uf-efe">Efetivado em (ficou depois do reparo)</label><input type="date" id="uf-efe" value="${v('efetivadoEm')}"></div>
       <div id="uf-letra-box" style="${f && HOR_LETRAS[str(f.horario)] ? '' : 'display:none'}"><label for="uf-letra">Letra do horário</label><select id="uf-letra">${(HOR_LETRAS[str(f && f.horario)] || []).map(x => `<option ${f && str(f.horarioLetra) === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div></div>
     <div class="grid3"><div><label for="uf-tr">Tamanho de camisa</label><select id="uf-tr">${opcoesTam(TAM_CAMISA, f ? (f.tamCamisa || f.tamRoupa) : '')}</select></div><div><label for="uf-tca">Tamanho de calça</label><select id="uf-tca">${opcoesTam(TAM_CALCA, f ? f.tamCalca : '')}</select></div><div><label for="uf-tc">Nº do calçado</label><select id="uf-tc">${opcoesTam(TAM_CALCADO, f ? f.tamCalcado : '')}</select></div></div>
     ${f && (f.termoEpi || ficha.some(e => e.origem === 'historico')) ? `<div class="note" style="margin-top:10px">${f.termoEpi ? `<b>Termo de EPI:</b> ${f.termoEpi.origem === 'historico' ? 'assinado no sistema antigo' : 'assinado'}${f.termoEpi.data ? ' (' + fmtD(f.termoEpi.data) + ')' : ''}${f.termoEpi.arquivoDrive ? ` · <a href="https://drive.google.com/file/d/${encodeURIComponent(f.termoEpi.arquivoDrive.id)}/view" target="_blank" rel="noopener">abrir o original</a>` : ''}<br>` : ''}${[...new Map(ficha.filter(e => e.origem === 'historico' && e.arquivoDrive).map(e => [e.arquivoDrive.id, e.arquivoDrive])).values()].map((a, i) => `<a href="https://drive.google.com/file/d/${encodeURIComponent(a.id)}/view" target="_blank" rel="noopener">Ficha de EPI antiga ${i + 1}</a>`).join(' · ')}</div>` : ''}
@@ -1519,6 +1522,7 @@ function openFunc(id) {
   const drawSub = () => { const el = $('#uf-area'), a = el && el.tagName === 'SELECT' ? S.areas.find(z => z.id === el.value) : null; const atual = f ? (f.subareaId || '') : '';
     $('#uf-sub').innerHTML = '<option value="">—</option>' + (a ? (a.subs || []).map(z => `<option value="${esc(z.id)}" ${z.id === atual ? 'selected' : ''}>${esc(z.nome)}</option>`).join('') : ''); $('#uf-sub').disabled = !a || !(a.subs || []).length; };
   if ($('#uf-area').tagName === 'SELECT') $('#uf-area').onchange = drawSub; drawSub();
+  $('#uf-rep').oninput = e => { $('#uf-efe-box').style.display = e.target.value.trim() ? '' : 'none'; };
   $('#uf-at').onchange = e => { $('#uf-dem-box').style.display = e.target.checked ? 'none' : ''; if (!e.target.checked && !$('#uf-dem').value) $('#uf-dem').value = new Date().toLocaleDateString('sv-SE'); };
   $('#uf-save').onclick = () => saveFunc(f);
   if (f) {
@@ -1551,6 +1555,10 @@ async function saveFunc(f) {
   data.demissao = data.ativo ? '' : ($('#uf-dem').value || new Date().toLocaleDateString('sv-SE')); Object.assign(data, data.ativo ? { demissaoTipo: '', demissaoMotivo: '', demissaoObs: '', recontratar: '' } : { demissaoTipo: $('#uf-demt').value, demissaoMotivo: $('#uf-demm').value, demissaoObs: $('#uf-demo').value.trim(), recontratar: $('#uf-demr').value });
   if (!data.ativo && f && f.ativo !== false && !data.demissaoMotivo) return toast('Escolha o motivo do desligamento.', 'bad');
   if (!data.ativo && data.admissao && data.demissao < data.admissao) return toast('A data do desligamento é anterior à admissão.', 'bad');
+  /* reparo fica fora do turnover; quem fica passa a contar na efetivação (reparo.js) */
+  data.reparo = $('#uf-rep').value.trim().replace(/\s+/g, ' '); data.efetivadoEm = data.reparo ? $('#uf-efe').value : '';
+  if (data.efetivadoEm && data.admissao && data.efetivadoEm < data.admissao) return toast('A efetivação é anterior à admissão.', 'bad');
+  if (data.reparo && data.ativo && !data.efetivadoEm && f && REPARO.subRG(f.subarea) && !REPARO.subRG(data.subarea) && !confirm('Esta pessoa veio para reparo e está saindo da sub-área RG sem data de efetivação. Sem a data, ela continua fora do turnover. Salvar assim mesmo?')) return;
   if ($('#uf-fx')) Object.assign(data, { fixoSpot: $('#uf-fx').value, nivelAM: $('#uf-nam').value });
   if ($('#uf-zs')) Object.assign(data, { zsStatus: $('#uf-zs').value, zsData: $('#uf-zsd').value, zsLink: $('#uf-zsl').value.trim() });
   const btn = $('#uf-save'); btn.disabled = true;
