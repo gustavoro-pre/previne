@@ -1,0 +1,27 @@
+name: "Criar em lote o acesso ao EAD"
+on:
+  push:
+    branches: [ead-acesso]
+    paths: ['tools/ead-criar.mjs', '.github/workflows/ead-criar.yml']
+permissions:
+  contents: read
+concurrency: ead-criar
+jobs:
+  st:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      # gravar só depois de o Gustavo escolher como a pessoa entra (cpf ou sorteada)
+      GRAVAR: 'nao'
+      ENTRADA: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
+      - run: cd tools && MODO=teste node ead-criar.mjs
+      - run: cd tools && MODO=conferir node ead-criar.mjs
+      - if: env.GRAVAR == 'sim'
+        run: cd tools && MODO=gravar node ead-criar.mjs
