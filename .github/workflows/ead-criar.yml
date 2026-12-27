@@ -12,9 +12,9 @@ jobs:
     timeout-minutes: 15
     env:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
-      # gravar só depois de o Gustavo escolher como a pessoa entra (cpf ou sorteada)
-      GRAVAR: 'nao'
-      ENTRADA: ''
+      # link único: a pessoa entra com matrícula e CPF e cria a própria senha (escolha do Gustavo, 27/12/2026)
+      GRAVAR: 'sim'
+      ENTRADA: 'cpf'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
