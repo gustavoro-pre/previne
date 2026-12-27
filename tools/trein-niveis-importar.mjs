@@ -63,6 +63,33 @@ if (MODO === 'certificados') {
   const id = (await drive.files.create({ requestBody: { name: `take_care_safety_certificados_${rel.geradoEm.slice(0, 16).replace(/[:T]/g, '-')}.json`, parents: [PASTA] }, media: { mimeType: 'application/json', body: Readable.from(Buffer.from(JSON.stringify(rel, null, 1))) }, fields: 'id', supportsAllDrives: true })).data.id;
   console.log(`CERTIFICADOS TESTE registros de ativos ${L.length} · com arquivo ligado ${rel.registros.filter(r => (r.arquivoDrive && r.arquivoDrive.id) || r.arquivoId).length} · relatório ${id}`); process.exit(0);
 }
+// MODO=fixo-teste | fixo-gravar: marca no cadastro quem é fixo ou móvel (fixoSpot: fixo | spot) e, quando o cargo do portal não diz o nível certo, nivelAM. Só preenche campo vazio; o resto do cadastro não muda.
+if (MODO.startsWith('fixo-')) {
+  const G = MODO === 'fixo-gravar', M = new Map(F.map(f => [f.id, f])), rel = { modo: MODO, geradoEm: new Date().toISOString(), marcar: [], jaIgual: [], fora: [], antes: [] }, TS = admin.firestore.FieldValue.serverTimestamp();
+  // forma curta do JSON: codigos { fixo: 'cod cod …', spot: '…' } (código da folha, que precisa ser de um ativo só) + fixo [{ id, cod, nome, fixoSpot, nivelAM }]
+  const L = [...(D.fixo || [])];
+  for (const [v, cs] of Object.entries(D.codigos || {})) for (const cod of cs.split(' ')) { const c = F.filter(f => str(f.codFolha) === cod); if (c.length !== 1) { rel.fora.push({ cod, erro: 'código não é de um ativo só' }); continue; }
+    const j = L.find(x => x.id === c[0].id); if (j) j.fixoSpot = v; else L.push({ id: c[0].id, cod, nome: c[0].nome, fixoSpot: v }); }
+  for (const x of L) {
+    const f = M.get(x.id), d = {}; if (x.fixoSpot) d.fixoSpot = x.fixoSpot; if (x.nivelAM) d.nivelAM = x.nivelAM;
+    if (!f || nm(f.nome) !== nm(x.nome) || str(f.codFolha) !== str(x.cod) || (x.fixoSpot && !['fixo', 'spot'].includes(x.fixoSpot)) || (x.nivelAM && !['PNM', 'SUP', 'PNS'].includes(x.nivelAM))) { rel.fora.push({ ...x, erro: 'pessoa ou valor não confere' }); continue; }
+    if (Object.keys(d).every(k => f[k] === d[k])) { rel.jaIgual.push(x.id); continue; }
+    if (Object.keys(d).some(k => f[k] && f[k] !== d[k])) { rel.fora.push({ ...x, erro: 'campo já preenchido com outro valor', atual: { fixoSpot: f.fixoSpot || '', nivelAM: f.nivelAM || '' } }); continue; }
+    rel.marcar.push({ id: x.id, nome: f.nome, ...d }); rel.antes.push({ id: x.id, fixoSpot: f.fixoSpot ?? null, nivelAM: f.nivelAM ?? null });
+  }
+  rel.semMarca = F.filter(f => !f.fixoSpot && !L.some(x => x.id === f.id && x.fixoSpot)).map(f => ({ id: f.id, cod: str(f.codFolha), nome: f.nome, funcao: str(f.funcao) }));
+  const idRel = (await drive.files.create({ requestBody: { name: `fixo_movel_${MODO}_${rel.geradoEm.slice(0, 16).replace(/[:T]/g, '-')}.json`, parents: [PASTA] }, media: { mimeType: 'application/json', body: Readable.from(Buffer.from(JSON.stringify(rel, null, 1))) }, supportsAllDrives: true, fields: 'id' })).data.id;
+  const resto = f => { const { fixoSpot, nivelAM, _upd, ...o } = f; return JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]])); };
+  let certos = 0, mudou = 0;
+  if (G && rel.marcar.length && !rel.fora.length) {
+    const b = db.batch(); rel.marcar.forEach(({ id, nome, ...d }) => b.update(db.doc('funcionarios/' + id), { ...d, _upd: TS })); await b.commit();
+    const dep = new Map((await db.collection('funcionarios').get()).docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+    certos = rel.marcar.filter(x => { const f = dep.get(x.id); return f && (!x.fixoSpot || f.fixoSpot === x.fixoSpot) && (!x.nivelAM || f.nivelAM === x.nivelAM); }).length;
+    mudou = F.filter(f => !dep.has(f.id) || resto(dep.get(f.id)) !== resto(f)).length;
+  }
+  const c = v => L.filter(x => x.fixoSpot === v).length;
+  console.log(`${G ? 'FIXO GRAVAR' : 'FIXO TESTE'} ativos ${F.length} · fixos ${c('fixo')} · móveis ${c('spot')} · com nível próprio ${L.filter(x => x.nivelAM).length} · a marcar ${rel.marcar.length} · já iguais ${rel.jaIgual.length} · fora ${rel.fora.length} · sem marcação ${rel.semMarca.length} · gravados e relidos ${certos} · outro dado mudou em ${mudou} · relatório ${idRel}`); process.exit(0);
+}
 // MODO=ligar-teste | ligar-gravar: liga ao registro que já existe o certificado que estava no Drive (só quando o registro ainda não tem arquivo). Não muda nível nem data.
 if (MODO.startsWith('ligar-')) {
   const G = MODO === 'ligar-gravar', M = new Map(TR.map(r => [r.id, r])), at = new Set(F.map(f => f.id)), rel = { modo: MODO, geradoEm: new Date().toISOString(), ligar: [], jaLigado: [], fora: [], antes: [] };
