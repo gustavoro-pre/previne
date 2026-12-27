@@ -21,7 +21,13 @@ jobs:
         with:
           node-version: '20'
       - run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
+      - uses: actions/checkout@v4
+        with:
+          ref: ead-primeiro-acesso
+          path: _tela
+      - run: cd tools && npm install playwright@1.47.2 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
       - run: cd tools && MODO=teste node ead-criar.mjs
+      - run: cd tools && MODO=tela TELA=$GITHUB_WORKSPACE/_tela node ead-criar.mjs
       - run: cd tools && MODO=conferir node ead-criar.mjs
       - if: env.GRAVAR == 'sim'
         run: cd tools && MODO=gravar node ead-criar.mjs

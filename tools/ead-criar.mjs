@@ -41,6 +41,30 @@ if (MODO === 'teste') {
   console.log('TESTE', JSON.stringify(res)); process.exit(Object.keys(res).length === 11 && Object.values(res).every(Boolean) ? 0 : 1);
 }
 
+if (MODO === 'tela') { // abre a tela do rascunho (pasta TELA) no endereço real do portal, com um registro de teste apagado no fim
+  const { chromium } = await import('playwright'); const TELA = process.env.TELA, ORI = 'https://app.previneeletrica.com.br/'; const n9 = String(crypto.randomInt(1e8, 1e9)); const dv = b => { let s = 0; for (let i = 0; i < b.length; i++) s += +b[i] * (b.length + 1 - i); return (s * 10) % 11 % 10; }; const c10 = n9 + dv(n9), cpf = c10 + dv(c10), fmt = cpf.replace(/(...)(...)(...)(..)/, '$1.$2.$3-$4');
+  const chave = 'testeead' + crypto.randomInt(1e5, 1e6), nova = 'Teste#' + crypto.randomInt(1e6, 1e7); let c = null; const res = {}, erros = []; const nav = await chromium.launch();
+  const TIPO = { html: 'text/html', js: 'text/javascript', png: 'image/png', webmanifest: 'application/json' };
+  const abrir = async () => { const ctx = await nav.newContext({ viewport: { width: 390, height: 780 }, serviceWorkers: 'block' }); await ctx.route(ORI + '**', r => { let p = new URL(r.request().url()).pathname; if (p.endsWith('/')) p += 'index.html'; const f = TELA + p; return fs.existsSync(f) ? r.fulfill({ body: fs.readFileSync(f), contentType: TIPO[p.split('.').pop()] || 'application/octet-stream' }) : r.fulfill({ status: 404, body: '' }); }); const pg = await ctx.newPage(); pg.on('pageerror', e => erros.push(String(e.message).slice(0, 120))); return pg; };
+  const h1 = pg => pg.locator('#gate h1').innerText().catch(() => ''); const msg = pg => pg.locator('#gate .msg').innerText().catch(() => ''); const espera = async (fn, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn().catch(() => false)) return true; await new Promise(r => setTimeout(r, 200)); } return false; };
+  const foto = async (pg, n) => { const b = await pg.screenshot({ type: 'jpeg', quality: 45 }); console.log('FOTO ' + n + ' ' + b.toString('base64')); };
+  try {
+    c = await criar({ chave, nome: 'TESTE EAD (apagar)', funcionarioId: 'teste-ead-' + chave, senha: cpf });
+    let pg = await abrir(); await pg.goto(ORI + 'aluno/#primeiro'); res.abreNoPrimeiro = await espera(async () => (await h1(pg)) === 'Primeiro acesso'); await foto(pg, 'primeiro');
+    const tenta = async (m, x) => { await pg.fill('#pm', m); await pg.fill('#pc', x); await pg.click('#pf .btn'); await espera(async () => /Não foi possível entrar|Muitas|CPF tem 11/.test(await msg(pg)) || (await h1(pg)) !== 'Primeiro acesso'); return msg(pg); };
+    const e1 = await tenta(chave, '52998224725'), e2 = await tenta('naoexiste999', fmt), e3 = await tenta(chave, '123'); res.erroIgual = e1 === e2 && /Não foi possível entrar/.test(e1); res.cpfCurto = /11 números/.test(e3); await foto(pg, 'erro');
+    await tenta(chave.toUpperCase(), fmt); res.pedeSenhaNova = await espera(async () => (await h1(pg)) === 'Crie a sua senha'); await foto(pg, 'senha');
+    const troca = async x => { await pg.fill('#t1', x); await pg.fill('#t2', x); await pg.click('#tf .btn'); await new Promise(r => setTimeout(r, 600)); return msg(pg); };
+    res.recusaCpf = /Não use o CPF/.test(await troca(cpf)); res.recusaCpfPontuado = /Não use o CPF/.test(await troca(fmt)); res.recusaMatricula = /Não use o CPF/.test(await troca(chave));
+    await troca(nova); res.entrou = await espera(async () => /Olá, TESTE/.test(await pg.locator('#app h1').innerText())); await foto(pg, 'inicio'); res.gravouTroca = (await db.doc('usuarios/' + c.uid).get()).data().trocarSenha === false;
+    pg = await abrir(); await pg.goto(ORI + 'aluno/#primeiro'); await espera(async () => (await h1(pg)) === 'Primeiro acesso'); res.cpfNaoAbreMais = /Não foi possível entrar/.test(await tenta(chave, cpf));
+    await pg.click('#pl'); await pg.fill('#lm', chave); await pg.fill('#ls', nova); await pg.click('#lf .btn.primary'); res.entraComASua = await espera(async () => /Olá, TESTE/.test(await pg.locator('#app h1').innerText()));
+    pg = await abrir(); await pg.goto(ORI + 'aluno/'); res.loginComum = await espera(async () => (await h1(pg)) === 'Meus treinamentos'); await foto(pg, 'login'); await pg.click('#lp'); res.botaoPrimeiro = (await h1(pg)) === 'Primeiro acesso';
+    const KEY = fs.readFileSync(TELA + '/firebase-config.js', 'utf8').match(/apiKey:\s*"([^"]+)"/)[1]; let k = 0, bloq = 0; for (; k < 40 && !bloq; k++) { const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + KEY, { method: 'POST', headers: { 'content-type': 'application/json', referer: ORI }, body: JSON.stringify({ email: c.email, password: String(crypto.randomInt(1e10, 1e11 - 1)), returnSecureToken: true }) }); if (/TOO_MANY/.test(JSON.stringify(await r.json()))) bloq = k + 1; } console.log('Bloqueio do Firebase após tentativas erradas:', bloq || 'não veio em ' + k); res.bloqueia = bloq > 0; res.semErroJs = !erros.length; if (erros.length) console.log('ERROS JS', erros.join(' | '));
+  } finally { await nav.close(); if (c) { await db.doc('login/' + chave).delete(); await db.doc('usuarios/' + c.uid).delete(); await auth.deleteUser(c.uid); res.apagou = !(await db.doc('login/' + chave).get()).exists && !(await db.doc('usuarios/' + c.uid).get()).exists; } }
+  console.log('TELA', Object.entries(res).map(([k, v]) => k + '=' + v).join(' ')); process.exit(Object.keys(res).length === 17 && Object.values(res).every(Boolean) ? 0 : 1);
+}
+
 let ex = await achar(LISTA); if (!ex) { const o = await ler(ORIGEM); await gravarDrive(LISTA, { de: o.geradoEm, ids: o.ativos.filter(x => x.acesso === 'sem').map(x => x.id) }); ex = await achar(LISTA); }
 const aprov = new Set((await ler(ex.id)).ids);
 const foto = async () => { const [F, U, L] = await Promise.all([all('funcionarios'), all('usuarios'), all('login')]); return { F, U, L, at: F.filter(f => f.ativo !== false), com: new Set(U.filter(u => u.papel === 'funcionario' && u.ativo !== false).map(u => u.funcionarioId)) }; };
