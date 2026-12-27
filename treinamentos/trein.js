@@ -66,9 +66,10 @@ secao('matriz', `<div class="head"><h2>Matriz de treinamentos</h2><button class=
   <p class="note" style="margin-top:0">✓ em dia · ! vence em 60 dias · ✗ vencido · <b>falta</b> obrigatório para a função e não feito · 📅 agendado. Toque na célula para abrir.</p>
   <div class="card" style="padding:6px"><div class="tbwrap" style="margin:0" id="mx-body"></div></div>`);
 secao('niveis', `<div class="head"><h2>Take Care e Safety · nível de cada funcionário</h2><button class="btn ghost" id="nv-csv" type="button">Exportar (Excel)</button><button class="btn primary" id="nv-new" type="button">+ Registrar nível</button></div>
-  <p class="note" style="margin-top:0">Take Care tem os níveis 1, 2 e 3; Safety tem 1 e 2. Não vencem: aqui fica o maior nível que cada um já fez. "Nível não lido" = o certificado veio das pastas antigas sem o nível escrito; escolha o nível na lista para corrigir. Conclusão sem certificado fica como pendência até alguém anexar o arquivo.</p>
+  <p class="note" style="margin-top:0">Take Care e Safety têm os níveis 1, 2 e 3 e não vencem: aqui fica o maior nível que cada funcionário ativo já fez e o próximo Take Care que falta. "Nível não lido" = o certificado veio das pastas antigas sem o nível escrito; escolha o nível na lista para corrigir. Conclusão sem certificado fica como pendência até alguém anexar o arquivo.</p>
+  <p class="note" id="nv-falta" style="margin-top:0"></p>
   <p class="note" id="nv-pend" style="margin-top:0"></p>
-  <div class="filters"><input id="nv-q" placeholder="Buscar funcionário ou função" style="width:auto;flex:1;min-width:160px;padding:7px 10px"></div>
+  <div class="filters"><input id="nv-q" placeholder="Buscar funcionário, função ou área" style="width:auto;flex:1;min-width:160px;padding:7px 10px"></div>
   <div class="chips" id="nv-ch"></div>
   <div class="card" style="padding:6px"><div class="tbwrap" style="margin:0" id="nv-body"></div></div>`);
 const vt = secao('turmas', `<div id="tu-host"></div>
@@ -994,7 +995,7 @@ async function tAutoCert() {
 
 
 /* ================= Take Care / Safety: nível por funcionário ================= */
-const NV = { tc: { id: 'takecare', nome: 'Take Care', max: 3 }, sf: { id: 'safety', nome: 'Safety', max: 2 } };
+const NV = { tc: { id: 'takecare', nome: 'Take Care', max: 3 }, sf: { id: 'safety', nome: 'Safety', max: 3 } };
 const NVF = { q: '', ch: 'todos' };
 function nvDe(fid, k) {
   const L = S.tr.filter(r => r.funcionarioId === fid && r.tipoId === NV[k].id && !r.desconsiderar);
@@ -1032,28 +1033,32 @@ function nvAnexar(r) {
       await db.collection('treinamentos').doc(r.id).set(d, { merge: true }); const l = S.tr.find(x => x.id === r.id); if (l) Object.assign(l, d);
       closeModal(); toast('Certificado anexado.', 'ok'); tNiveis(); } catch (e) { b.disabled = false; b.textContent = 'Salvar'; handleErr(e); } };
 }
+/* quem falta: o menor nível de Take Care que o funcionário ativo ainda não tem (0 = completo). Registro com nível não lido não conta como feito. */
+function nvProx(x, k) { const tem = new Set(x.todos.map(r => +r.nivel)); for (let n = 1; n <= NV[k].max; n++) if (!tem.has(n)) return n; return 0; }
 function nvDados() {
   return funcAtivos().map(f => ({ f, tc: nvDe(f.id, 'tc'), sf: nvDe(f.id, 'sf') }));
 }
 function nvCel(x, k, fid) {
   const sel = x.semNivel.map(r => `<select data-nvset="${esc(r.id)}" style="padding:3px 6px;font-size:12px;width:auto"><option value="">Nível não lido</option>${[1, 2, 3].slice(0, NV[k].max).map(n => `<option value="${n}">Nível ${n}</option>`).join('')}</select>`).join(' ');
-  const base = x.max ? `<span class="badge ${x.max === NV[k].max ? 'b-ok' : 'b-info'}">Nível ${x.max}</span>${x.data ? ' <span class="note">' + fmtD(x.data) + '</span>' : ''}` : (x.semNivel.length ? '' : '<span class="badge b-mut">Não fez</span>');
+  const base = x.max ? `<span class="badge ${x.max === NV[k].max ? 'b-ok' : 'b-info'}">Nível ${x.max}</span>${x.data ? ' <span class="note">' + fmtD(x.data) + '</span>' : ''}` : (x.semNivel.length || k === 'tc' ? '' : '<span class="badge b-mut">Não fez</span>');
+  const px = k === 'tc' ? nvProx(x, k) : 0, falta = px ? ` <span class="badge b-bad">Falta fazer o ${px}</span>` : '';
   const w = papelAtual() !== 'consulta', cert = nvNiveis(x.todos).map(y => y.ok ? `<button class="link" data-nvver="${esc(y.r.id)}" type="button" style="padding:0;font-size:12px">Certificado do ${y.n}</button>`
     : w ? `<button class="badge b-warn" data-nvanx="${esc(y.r.id)}" type="button" style="border:0;cursor:pointer">Falta o certificado do ${y.n} · anexar</button>` : `<span class="badge b-warn">Falta o certificado do ${y.n}</span>`).join(' ');
-  return base + (sel ? ' ' + sel : '') + (cert ? `<div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:5px 8px;align-items:center">${cert}</div>` : '');
+  return base + falta + (sel ? ' ' + sel : '') + (cert ? `<div style="margin-top:5px;display:flex;flex-wrap:wrap;gap:5px 8px;align-items:center">${cert}</div>` : '');
 }
 function tNiveis() {
   const D = nvDados(), semCert = d => ['tc', 'sf'].some(k => nvNiveis(d[k].todos).some(x => !x.ok)), sc = nvSemCert();
   $('#nv-pend').innerHTML = sc.n ? `<b>${sc.n} ${sc.n === 1 ? 'certificado' : 'certificados'} para anexar, de ${sc.p} ${sc.p === 1 ? 'pessoa' : 'pessoas'}.</b> ${esc(sc.txt)}` : 'Nenhuma conclusão sem certificado.';
-  const cnt = { todos: D.length, semtc: D.filter(d => !d.tc.todos.length).length, semsf: D.filter(d => !d.sf.todos.length).length, naolido: D.filter(d => d.tc.semNivel.length || d.sf.semNivel.length).length,
-    semcert: D.filter(semCert).length, tc1: D.filter(d => d.tc.max === 1).length, tc2: D.filter(d => d.tc.max === 2).length, tc3: D.filter(d => d.tc.max === 3).length, sf1: D.filter(d => d.sf.max === 1).length, sf2: D.filter(d => d.sf.max === 2).length };
-  const CH = [['todos', 'Todos'], ['semtc', 'Sem Take Care'], ['semsf', 'Sem Safety'], ['semcert', 'Falta certificado'], ['naolido', 'Nível não lido'], ['tc1', 'TC nível 1'], ['tc2', 'TC nível 2'], ['tc3', 'TC nível 3'], ['sf1', 'Safety 1'], ['sf2', 'Safety 2']];
+  const FL = { todos: () => true, f1: d => nvProx(d.tc, 'tc') === 1, f2: d => nvProx(d.tc, 'tc') === 2, f3: d => nvProx(d.tc, 'tc') === 3, comp: d => !nvProx(d.tc, 'tc'), semcert: semCert,
+    naolido: d => d.tc.semNivel.length || d.sf.semNivel.length, semsf: d => !d.sf.todos.length, sf1: d => d.sf.max === 1, sf2: d => d.sf.max === 2, sf3: d => d.sf.max === 3 };
+  const cnt = {}; Object.keys(FL).forEach(x => cnt[x] = D.filter(FL[x]).length);
+  $('#nv-falta').innerHTML = `<b>Quem falta no Take Care:</b> ${cnt.f1} o nível 1, ${cnt.f2} o nível 2 e ${cnt.f3} o nível 3. Com os três: ${cnt.comp}, de ${D.length} ativos.`;
+  const CH = [['todos', 'Todos'], ['f1', 'Falta o Take Care 1'], ['f2', 'Falta o Take Care 2'], ['f3', 'Falta o Take Care 3'], ['comp', 'Take Care completo'], ['semcert', 'Falta certificado'], ['naolido', 'Nível não lido'], ['semsf', 'Sem Safety'], ['sf1', 'Safety 1'], ['sf2', 'Safety 2'], ['sf3', 'Safety 3']];
   $('#nv-ch').innerHTML = CH.map(([k, t]) => `<button class="chip ${NVF.ch === k ? 'on' : ''}" data-nvch="${k}" type="button">${t} (${cnt[k]})</button>`).join('');
   const q = norm(NVF.q);
-  const F = { todos: () => true, semtc: d => !d.tc.todos.length, semsf: d => !d.sf.todos.length, naolido: d => d.tc.semNivel.length || d.sf.semNivel.length, semcert: semCert,
-    tc1: d => d.tc.max === 1, tc2: d => d.tc.max === 2, tc3: d => d.tc.max === 3, sf1: d => d.sf.max === 1, sf2: d => d.sf.max === 2 }[NVF.ch] || (() => true);
-  const L = D.filter(F).filter(d => !q || norm(d.f.nome + ' ' + d.f.funcao + ' ' + d.f.matricula).includes(q));
-  $('#nv-body').innerHTML = L.length ? `<table class="tb"><thead><tr><th>Funcionário</th><th>Função</th><th>Take Care</th><th>Safety</th></tr></thead><tbody>${L.map(d => `<tr><td><b>${esc(d.f.nome)}</b><div class="note">${esc(d.f.matricula || '')}</div></td><td>${esc(d.f.funcao || '')}</td><td>${nvCel(d.tc, 'tc', d.f.id)}</td><td>${nvCel(d.sf, 'sf', d.f.id)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Ninguém neste filtro.</div>';
+  const F = FL[NVF.ch] || FL.todos;
+  const L = D.filter(F).filter(d => !q || norm(d.f.nome + ' ' + d.f.funcao + ' ' + d.f.matricula + ' ' + str(d.f.area)).includes(q));
+  $('#nv-body').innerHTML = L.length ? `<table class="tb"><thead><tr><th>Funcionário</th><th>Função</th><th>Take Care</th><th>Safety</th></tr></thead><tbody>${L.map(d => `<tr><td><b>${esc(d.f.nome)}</b><div class="note">${esc(d.f.matricula || '')}</div></td><td>${esc(d.f.funcao || '')}<div class="note">${esc(d.f.area || '')}</div></td><td>${nvCel(d.tc, 'tc', d.f.id)}</td><td>${nvCel(d.sf, 'sf', d.f.id)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Ninguém neste filtro.</div>';
   $$('#nv-ch [data-nvch]').forEach(b => b.onclick = () => { NVF.ch = b.dataset.nvch; tNiveis(); });
   $$('#nv-body [data-nvver]').forEach(b => b.onclick = () => { const r = S.tr.find(x => x.id === b.dataset.nvver); if (r) nvVerCert(r); });
   $$('#nv-body [data-nvanx]').forEach(b => b.onclick = () => { const r = S.tr.find(x => x.id === b.dataset.nvanx); if (r) nvAnexar(r); });
@@ -1062,8 +1067,8 @@ function tNiveis() {
     try { await db.collection('treinamentos').doc(r.id).set({ nivel: +sl.value, tipoNome: NV[k].nome + ' ' + sl.value, nivelPor: euNome(), nivelEm: new Date().toISOString() }, { merge: true }); r.nivel = +sl.value; toast('Nível salvo.', 'ok'); tNiveis(); } catch (e) { toast('Não foi possível salvar.', 'bad'); } });
 }
 $('#nv-q').oninput = e => { NVF.q = e.target.value; tNiveis(); };
-$('#nv-csv').onclick = () => { const rows = [['Funcionário', 'Matrícula', 'Função', 'Take Care (maior nível)', 'Data Take Care', 'Take Care sem nível lido', 'Safety (maior nível)', 'Data Safety', 'Safety sem nível lido', 'Falta o certificado de']];
-  nvDados().forEach(d => rows.push([d.f.nome, d.f.matricula, d.f.funcao, d.tc.max || (d.tc.todos.length ? '' : 'Não fez'), fmtD(d.tc.data), d.tc.semNivel.length || '', d.sf.max || (d.sf.todos.length ? '' : 'Não fez'), fmtD(d.sf.data), d.sf.semNivel.length || '', ['tc', 'sf'].flatMap(k => nvNiveis(d[k].todos).filter(x => !x.ok).map(x => NV[k].nome + ' ' + x.n)).join(', ')]));
+$('#nv-csv').onclick = () => { const rows = [['Funcionário', 'Matrícula', 'Função', 'Take Care (maior nível)', 'Data Take Care', 'Take Care sem nível lido', 'Safety (maior nível)', 'Data Safety', 'Safety sem nível lido', 'Próximo Take Care a fazer', 'Falta o certificado de']];
+  nvDados().forEach(d => rows.push([d.f.nome, d.f.matricula, d.f.funcao, d.tc.max || (d.tc.todos.length ? '' : 'Não fez'), fmtD(d.tc.data), d.tc.semNivel.length || '', d.sf.max || (d.sf.todos.length ? '' : 'Não fez'), fmtD(d.sf.data), d.sf.semNivel.length || '', nvProx(d.tc, 'tc') || 'Completo', ['tc', 'sf'].flatMap(k => nvNiveis(d[k].todos).filter(x => !x.ok).map(x => NV[k].nome + ' ' + x.n)).join(', ')]));
   saveCSV('take_care_safety_' + todayStr() + '.csv', rows); };
 $('#nv-new').onclick = () => { if (!guardWrite()) return;
   openModal(mtop('Registrar nível de Take Care / Safety') + `<div class="card"><label>Funcionário</label><select id="nvn-f">${funcAtivos().map(f => `<option value="${esc(f.id)}">${esc(f.nome)}</option>`).join('')}</select>
