@@ -13,7 +13,7 @@ jobs:
     env:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
       # link único: a pessoa entra com matrícula e CPF e cria a própria senha (escolha do Gustavo, 27/12/2026)
-      GRAVAR: 'sim'
+      GRAVAR: 'nao'
       ENTRADA: 'cpf'
     steps:
       - uses: actions/checkout@v4
