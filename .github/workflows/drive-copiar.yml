@@ -3,7 +3,7 @@ name: "Cópia da DOCUMENTAÇÃO PORTAL para o Drive compartilhado (6 blocos)"
 on:
   workflow_dispatch:
     inputs:
-      modo: { description: 'simular | copiar', default: 'simular' }
+      modo: { description: 'simular | copiar | refs | lixeira | voltar', default: 'simular' }
       max: { description: 'máximo de arquivos (0 = todos)', default: '20' }
       sensivel: { description: 'incluir sensíveis (sim/não)', default: 'não' }
       tarde: { description: 'copiar os deixados para depois (sim/não)', default: 'não' }
@@ -33,5 +33,5 @@ jobs:
         run: |
           cd tools
           npm init -y >/dev/null
-          npm install googleapis@144 --no-audit --no-fund >/dev/null
-          node drive-migrar.mjs
+          npm install googleapis@144 firebase-admin@12 --no-audit --no-fund >/dev/null
+          case "$MODO" in refs|lixeira|voltar) node drive-lixeira.mjs ;; *) node drive-migrar.mjs ;; esac
