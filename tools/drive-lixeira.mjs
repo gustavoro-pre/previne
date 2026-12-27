@@ -52,7 +52,7 @@ async function principal() {
 
   /* quem no portal aponta para os arquivos */
   const alvo = new Map(S.sai.map(d => [d.id, d])), ACHA = /[A-Za-z0-9_-]{25,60}/g, usados = new Map(), porCol = {}, velhos = {}; const vIds = new Set(); let docs = 0;
-  const olha = (onde, txt) => { docs++; for (const m of new Set(txt.match(ACHA) || [])) { const c = onde.split('/')[0]; if (alvo.has(m)) { (usados.get(m) || usados.set(m, []).get(m)).push(onde); porCol[c] = (porCol[c] || 0) + 1; } if (S.antigos.has(m) && c !== 'cache') { velhos[c] = (velhos[c] || 0) + 1; vIds.add(m); } } };
+  const olha = (onde, txt) => { docs++; for (const m of new Set(txt.match(ACHA) || [])) { const c = onde.split('/')[0]; if (alvo.has(m)) { const u = usados.get(m) || usados.set(m, []).get(m); if (!u.includes(onde)) { u.push(onde); porCol[c] = (porCol[c] || 0) + 1; } } if (S.antigos.has(m) && c !== 'cache') { if (!vIds.has(m)) velhos[c] = (velhos[c] || 0) + 1; vIds.add(m); } } };
   const pasta = (await tenta(() => dv.files.list({ q: "appProperties has { key='prevBackup' and value='raiz' } and trashed = false", corpora: 'drive', driveId: SD, includeItemsFromAllDrives: true, fields: 'files(id)', ...A }))).data.files; if (pasta.length !== 1) throw new Error('sem a cópia do banco');
   const bk = (await tenta(() => dv.files.list({ q: `'${pasta[0].id}' in parents and name contains 'banco-diario' and trashed = false`, corpora: 'drive', driveId: SD, includeItemsFromAllDrives: true, fields: 'files(id, name)', ...A }))).data.files.sort((a, b) => b.name.localeCompare(a.name))[0];
   if (!bk || (Date.now() - Date.parse(bk.name.slice(13, 23))) / 864e5 > 3) throw new Error('a cópia do banco está velha ou não existe');
@@ -62,6 +62,8 @@ async function principal() {
   const admin = (await import('firebase-admin')).default; admin.initializeApp({ credential: admin.credential.cert(sa) }); const db = admin.firestore();
   const partes = {}; for (const d of (await db.collection('cache').get()).docs) { const x = d.data(), b = x.d; if (Buffer.isBuffer(b)) { const m = /^(.*)_(\d+)$/.exec(d.id); (partes[m ? m[1] : d.id] ??= [])[m ? +m[2] : 0] = b; } else olha('cache/' + d.id, JSON.stringify(x)); }
   let ilegivel = 0; for (const [n, B] of Object.entries(partes)) { if (/^(drivelista|drivesal|copia_pastas|copia_inv_plano)$/.test(n)) continue; const j = Buffer.concat(B.filter(Boolean)); let t; try { t = zlib.gunzipSync(j).toString('utf8'); } catch { try { t = j.toString('utf8'); } catch { ilegivel++; continue; } } olha('cache/' + n, t); }
+  // a cópia do banco é da manhã: relê ao vivo as coleções que guardam link do Drive
+  let vivos = 0; for (const c of ['treinamentos', 'bm_import', 'hh_import', 'cart', 'config', 'entregas', 'funcionarios', 'rh_docs']) { let ult = null; for (;;) { let q = db.collection(c).orderBy('__name__').limit(300); if (ult) q = q.startAfter(ult); const r = await q.get(); for (const d of r.docs) { vivos++; olha(c + '/' + d.id, JSON.stringify(d.data())); } if (r.size < 300) break; ult = r.docs[r.size - 1]; } } console.log('Documentos relidos ao vivo', vivos);
   const dura = [...usados].filter(([, L]) => L.some(o => !o.startsWith('cache/'))).length;
   console.log('Documentos do portal lidos', docs, '· arquivos da lista que o portal usa', usados.size, '(fora do cache:', dura + ')', '· por coleção', JSON.stringify(porCol), '· cache ilegível', ilegivel);
   console.log('Arquivos da conta antiga que o portal ainda usa:', vIds.size, '· por coleção', JSON.stringify(velhos));
