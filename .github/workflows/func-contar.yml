@@ -15,4 +15,4 @@ jobs:
       - env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
         run: |
-          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null && node func-contar.mjs
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && node func-contar.mjs
