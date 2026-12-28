@@ -1,25 +1,18 @@
-// Sonda só de leitura: por que 4 roletas e os boletins não entram (só contagens, tempos e tipo de erro).
-import admin from 'firebase-admin'; import { google } from 'googleapis'; import ExcelJS from 'exceljs';
+// Sonda só de leitura: a conta de serviço enxerga as roletas novas do Drive? Que formato têm? (só contagens e datas)
+import admin from 'firebase-admin'; import { google } from 'googleapis';
 const sa = JSON.parse(process.env.FIREBASE_SA); admin.initializeApp({ credential: admin.credential.cert(sa) }); const db = admin.firestore();
 const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive.readonly'] });
-const drive = google.drive({ version: 'v3', auth }); google.options({ timeout: 60000 });
-const lista = async (q) => { const out = []; let pageToken; do { const r = await drive.files.list({ q, pageSize: 1000, pageToken, fields: 'nextPageToken, files(id, name, mimeType, modifiedTime, size)', supportsAllDrives: true, includeItemsFromAllDrives: true }); out.push(...(r.data.files || [])); pageToken = r.data.nextPageToken; } while (pageToken); return out; };
-const limite = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('tempo')), ms))]);
-const p = (...a) => console.log('[s]', ...a);
+const drive = google.drive({ version: 'v3', auth }); google.options({ timeout: 60000 }); const p = (...a) => console.log('[s]', ...a);
+const L = async (q, o) => (await drive.files.list(Object.assign({ q, pageSize: 200, fields: 'files(id,name,mimeType,modifiedTime,createdTime,size,parents,driveId)', supportsAllDrives: true, includeItemsFromAllDrives: true }, o))).data.files || [];
 if (process.env.PARTE === 'roleta') {
-  const feitos = ((await db.doc('config/roleta_imp').get()).data() || {}).feitos || {}; const L = [];
-  const anda = async id => { for (const f of await lista(`'${id}' in parents and trashed = false`)) f.mimeType.endsWith('.folder') ? await anda(f.id) : L.push(f); }; await anda('14oxwsXYKm4qabkHuFI4XxqbsipnswhCp');
-  p('pasta', L.length, 'tipos', JSON.stringify(L.reduce((a, f) => (a[(f.name.match(/\.\w+$/) || [f.mimeType])[0]] = (a[(f.name.match(/\.\w+$/) || [f.mimeType])[0]] || 0) + 1, a), {})), 'mais novo', L.map(f => f.modifiedTime).sort().pop());
-  const di = (await db.collection('drive_inv').where('tipo', '==', 'ROLETA').select('arquivo', 'mime', 'mod').get()).docs.map(d => ({ id: d.id, name: d.data().arquivo || '', mimeType: d.data().mime, modifiedTime: d.data().mod, inv: 1 }));
-  const ids = new Set(L.map(f => f.id)); const T = L.concat(di.filter(f => !ids.has(f.id))).filter(f => /\.(xlsx|xls|csv)$/i.test(f.name) && feitos[f.id] !== f.modifiedTime); p('por ler', T.length);
-  for (const f of T) { let e = 'ok', n = 0; try { const r = await drive.files.get({ fileId: f.id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' }); const b = Buffer.from(r.data); n = b.length; const wb = new ExcelJS.Workbook(); await wb.xlsx.load(b); } catch (x) { e = (x.code || '') + ' ' + String(x.message).slice(0, 90); } p('roleta', f.inv ? 'inventario' : 'pasta', f.modifiedTime, (f.name.match(/\.\w+$/) || [])[0], n, e); }
-} else {
-  const est = (await db.doc('config/bm_import').get()).data() || {}, feitos = est.feitos || {};
-  const pl = "(mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' or mimeType = 'application/vnd.ms-excel' or mimeType = 'application/vnd.google-apps.spreadsheet')";
-  const A = await lista("name contains 'Boletim' and trashed = false and " + pl); const novos = A.filter(f => feitos[f.id] !== f.modifiedTime); p('visiveis', A.length, 'por ler', novos.length, 'ja lidos ainda visiveis', A.length - novos.length, 'mod mais novo', A.map(f => f.modifiedTime).sort().pop());
-  p('tipos', JSON.stringify(novos.reduce((a, f) => (a[f.mimeType.slice(-14)] = (a[f.mimeType.slice(-14)] || 0) + 1, a), {})), 'tamanho max', Math.max(...novos.map(f => +f.size || 0)), 'nomes repetidos', novos.length - new Set(novos.map(f => f.name)).size);
-  const T0 = Date.now(); let k = 0; const err = {};
-  for (const f of novos) { if (Date.now() - T0 > 6 * 6e4) break; const t = Date.now(); let e = 'ok'; try { const r = f.mimeType.includes('google-apps') ? await drive.files.export({ fileId: f.id, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, { responseType: 'arraybuffer' }) : await drive.files.get({ fileId: f.id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' }); const td = Date.now() - t; const wb = new ExcelJS.Workbook(); await limite(wb.xlsx.load(Buffer.from(r.data)), 60000); const ws = wb.worksheets[0]; if (Date.now() - t > 5000 || k < 3) p('lento', k, 'baixar', td, 'total', Date.now() - t, 'tam', f.size, 'abas', wb.worksheets.length, 'linhas', ws.rowCount, 'colunas', ws.columnCount); } catch (x) { e = (x.code || '') + ' ' + String(x.message).slice(0, 80); if (Date.now() - t > 5000) p('lento erro', k, Date.now() - t, f.size, e); } err[e] = (err[e] || 0) + 1; k++; }
-  p('testados', k, 'em s', Math.round((Date.now() - T0) / 1000), JSON.stringify(err));
+  const A = await L("(name contains 'roleta' or name contains 'previne') and createdTime > '2026-12-04T12:00:00' and trashed = false"); p('novas visiveis', A.length);
+  const PT = [...new Set(A.flatMap(f => f.parents || []))]; for (const f of A) p(f.createdTime, f.modifiedTime, (f.name.match(/\.\w+$/) || ['-'])[0], f.size, f.driveId ? 'compartilhado' : 'antigo', 'pasta', PT.indexOf((f.parents || [])[0]), /roleta/i.test(f.name) ? 'nome roleta' : 'nome previne');
+  for (const id of ['1_RUvrnTkI-d3sN-mntKdZ3hXz45UoUY-', '1Pnzvk8ngKP0Omek4bpvPGLAuLdMB8VO_']) try { const r = await drive.files.get({ fileId: id, fields: 'mimeType,size,modifiedTime', supportsAllDrives: true }); p('direto ok', r.data.mimeType, r.data.size || '', r.data.modifiedTime); } catch (e) { p('direto erro', e.code); }
+  try { const r = await L("'1Pnzvk8ngKP0Omek4bpvPGLAuLdMB8VO_' in parents and trashed = false"); p('pasta do RH', r.length, JSON.stringify(r.map(f => [f.createdTime.slice(0, 10), (f.name.match(/\.\w+$/) || [f.mimeType.slice(-6)])[0], f.size]).sort().slice(-12))); } catch (e) { p('pasta erro', e.code); }
+  try { const r = await L("'1Pnzvk8ngKP0Omek4bpvPGLAuLdMB8VO_' in parents and trashed = false"); } catch (e) {}
+  try { const r = await drive.files.get({ fileId: '1_RUvrnTkI-d3sN-mntKdZ3hXz45UoUY-', alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' }); const t = Buffer.from(r.data).toString('latin1'); const li = t.split(/\r?\n/); p('slk linhas', li.length, 'tipos', JSON.stringify(li.slice(0, 200000).reduce((a, x) => (a[x.slice(0, 2)] = (a[x.slice(0, 2)] || 0) + 1, a), {})));
+    // forma das células da 1ª e 2ª linha, com letras e números trocados
+    li.filter(x => /^C;/.test(x)).slice(0, 60).forEach(x => p('cel', x.slice(0, 90).replace(/[0-9]/g, '9').replace(/K"([^"]*)"/, (m, a) => 'K"' + (/^[A-Za-zÀ-ú ()\/.]+$/.test(a) && a.length < 26 && li.indexOf(x) < li.findIndex(y => /;Y2[;\r]?/.test(y) || /;Y2$/.test(y)) ? a : a.replace(/[A-Za-zÀ-ú]/g, 'a')) + '"')));
+    li.filter(x => /^P;/.test(x)).slice(0, 6).forEach(x => p('fmt', x.slice(0, 60))); } catch (e) { p('baixar erro', e.code || e.message); }
 }
 process.exit(0);
