@@ -214,6 +214,7 @@ if (typeof window !== 'undefined') (() => {
     if (M.carregando) return; M.carregando = true; render();
     try {
       const [q, c, mp, ls] = await Promise.all([db.collection('med_mes').where('mes', '==', M.mes).get(), db.doc('med_cfg/geral').get(), db.doc('med_cfg/pn').get(), db.doc('med_lista/' + M.mes).get().catch(() => null)]);
+      db.doc('med_cfg/desc_rh').get().then(d => { M.segura = (d.exists && d.data()) || {}; if (M.sub === 'desc') render(); }).catch(() => {});
       M.lista = ls && ls.exists ? (ls.data().pessoas || {}) : {}; M.listaInfo = ls && ls.exists ? ls.data() : null;
       M.docs = q.docs.map(d => Object.assign({}, d.data(), { id: d.id }));
       if (c.exists) Object.assign(M.cfg, c.data()); M.mapa = mp.exists ? (mp.data().map || {}) : {};
@@ -522,20 +523,24 @@ if (typeof window !== 'undefined') (() => {
 
   /* Lista para o RH descontar: saídas da usina que passaram da tolerância (almoço / fora do almoço) */
   const hm = m => { m = Math.round(+m || 0); return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); };
+  // Gustavo, 28/12: desconto de 01/12/2026 em diante fica segurado até ele conferir (med_cfg/desc_rh; sem conseguir ler, segura)
+  const segurado = (pn, data) => data >= ((M.segura || {}).segura || '2026-12-01') && (((M.segura || {}).ok || {})[pn + '|' + data] !== true);
   function vDesc(L) {
-    const tot = new Map(); const rows = [];
+    const tot = new Map(); const rows = []; let nSeg = 0, mSeg = 0; const pSeg = new Set();
     L.forEach(p => p.dias.forEach(z => { const r = z.x.rol || {}; if (!r.desc) return;
       const mat = p.f ? (p.f.matricula || '') : '';
       const sai = (r.sai || []).filter(q => q.desc).map(q => `${q.s}–${q.e} (${q.min} min${q.alm ? ', almoço' : ''})`).join('; ');
-      rows.push([p.nome, mat, p.pn, z.data, sai, r.fora || 0, hm(r.desc)]);
+      const seg = segurado(p.pn, z.data); rows.push([p.nome, mat, p.pn, z.data, sai, r.fora || 0, hm(r.desc), seg ? 'Aguardando conferência' : 'Liberado']);
+      if (seg) { nSeg++; mSeg += r.desc; pSeg.add(p.pn); return; }
       const t = tot.get(p.pn) || { nome: p.nome, mat, dias: 0, min: 0 }; t.dias++; t.min += r.desc; tot.set(p.pn, t); }));
     rows.sort((a, b) => String(a[0]).localeCompare(String(b[0]), 'pt') || String(a[3]).localeCompare(String(b[3])));
     const T = [...tot.values()].sort((a, b) => b.min - a.min); const soma = T.reduce((a, t) => a + t.min, 0);
-    const resumo = `<p class="cs" style="margin:0 0 8px">Regra: no almoço (${esc(M.cfg.almIni)}–${esc(M.cfg.almFim)}) desconta o que passar de ${M.cfg.tolAlm} min fora da usina; fora do almoço, o que passar de ${M.cfg.tolFora} min. ${filtroTxt()}.</p>
+    const aviso = nSeg ? `<div style="border:1px solid #e0a100;background:rgba(224,161,0,.12);border-radius:10px;padding:10px 12px;margin:0 0 10px"><b>Não descontar ainda: ${nSeg} dia(s) de ${pSeg.size} pessoa(s), ${hm(mSeg)}, aguardando a conferência do Gustavo.</b><br><span class="cs">Eles ficam fora do total abaixo e do e-mail ao RH até a liberação.</span></div>` : '';
+    const resumo = aviso + `<p class="cs" style="margin:0 0 8px">Regra: no almoço (${esc(M.cfg.almIni)}–${esc(M.cfg.almFim)}) desconta o que passar de ${M.cfg.tolAlm} min fora da usina; fora do almoço, o que passar de ${M.cfg.tolFora} min. ${filtroTxt()}.</p>
       <div style="overflow:auto;margin-bottom:14px"><table class="tb" style="font-size:13px"><thead><tr><th style="text-align:left;padding:6px 8px">Funcionário</th><th style="text-align:left;padding:6px 8px">Matrícula</th><th style="text-align:right;padding:6px 8px">Dias</th><th style="text-align:right;padding:6px 8px">Total a descontar (h:min)</th></tr></thead><tbody>
-      ${T.map(t => `<tr><td style="padding:5px 8px">${esc(t.nome)}</td><td style="padding:5px 8px">${esc(t.mat)}</td><td style="text-align:right;padding:5px 8px">${t.dias}</td><td style="text-align:right;padding:5px 8px"><b>${hm(t.min)}</b></td></tr>`).join('') || '<tr><td colspan="4" style="padding:10px;color:var(--muted)">Ninguém passou da tolerância neste mês (ou a roleta ainda não foi importada com a regra nova).</td></tr>'}
+      ${T.map(t => `<tr><td style="padding:5px 8px">${esc(t.nome)}</td><td style="padding:5px 8px">${esc(t.mat)}</td><td style="text-align:right;padding:5px 8px">${t.dias}</td><td style="text-align:right;padding:5px 8px"><b>${hm(t.min)}</b></td></tr>`).join('') || '<tr><td colspan="4" style="padding:10px;color:var(--muted)">' + (nSeg ? 'Nenhum desconto liberado neste mês.' : 'Ninguém passou da tolerância neste mês (ou a roleta ainda não foi importada com a regra nova).') + '</td></tr>'}
       ${T.length ? `<tr><td colspan="3" style="padding:5px 8px"><b>Total (${T.length} pessoas)</b></td><td style="text-align:right;padding:5px 8px"><b>${hm(soma)}</b></td></tr>` : ''}</tbody></table></div>`;
-    return resumo + tab('Descontos por dia (para o RH lançar na folha)', [{ t: 'Funcionário' }, { t: 'Matrícula' }, { t: 'PN' }, { t: 'Data', tipo: 'data' }, { t: 'Saídas acima da tolerância' }, { t: 'Min fora (total)' }, { t: 'Descontar (h:min)' }], rows);
+    return resumo + tab(nSeg ? 'Descontos por dia (só os liberados vão para a folha)' : 'Descontos por dia (para o RH lançar na folha)', [{ t: 'Funcionário' }, { t: 'Matrícula' }, { t: 'PN' }, { t: 'Data', tipo: 'data' }, { t: 'Saídas acima da tolerância' }, { t: 'Min fora (total)' }, { t: 'Descontar (h:min)' }, { t: 'Situação' }], rows);
   }
 
 
@@ -587,7 +592,7 @@ if (typeof window !== 'undefined') (() => {
       <p class="cs" style="margin:0 0 8px">PN ${esc(pn)} · ${fmtD(data)} (${DSEM[dow(data)]}) · ${s.st ? `<b style="color:${COR[s.st]}">${ROT[s.st]}</b>` : 'sem presença'}</p>
       ${(() => { const lp = linhas().find(q => q.pn === pn); const z = lp && lp.dias.find(q => q.dd === dd); if (!lp || !z) return '';
         return `<div class="card" style="display:flex;gap:16px;flex-wrap:wrap;${z.fora ? 'border:3px solid #eab308;background:#fefce8' : ''}"><div><div class="cs">OM do dia</div><b>${z.omD ? esc(z.omD) : '—'}</b></div><div><div class="cs">Local do dia</div><b>${LOCN[z.locVer] || '—'}</b> <span class="cs">${z.loc ? '(roleta)' : z.locPrev ? '(previsto)' : ''}</span></div><div><div class="cs">Base do funcionário</div><b>${LOCN[lp.loc] || '—'}</b>${lp.li && lp.li.area ? ' · ' + esc(lp.li.area) : ''}</div>${z.fora ? `<div style="color:#a16207;font-weight:700;align-self:center">${z.loc ? 'Trabalhou' : 'Previsto'} em unidade diferente da base</div>` : ''}</div>`; })()}
-      <div class="card"><div class="ct">Roleta</div>${r.e || r.h ? `${esc(r.e || '?')} → ${esc(r.s || '?')} · ${h2(r.h)} h líquidas · ${r.loc === 'BM' ? 'Barra Mansa' : r.loc === 'RES' ? 'Resende' : '—'} · ${r.n || 0} acesso(s)${r.neg ? ` · ${r.neg} negado(s)` : ''}${(r.sai || []).length ? `<br>Saídas da usina: ${r.sai.map(q => `${esc(q.s)}–${esc(q.e)} (${q.min} min${q.alm ? ', almoço' : ''}${q.desc ? `, <b style="color:var(--bad)">−${q.desc} min</b>` : ''})`).join(' · ')}${r.desc ? `<br><b style="color:var(--bad)">Descontar do funcionário: ${r.desc} min</b> <span class="cs">(só para o RH; não altera a medição)</span> (passou de ${M.cfg.tolAlm} min no almoço / ${M.cfg.tolFora} min fora dele)` : ''}` : ''}` : 'Sem acesso registrado.'}</div>
+      <div class="card"><div class="ct">Roleta</div>${r.e || r.h ? `${esc(r.e || '?')} → ${esc(r.s || '?')} · ${h2(r.h)} h líquidas · ${r.loc === 'BM' ? 'Barra Mansa' : r.loc === 'RES' ? 'Resende' : '—'} · ${r.n || 0} acesso(s)${r.neg ? ` · ${r.neg} negado(s)` : ''}${(r.sai || []).length ? `<br>Saídas da usina: ${r.sai.map(q => `${esc(q.s)}–${esc(q.e)} (${q.min} min${q.alm ? ', almoço' : ''}${q.desc ? `, <b style="color:var(--bad)">−${q.desc} min</b>` : ''})`).join(' · ')}${r.desc ? `<br><b style="color:var(--bad)">Descontar do funcionário: ${r.desc} min</b> <span class="cs">(só para o RH; não altera a medição${segurado(pn, data) ? '; <b>aguardando conferência, não descontar ainda</b>' : ''})</span> (passou de ${M.cfg.tolAlm} min no almoço / ${M.cfg.tolFora} min fora dele)` : ''}` : ''}` : 'Sem acesso registrado.'}</div>
       <div class="card"><div class="ct">Ponto (RHiD)</div>${t.h || t.e ? `${esc(t.e || '')}${t.s ? ' → ' + esc(t.s) : ''} · ${h2(t.h)} h` : 'Sem ponto importado para o dia.'}</div>
       <div class="card"><div class="ct">Medido (portalRDO)</div>${m.n || m.nRep ? `${h2(m.h)} h válidas em ${m.n || 0} lançamento(s)${m.nRep ? ` · <b style="color:var(--bad)">${m.nRep} reprovado(s), ${h2(m.hRep)} h</b>` : ''}<br>
         ${Object.entries(m.oms || {}).map(([o, h]) => `OM ${esc(o)}: ${h2(h)} h`).join('<br>')}<br><span class="cs">${Object.entries(m.st || {}).map(([k, n]) => esc(k) + ' (' + n + ')').join(' · ')}</span>${PODE ? `<br>Valor: ${brl(m.val)}${m.valRep ? ' · reprovado ' + brl(m.valRep) : ''}` : ''}` : 'Nada medido no dia.'}</div>

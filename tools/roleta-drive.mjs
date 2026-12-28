@@ -6,7 +6,9 @@ import admin from 'firebase-admin';
 import { google } from 'googleapis';
 import ExcelJS from 'exceljs';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import { lerSlk } from './slk.mjs';
+import { salvarRestrito } from './rdo-comum.mjs';
 
 const sa = JSON.parse(process.env.FIREBASE_SA || '{}');
 if (!sa.project_id) { console.log('Segredo FIREBASE_SA não configurado.'); process.exit(0); }
@@ -17,7 +19,7 @@ const drive = google.drive({ version: 'v3', auth });
 const PASTA = process.env.PASTA || '14oxwsXYKm4qabkHuFI4XxqbsipnswhCp';
 const REFAZER = process.env.REFAZER === 'sim';
 const SIMULAR = process.env.SIMULAR === 'sim'; // lê e conta, sem gravar nada
-// procura também fora da pasta (o RH salva a roleta na pasta dele): só depois do sim do Gustavo
+// procura também fora da pasta (o RH salva a roleta na pasta dele): liberado pelo Gustavo em 28/12 ("Importar e segurar")
 const BUSCAR = SIMULAR || process.env.BUSCAR === 'sim';
 
 // núcleo da tela (sem DOM)
@@ -84,7 +86,13 @@ for (let i = arqs.length - 1; i >= 0; i--) if (/^~\$/.test(arqs[i].name || '') |
 console.log('Arquivos de roleta:', arqs.length);
 const novos = arqs.filter(f => feitos[f.id] !== f.modifiedTime).sort((a, b) => String(a.modifiedTime).localeCompare(String(b.modifiedTime)));
 const cont = { arquivos: arqs.length, novos: novos.length, semCabecalho: 0, erros: 0, pessoasDia: 0, docs: 0, comDesconto: 0 };
-const existCache = {};
+const existCache = {}; const copiados = new Set();
+// antes de gravar: cópia do mês inteiro como estava e registro, dia a dia, do que o arquivo troca ou apaga (pasta restrita). Sem conseguir guardar, não grava.
+const selo = () => new Date().toISOString().replace(/[:.]/g, '-');
+const guardar = (nome, o) => salvarRestrito(nome, zlib.gzipSync(JSON.stringify(o)), 'application/gzip');
+// mesma passagem? compara sem ligar para a ordem dos campos nem para os vazios
+const limpo = x => Array.isArray(x) ? x.map(limpo) : x && typeof x === 'object' ? (x instanceof admin.firestore.FieldValue ? undefined : Object.fromEntries(Object.keys(x).sort().map(k => [k, limpo(x[k])]).filter(([, v]) => v !== undefined))) : x;
+const igual = (a, b) => JSON.stringify(limpo(a || {})) === JSON.stringify(limpo(b || {}));
 for (const f of novos) {
   let L; try { L = await linhas(f); } catch (e) { cont.erros++; continue; }
   let r; try { r = MEDC.roleta(L, +cfg.almocoMin || 0, R); } catch (e) { cont.semCabecalho++; feitos[f.id] = f.modifiedTime; continue; }
@@ -106,15 +114,29 @@ for (const f of novos) {
     const o = porDoc[id] = porDoc[id] || { mes: e.mes, pn: e.pn, dias: {} }; if (!o.dias[dd]) o.dias[dd] = { rol: null };
   }
   const agora = new Date().toISOString(); const ops = Object.entries(porDoc);
+  const trocas = []; let apaga = 0, tinha = 0;
+  for (const mes of meses) for (const e of Object.values(existCache[mes])) if (e.pn in P) for (const [dd, v] of Object.entries(e.dias || {})) { const d = e.mes + '-' + dd; if (v && v.rol && d >= ini && d <= fim) tinha++; }
+  for (const [id, o] of ops) for (const [dd, v] of Object.entries(o.dias)) { const a = (((existCache[o.mes][id] || {}).dias || {})[dd] || {}).rol; if (!a || (v.rol && igual(a, v.rol))) continue; if (!v.rol) apaga++; trocas.push({ id, dd, antes: a, depois: v.rol || null }); }
+  // freio: arquivo que apagaria muita passagem já gravada deve estar incompleto; fica para alguém olhar
+  if (apaga > Math.max(20, tinha * 0.05)) { cont.freio = (cont.freio || 0) + 1; console.log(`::warning title=Roleta segurada::o arquivo apagaria ${apaga} de ${tinha} passagens já gravadas de ${ini} a ${fim}; não importei`); continue; }
   if (SIMULAR) { // só contagens e datas: o que mudaria na Medição
-    const q = { arquivo: f.modifiedTime.slice(0, 10), formato: f.name.slice(-4), ini, fim, pessoas: Object.keys(P).length, passagens: 0, novos: 0, mudam: 0, limpa: 0, desc: 0, minDesc: 0 };
+    const q = { arquivo: f.modifiedTime.slice(0, 10), formato: f.name.slice(-4), ini, fim, trocas: trocas.length, trocaSoDetalhe: trocas.filter(t => t.depois && t.antes.e === t.depois.e && t.antes.s === t.depois.s).length, apaga, tinha, pessoas: Object.keys(P).length, passagens: 0, novos: 0, mudam: 0, limpa: 0, desc: 0, minDesc: 0 };
     for (const [id, o] of ops) for (const [dd, v] of Object.entries(o.dias)) { const a = ((existCache[o.mes][id] || {}).dias || {})[dd]; if (!v.rol) { q.limpa++; continue; } q.passagens++; if (v.rol.desc && !(a && a.rol && a.rol.desc)) { q.desc++; q.minDesc += v.rol.desc; } if (!a || !a.rol) q.novos++; else if (a.rol.h !== v.rol.h) q.mudam++;
       const e = existCache[o.mes][id] = existCache[o.mes][id] || { mes: o.mes, pn: o.pn, dias: {} }; e.dias = e.dias || {}; e.dias[dd] = Object.assign({}, a, { rol: v.rol }); }
     console.log('[r]', JSON.stringify(q)); continue; }
+  for (const mes of meses) if (!copiados.has(mes) && Object.keys(existCache[mes]).length) { await guardar(`copia-medicao-${mes}-${selo()}.json.gz`, existCache[mes]); copiados.add(mes); }
+  if (trocas.length) { await guardar(`roleta-trocas-${selo()}.json.gz`, { arquivo: f.name, modificado: f.modifiedTime, ini, fim, em: agora, trocas }); cont.trocas = (cont.trocas || 0) + trocas.length; cont.apagadas = (cont.apagadas || 0) + apaga; }
+  // o merge do Firestore soma campo a campo: tira do dia o que a leitura nova não tem mais (ex.: um desconto antigo)
+  for (const t of trocas) if (t.depois) { const o = porDoc[t.id].dias[t.dd]; o.rol = { ...o.rol }; for (const k of Object.keys(t.antes)) if (o.rol[k] === undefined) o.rol[k] = admin.firestore.FieldValue.delete(); }
   for (const [, o] of ops) { o.atualizadoEm = agora; o.imp_rol = { em: agora, por: 'Drive (automático)', ini, fim }; }
   for (let k = 0; k < ops.length; k += 400) { const b = db.batch(); ops.slice(k, k + 400).forEach(([id, o]) => b.set(db.doc('med_mes/' + id), o, { merge: true })); await b.commit(); }
   cont.docs += ops.length; feitos[f.id] = f.modifiedTime;
+  for (const mes of meses) { existCache[mes] = {}; (await db.collection('med_mes').where('mes', '==', mes).get()).docs.forEach(d => existCache[mes][d.id] = d.data()); }
+  // confere lendo de volta
+  let faltou = 0; for (const [id, o] of ops) for (const [dd, v] of Object.entries(o.dias)) { const g = (((existCache[o.mes][id] || {}).dias || {})[dd] || {}).rol; const w = v.rol; if (w ? !igual(g, w) : g) faltou++; }
+  console.log('[r]', JSON.stringify({ ini, fim, trocas: trocas.length, apaga, passagens: ops.reduce((n, [, o]) => n + Object.values(o.dias).filter(v => v.rol).length, 0), diferentesDepoisDeGravar: faltou }));
+  if (faltou) process.exitCode = 1;
   await estRef.set({ feitos, ultima: agora }, { merge: true });
 }
 if (!SIMULAR) await estRef.set({ feitos, ultima: new Date().toISOString(), cont }, { merge: true });
-console.log(`::notice title=Roletas do Drive::arquivos ${cont.arquivos} · lidos agora ${cont.novos} · sem cabecalho de roleta ${cont.semCabecalho} · erros ${cont.erros} · pessoa-dia ${cont.pessoasDia} · com desconto ${cont.comDesconto} · documentos gravados ${cont.docs}`);
+console.log(`::notice title=Roletas do Drive::arquivos ${cont.arquivos} · lidos agora ${cont.novos} · sem cabecalho de roleta ${cont.semCabecalho} · erros ${cont.erros} · pessoa-dia ${cont.pessoasDia} · com desconto ${cont.comDesconto} · documentos gravados ${cont.docs} · passagens trocadas ${cont.trocas || 0} · apagadas ${cont.apagadas || 0} · arquivos segurados ${cont.freio || 0}`);
