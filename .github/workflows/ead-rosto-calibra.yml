@@ -1,0 +1,21 @@
+name: "Calibra a conferência da foto do EAD"
+on:
+  push:
+    branches: [ead-acesso]
+    paths: ['tools/ead-rosto-calibra.mjs', '.github/workflows/ead-rosto-calibra.yml']
+permissions:
+  contents: read
+jobs:
+  st:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ead-foto
+          path: _tela
+      - run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 playwright@1.47.2 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+      - run: cd tools && TELA=$GITHUB_WORKSPACE/_tela node ead-rosto-calibra.mjs

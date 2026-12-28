@@ -1,0 +1,21 @@
+name: "Entrada no EAD pelo CPF"
+on:
+  push:
+    branches: [ead-acesso]
+    paths: ['tools/ead-cpf.mjs', '.github/workflows/ead-cpf.yml']
+permissions:
+  contents: read
+concurrency: ead-criar
+jobs:
+  st:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      GRAVAR: 'nao'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null && node ead-cpf.mjs
