@@ -23,7 +23,7 @@ jobs:
       - run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
       - uses: actions/checkout@v4
         with:
-          ref: ead-primeiro-acesso
+          ref: main
           path: _tela
       - run: cd tools && npm install playwright@1.47.2 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
       - run: cd tools && MODO=teste node ead-criar.mjs

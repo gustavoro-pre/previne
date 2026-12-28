@@ -1,0 +1,23 @@
+name: "EAD: confere a tela no ar"
+on:
+  push:
+    branches: [ead-acesso]
+    paths: ['tools/ead-noar.mjs', '.github/workflows/ead-noar.yml']
+permissions:
+  contents: read
+concurrency: ead-criar
+jobs:
+  st:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: _tela
+      - run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 playwright@1.47.2 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+      - run: cd tools && TELA=$GITHUB_WORKSPACE/_tela node ead-noar.mjs
+      - run: cd tools && NOAR=1 MODO=tela TELA=$GITHUB_WORKSPACE/_tela node ead-criar.mjs

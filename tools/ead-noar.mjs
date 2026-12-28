@@ -1,0 +1,4 @@
+// PREVINE · Confere se o que está no ar é o que foi publicado (compara os arquivos). Não fala com o banco.
+import fs from 'fs'; const ORI = 'https://app.previneeletrica.com.br/'; let mal = 0;
+for (const f of ['sw.js', 'fb.js', 'aluno/index.html', 'aluno/api.js', 'aluno/aluno.js', 'aluno/rosto.js', 'aluno/rosto/face-api.js', 'aluno/rosto/tiny_face_detector_model.bin', 'aluno/rosto/tiny_face_detector_model-weights_manifest.json', 'aluno/rosto/face_landmark_68_tiny_model.bin', 'carteirinhas/cart.js', 'treinamentos/trein.js']) { let ok = false; for (let i = 0; i < 20 && !ok; i++) { const r = await fetch(ORI + f + '?t=' + Date.now()); ok = r.ok && Buffer.from(await r.arrayBuffer()).equals(fs.readFileSync(process.env.TELA + '/' + f)); if (!ok) await new Promise(k => setTimeout(k, 10000)); } console.log('NOAR', ok ? 'igual' : 'DIFERENTE', f); if (!ok) mal++; }
+process.exit(mal ? 1 : 0);
