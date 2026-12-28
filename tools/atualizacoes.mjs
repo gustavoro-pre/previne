@@ -21,6 +21,7 @@ async function rodada(arq) {
 }
 await pega('ponto', async () => { const x = await ler('situacao_robo/_ponto'); return { em: iso(x.em), ver: iso(x.em) }; });
 await pega('abs', async () => { const x = await ler('rh_ponto/_abs_' + hoje.slice(0, 4)), y = x.ate ? x : await ler('rh_ponto/_abs_' + (hoje.slice(0, 4) - 1)); return y.em && { em: iso(y.em), ver: iso(y.em), ate: y.ate }; });
+await pega('rank', async () => { const x = await ler('freq_rank/' + hoje.slice(0, 4)); return x.em && { em: iso(x.em), ver: iso(x.em), ate: x.ate }; });
 /* medição: até que dia há roleta e apontamento (dois meses mais recentes com dado) */
 await pega('medicao', async () => {
   const ult = { rol: '', med: '' }, em = { rol: '', med: '' };

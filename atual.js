@@ -6,6 +6,7 @@ const H = 36e5, DIA = 864e5;
 const F = {
   ponto: { n: 'Situação e turno', de: 'RHiD', ritmo: 'de hora em hora, das 6h às 22h', lim: [3, 12] },
   abs: { n: 'Ponto', de: 'RHiD, faltas, atestados e horas', ritmo: 'uma vez por dia; o RH fecha o ponto às sextas', lim: [30, 30], dias: 9 },
+  rank: { n: 'Ranking', de: 'RHiD e roleta', ritmo: 'uma vez por dia; o RH fecha o ponto às sextas', lim: [30, 30], dias: 9, tela: 1 },
   roleta: { n: 'Roleta', fem: 1, de: 'arquivo da ArcelorMittal, no Drive', ritmo: 'o robô procura arquivo novo; a ArcelorMittal manda 2 ou 3 vezes por mês', lim: [30, 30], dias: 15 },
   medicao: { n: 'Medição', fem: 1, de: 'relatório do Portal RDO, no Drive', ritmo: 'o robô procura arquivo novo; alguém baixa o relatório no portal', lim: [30, 30], dias: 15 },
   folha: { n: 'Folha', de: 'extrato da contabilidade', ritmo: 'uma vez por mês, quando o extrato é importado', mensal: 1, sal: 1 },
@@ -32,7 +33,7 @@ const T = {
   documentos: { '*': [[], ['docs']] }, doc: { '*': [[], ['docs']] }, propostas: { '*': [[], ['propostas', 'clientes']] }, carteirinhas: { '*': [[], ['cart', 'funcionarios']] },
   frota: { '*': [[], ['abastecimentos', 'manutencoes', 'veiculos']] }, legais: { '*': [[], ['legais', 'licencas']] }, ocorrencias: { '*': [[], ['ocorrencias']] }, campo: { '*': [[], ['campo']] },
   avaliacao: { '*': [[], ['avaliacoes', 'advertencias']] }, apadrinhamento: { '*': [[], ['apadrinhamento']] }, assinaturas: { '*': [['avisos'], ['matriculas', 'treinamentos']] }, pasta: { '*': [[], ['pdocs']] },
-  ranking: { '*': [['abs'], []] }, acessos: { '*': [[], []] }, inventario: { '*': [[], []] }
+  ranking: { '*': [['rank'], []] }, acessos: { '*': [[], []] }, inventario: { '*': [[], []] }
 };
 const brt = d => new Date(new Date(d).getTime() - 3 * H).toISOString();
 const dm = s => s.slice(8, 10) + '/' + s.slice(5, 7);
@@ -67,7 +68,7 @@ export function aba() {
 export function faixa(pasta, ab, D, o = {}) {
   const agora = o.agora || Date.now(), d = D || {}, f = d.f || {}, u = d.u || {}, velho = !d.em || agora - Date.parse(d.em) > 30 * H;
   if (pasta === '') { /* página inicial: a lista inteira, para quem administra */
-    if (!o.gestao) return ''; const ks = Object.keys(F).filter(k => !F[k].sal || o.sal), E = ks.map(k => [k, estado(k, f[k], agora)]), n = E.filter(x => x[1].atraso).length;
+    if (!o.gestao) return ''; const ks = Object.keys(F).filter(k => !F[k].tela && (!F[k].sal || o.sal)), E = ks.map(k => [k, estado(k, f[k], agora)]), n = E.filter(x => x[1].atraso).length;
     return `<details><summary>${n ? `<b style="color:var(--warn,#9a5b00)">${n === 1 ? '1 informação atrasada' : n + ' informações atrasadas'}</b>` : 'Informações em dia'}. Ver de quando é cada uma</summary><table>${E.map(([k, e]) =>
       `<tr><td><b>${esc(F[k].n)}</b><br>${esc(F[k].de)}</td><td>${esc(e.txt)}${e.atraso ? `<br><span class="at">${esc(e.atraso)}</span>` : ''}</td><td>${esc(F[k].ritmo)}</td></tr>`).join('')}</table>${velho ? '<p class="at" style="margin:8px 0 0">Estas datas não são renovadas desde ' + esc(quando(d.em, agora) || 'o início') + '.</p>' : ''}</details>`;
   }
