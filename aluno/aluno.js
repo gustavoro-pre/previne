@@ -38,7 +38,7 @@ const PRI = { n: 0, ate: 0 };
 function telaPrimeiro() {
   showGate(`<h1>Primeiro acesso</h1><p class="gsub">Digite a sua matrícula e o seu CPF. Em seguida você cria a sua senha.</p>
     <form id="pf"><label for="pm">Matrícula</label><input id="pm" inputmode="numeric" autocomplete="off" required>
-    <p class="note" style="margin:4px 0 0">Use a matrícula da ArcelorMittal (8 números). Ainda não tem? Use o seu código da folha da Previne (3 números).</p>
+    <p class="note" style="margin:4px 0 0">Use a matrícula da ArcelorMittal (8 números). Ainda não tem? Use o seu código da folha da Previne (3 ou 4 números).</p>
     <label for="pc">CPF</label><input id="pc" inputmode="numeric" autocomplete="off" maxlength="14" required>
     <button class="btn primary" type="submit">Continuar</button></form><p class="msg"></p>
     <button class="link" id="pl" type="button">Já criei a minha senha</button>`);
