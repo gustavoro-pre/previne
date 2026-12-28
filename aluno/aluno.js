@@ -22,7 +22,6 @@ const gmsg = (t, bad) => { const m = gate.querySelector('.msg'); if (m) { m.text
 /* entrada direta pelo link da admissão: o candidato não digita CPF nem senha */
 /* link da turma enviado pelo RH/TST: #t=<treinamento> (entra com a própria senha) ou #c=<login + senha provisória + treinamento> (entra direto) */
 /* padrão operacional: #p=<padrão> (ou p dentro de #c=) abre o padrão direto para ler e assinar */
-let PRIMEIRO = /^#primeiro\b/i.test(location.hash); /* lido antes de o endereço ser limpo */
 const LINK = (() => { const h = new URLSearchParams(location.hash.slice(1)); const o = { t: h.get('t') || '', m: h.get('m') || '', p: h.get('p') || '', c: null };
   if (h.get('c')) { try { const b = h.get('c').replace(/-/g, '+').replace(/_/g, '/'); o.c = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4))))); if (o.c && o.c.t) o.t = o.c.t; if (o.c && o.c.m) o.m = o.c.m; if (o.c && o.c.p) o.p = o.c.p; } catch (_) { o.c = null; } }
   if (location.hash) try { history.replaceState(null, '', location.pathname + location.search); } catch (_) {}
@@ -32,53 +31,35 @@ function autoLogin() { let a = null; try { a = JSON.parse(localStorage.getItem('
   if (LINK.c && LINK.c.l && LINK.c.s) { const c = LINK.c; LINK.c = null; showGate('<h1>Abrindo o seu treinamento…</h1><p class="msg"></p>');
     API.entrar(c.l, c.s).catch(() => { telaLogin(true); const m = $('#lm'); if (m) m.value = c.l; gmsg('Este link já foi usado (a senha provisória já foi trocada). Entre com o seu login e a senha que você criou. Esqueceu? Fale com o RH.', true); }); return true; }
   if (!a || !a.l || !a.s || Date.now() - a.t > 10 * 60 * 1000) return false; try { sessionStorage.setItem('alunoAutoOk', '1'); } catch (_) {} showGate('<h1>Abrindo os seus treinamentos…</h1><p class="msg"></p>'); API.entrar(a.l, a.s).catch(er => { telaLogin(true); gmsg(er.message || 'Não foi possível entrar.', true); }); return true; }
-/* primeiro acesso pelo link único (#primeiro): matrícula + CPF e, em seguida, a pessoa cria a própria senha. O CPF é só a senha provisória da conta: depois da troca não abre mais.
-   A mensagem de erro é sempre a mesma, para não revelar qual dos dois está errado nem quem tem acesso; o Firebase bloqueia por um tempo quem erra muitas vezes. */
-const PRI = { n: 0, ate: 0 };
-function telaPrimeiro() {
-  showGate(`<h1>Primeiro acesso</h1><p class="gsub">Digite a sua matrícula e o seu CPF. Em seguida você cria a sua senha.</p>
-    <form id="pf"><label for="pm">Matrícula</label><input id="pm" inputmode="numeric" autocomplete="off" required>
-    <p class="note" style="margin:4px 0 0">Use a matrícula da ArcelorMittal (8 números). Ainda não tem? Use o seu código da folha da Previne (3 ou 4 números).</p>
-    <label for="pc">CPF</label><input id="pc" inputmode="numeric" autocomplete="off" maxlength="14" required>
-    <button class="btn primary" type="submit">Continuar</button></form><p class="msg"></p>
-    <button class="link" id="pl" type="button">Já criei a minha senha</button>`);
-  $('#pl').onclick = () => { PRIMEIRO = false; telaLogin(true); };
-  $('#pf').onsubmit = async e => { e.preventDefault(); const b = $('#pf .btn'), cpf = $('#pc').value.replace(/\D/g, '');
-    if (cpf.length !== 11) return gmsg('O CPF tem 11 números. Confira e tente de novo.', true);
-    if (Date.now() < PRI.ate) return gmsg('Muitas tentativas. Aguarde alguns minutos ou fale com o RH.', true);
-    b.disabled = true; gmsg('Conferindo…');
-    try { await API.entrar($('#pm').value.trim(), cpf); PRIMEIRO = false; }
-    catch (er) { b.disabled = false; if (++PRI.n >= 5) { PRI.n = 0; PRI.ate = Date.now() + 5 * 60 * 1000; }
-      gmsg(/internet|Muitas tentativas/.test(er.message || '') ? er.message : 'Não foi possível entrar com esses dados. Confira a matrícula e o CPF. Se você já criou a sua senha, toque em “Já criei a minha senha”. Se continuar, fale com o RH.', true); } };
-}
+/* uma tela só para todos: CPF (ou matrícula) e senha. Na primeira vez a senha são os 5 primeiros números do CPF e, em seguida, a pessoa é obrigada a criar a dela.
+   Quem já criou a senha entra com a dela. O Firebase bloqueia por um tempo quem erra muitas vezes. */
 function telaLogin(semAuto) {
   if (!semAuto && autoLogin()) return;
-  if (PRIMEIRO) return telaPrimeiro();
-  showGate(`<h1>Meus treinamentos</h1><p class="gsub">Entre com a sua matrícula e a senha.</p>
-    <form id="lf"><label for="lm">Matrícula</label><input id="lm" inputmode="text" autocomplete="username" required>
+  showGate(`<h1>Meus treinamentos</h1><p class="gsub">Entre com o seu CPF e a sua senha.</p>
+    <p class="dica"><b>Primeira vez aqui?</b> A senha são os <b>5 primeiros números do seu CPF</b>. Em seguida você cria a sua.</p>
+    <form id="lf"><label for="lm">CPF (ou matrícula)</label><input id="lm" inputmode="numeric" autocomplete="username" maxlength="20" required>
     <label for="ls">Senha</label><input id="ls" type="password" autocomplete="current-password" required>
     <button class="btn primary" type="submit">Entrar</button></form>
-    <p class="msg"></p><button class="btn ghost" id="lp" type="button">Primeiro acesso: criar a minha senha</button>
-    <p class="note" style="margin-top:12px">Esqueceu a senha? Peça ao RH ou ao técnico de segurança uma senha nova.</p>`);
-  $('#lp').onclick = telaPrimeiro;
-  $('#lf').onsubmit = async e => { e.preventDefault(); gmsg('Entrando…'); try { await API.entrar($('#lm').value.trim(), $('#ls').value); } catch (er) { gmsg(er.message || 'Não foi possível entrar.', true); } };
+    <p class="msg"></p>
+    <p class="note" style="margin-top:12px">Esqueceu a senha que criou? Fale com o RH ou com o técnico de segurança.</p>`);
+  $('#lf').onsubmit = async e => { e.preventDefault(); const b = $('#lf .btn'); b.disabled = true; gmsg('Entrando…'); try { await API.entrar($('#lm').value.trim(), $('#ls').value); } catch (er) { b.disabled = false; gmsg(er.message || 'Não foi possível entrar.', true); } };
 }
 function telaTrocar() {
-  showGate(`<h1>Crie a sua senha</h1><p class="gsub">Primeiro acesso: crie uma senha só sua (mínimo 6 caracteres). Ela vale a partir de agora: a matrícula com o CPF não abre mais o seu acesso.</p>
-    <form id="tf">${API.temSenhaAtual() ? '' : '<label for="t0">Senha provisória que o RH passou (no primeiro acesso, o seu CPF só com números)</label><input id="t0" type="password" autocomplete="current-password" required>'}<label for="t1">Nova senha</label><input id="t1" type="password" autocomplete="new-password" minlength="6" required>
+  showGate(`<h1>Crie a sua senha</h1><p class="gsub">Crie uma senha só sua, com 6 ou mais letras ou números. A partir de agora só ela abre o seu acesso: os números do CPF não abrem mais.</p>
+    <form id="tf">${API.temSenhaAtual() ? '' : '<label for="t0">Senha com que você entrou agora (os 5 primeiros números do CPF ou a que o RH passou)</label><input id="t0" type="password" autocomplete="current-password" required>'}<label for="t1">Nova senha</label><input id="t1" type="password" autocomplete="new-password" minlength="6" required>
     <label for="t2">Repita a nova senha</label><input id="t2" type="password" autocomplete="new-password" minlength="6" required>
     <button class="btn primary" type="submit">Salvar senha</button></form><p class="msg"></p>`);
   $('#tf').onsubmit = async e => { e.preventDefault(); const a = $('#t1').value, b = $('#t2').value;
     if (a.length < 6) return gmsg('Use pelo menos 6 caracteres.', true); if (a !== b) return gmsg('As senhas não são iguais.', true); if (/^\d{6}$/.test(a) && new Set(a).size < 3) return gmsg('Senha fácil demais. Escolha outra.', true);
     if (API.senhaRepetida(a, $('#t0') ? $('#t0').value : '') || a === str(A.perfil.login)) return gmsg('Não use o CPF, a matrícula nem a senha provisória. Escolha uma senha só sua.', true);
-    gmsg('Salvando…'); try { await API.trocarSenha(a, A.uid, $('#t0') ? $('#t0').value : ''); A.perfil.trocarSenha = false; gate.hidden = true; carregar(); } catch (er) { gmsg(er.message, true); } };
+    gmsg('Salvando…'); try { await API.trocarSenha(a, A.uid, $('#t0') ? $('#t0').value : '', A.perfil.funcionarioId); A.perfil.trocarSenha = false; A.pedirFoto = true; gate.hidden = true; carregar(); } catch (er) { gmsg(er.message, true); } };
 }
 function telaBloq(t) { showGate(`<h1>Acesso não liberado</h1><p class="gsub">${t}</p><button class="btn ghost" id="bo" type="button">Sair</button>`); $('#bo').onclick = () => API.sair(); }
 $('#out').onclick = () => { if ($('#out').dataset.a) { API.sair(); return; } $('#out').dataset.a = 1; $('#out').textContent = 'Tocar de novo'; setTimeout(() => { delete $('#out').dataset.a; $('#out').textContent = 'Sair'; }, 3000); };
 
 function iniciar() {
   API.onUser(async u => {
-    pararTimer(); app.innerHTML = '';
+    pararTimer(); app.innerHTML = ''; A.semFoto = undefined; A.pedirFoto = false;
     if (!u) { $('#out').hidden = true; return telaLogin(); }
     if (LINK.c && LINK.c.l) { API.sair(); return; }
     if (!u.perfil) return telaBloq(u.erro || 'Seu acesso não foi encontrado. Fale com o RH.');
@@ -101,6 +82,10 @@ async function carregar(depois) {
     for (const m of mats) if (!A.cursos[m.cursoId]) A.cursos[m.cursoId] = await API.curso(m.cursoId);
     if (A.emp.nome) $('#emp').textContent = A.emp.nome;
     if (/^data:image\/(png|jpeg);base64,/.test(str(A.emp.logo))) { const l = $('#logo'); l.classList.add('img'); l.innerHTML = `<img src="${A.emp.logo}" alt="Logo">`; }
+    /* pede a foto a todos os ativos, também a quem já tem uma antiga (quem está em admissão já manda a selfie no link da contratação).
+       Quem criou a senha antes vê o pedido uma vez neste aparelho; depois fica só o aviso no início. */
+    if (A.semFoto === undefined) { A.semFoto = A.f.ativo !== false && A.f.id ? await API.pedeFoto(fid) || '' : ''; const nova = A.pedirFoto, k = 'fotoPedida_' + A.uid; let ja = false; try { ja = !!localStorage.getItem(k); localStorage.setItem(k, '1'); } catch (_) {}
+      if (A.semFoto && (nova || !ja)) return telaFoto(nova); }
     (depois || home)();
   } catch (e) { app.innerHTML = `<div class="card"><p>Não foi possível carregar: ${esc(API.errPt ? API.errPt(e) : e.message)}</p><button class="btn primary" onclick="location.reload()">Tentar de novo</button></div>`; }
 }
@@ -124,12 +109,14 @@ function home() {
   const val = r => !r.validade ? '<span class="badge b-mut">Sem validade</span>' : r.validade < hoje() ? `<span class="badge b-bad">Vencido ${fmtD(r.validade)}</span>` : `<span class="badge b-ok">Válido até ${fmtD(r.validade)}</span>`;
   const tAss = treinosParaAssinar();
   app.innerHTML = `<h1>Olá, ${esc(str(A.f.nome || A.perfil.nome).split(' ')[0])}</h1><p class="note" style="margin:0">${esc([A.f.matricula, A.f.funcao].filter(Boolean).join(' · '))}</p>
+    ${A.semFoto ? '<div class="card" style="border-color:var(--warn,#f2a900)"><b>📷 ' + (A.semFoto === 'outra' ? 'Tire outra foto' : 'Falta a sua foto') + '</b><p class="note" style="margin:4px 0 8px">' + (A.semFoto === 'outra' ? 'A que você mandou não serviu. ' : '') + 'Ela vai para o seu cadastro e para a sua etiqueta de bloqueio e, depois, vai servir para o ponto por foto.</p><button class="btn primary" style="margin:4px 0" id="h-foto" type="button">Tirar a foto</button></div>' : ''}
     ${tAss.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>✍️ Treinamento para assinar</b><p class="note" style="margin:4px 0 8px">Leia o conteúdo e assine a lista de presença e o certificado.</p>${tAss.map(r => `<button class="btn primary" style="margin:4px 0" data-tr="${esc(r.id)}">${esc(r.norma || r.tipoNome)} · ${fmtD(r.termino)}</button>`).join('')}</div>` : ''}
     ${(() => { const pa = cursos.filter(precisaAssinar); return pa.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>✍️ Certificado para assinar</b><p class="note" style="margin:4px 0 8px">Você concluiu ${pa.length > 1 ? pa.length + ' cursos' : 'um curso'} e falta assinar o certificado.</p>${pa.map(m => `<button class="btn primary" style="margin:4px 0" data-ac="${esc(m.id)}">Assinar · ${esc(cursoInfo(m).c.nome)}</button>`).join('')}</div>` : ''; })()}<h3>Cursos</h3>${cursos.length ? cursos.map(m => { const { c, n, ok } = cursoInfo(m); const st = m.concluidoEm ? (c.pratica && !m.praticaOk ? '<span class="badge b-info">Falta a prática presencial</span>' : !m.assinCert ? '<span class="badge b-warn">Falta assinar o certificado</span>' : '<span class="badge b-ok">Concluído</span>') : m.prazo && m.prazo < hoje() ? `<span class="badge b-bad">Prazo vencido ${fmtD(m.prazo)}</span>` : m.prazo ? `<span class="badge b-warn">Até ${fmtD(m.prazo)}</span>` : '';
       return `<button class="item" data-c="${esc(m.id)}"><div class="ico">🎓</div><div class="main"><div class="t1">${esc(c.nome)}</div><div class="t2">${ok} de ${n} módulo(s) ${st}</div><div class="bar"><i style="width:${n ? Math.round(ok / n * 100) : 0}%"></i></div></div></button>`; }).join('') : '<div class="empty">Nenhum curso liberado para você.</div>'}
     <h3>Padrões e checklists para assinar (${pend.length})</h3>${pend.length ? pend.map(x => `<button class="item" data-p="${esc(x.p.id)}"><div class="ico">${x.p.tipo === 'checklist' ? '✅' : '📄'}</div><div class="main"><div class="t1">${esc(x.p.codigo)} · ${esc(x.p.titulo)}</div><div class="t2">${x.p.tipo === 'checklist' ? 'Checklist · ' : ''}Revisão ${esc(x.p.rev)} ${x.st === 'rev' ? '<span class="badge b-warn">Revisão nova</span>' : x.st === 'recicl' ? '<span class="badge b-warn">Reciclagem</span>' : '<span class="badge b-bad">Pendente</span>'}</div></div></button>`).join('') : '<div class="empty">Nada pendente. 👍</div>'}
     ${P.filter(x => x.st === 'ok').length ? `<h3>Padrões e checklists assinados</h3>${P.filter(x => x.st === 'ok').map(x => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(x.p.codigo)} · ${esc(x.p.titulo)}</div><div class="t2">Revisão ${esc(x.p.rev)} · assinado em ${fmtD(x.r.data)}</div></div><span class="badge b-ok">OK</span></div>`).join('')}` : ''}
     <h3>Meus treinamentos</h3>${Object.values(ult).length || A.ext.length ? Object.values(ult).map(r => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(r.norma || r.tipoNome)}</div><div class="t2">${esc(r.tipoNome)} · ${fmtD(r.termino)}</div></div>${val(r)}</div>`).join('') + A.ext.map(r => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(r.tipo)}</div><div class="t2">${esc(r.entidade || '')} · ${fmtD(r.termino)}</div></div>${val(r)}</div>`).join('') : '<div class="empty">Nenhum treinamento registrado.</div>'}`;
+  if ($('#h-foto')) $('#h-foto').onclick = () => telaFoto(false);
   $$('#app [data-c]').forEach(b => b.onclick = () => abrirCurso(b.dataset.c));
   $$('#app [data-ac]').forEach(b => b.onclick = () => assinarCert(b.dataset.ac));
   $$('#app [data-tr]').forEach(b => b.onclick = () => abrirTreino(b.dataset.tr));
@@ -140,6 +127,53 @@ function home() {
     if (k === 'p') { const x = P.find(y => y.p.id === id); if (x && x.st !== 'ok') return abrirPadrao(id); if (x) toast('Você já assinou este padrão. Obrigado!', 'ok'); else toast('Este padrão não está liberado para você. Fale com o RH.', 'bad'); }
     else toast('Este treinamento não está no seu cadastro. Fale com o RH.', 'bad'); }
   $$('#app [data-p]').forEach(b => b.onclick = () => abrirPadrao(b.dataset.p));
+}
+
+/* ---------- foto da pessoa: serve para o cadastro, a etiqueta e, depois, o ponto por foto. Câmera da frente; o app escolhe o quadro mais nítido, confere (rosto.js) e recusa foto escura,
+   tremida, sem rosto, de lado, cortada ou com mais gente. Depois de 3 recusas dá para enviar assim mesmo (quem revisa decide). Se a câmera falhar ou a pessoa deixar para depois, segue para os cursos. ---------- */
+const RUIM = { escura: 'A foto ficou escura. Vá para um lugar mais claro, com a luz de frente para você.', clara: 'A foto ficou clara demais. Saia do sol forte ou da frente da lâmpada.', tremida: 'A foto ficou tremida ou embaçada. Limpe a lente, segure firme e tire outra.',
+  sem: 'Não encontrei o seu rosto. Fique de frente, sem capacete, boné, óculos escuros ou máscara.', outros: 'Apareceu mais de uma pessoa. Tire a foto sozinho.', cortado: 'O seu rosto saiu cortado. Afaste um pouco e deixe o rosto inteiro dentro do desenho.', longe: 'O rosto ficou longe. Chegue mais perto.', lado: 'O rosto ficou virado. Olhe de frente para a câmera, com a cabeça reta.' };
+function telaFoto(primeira) {
+  let st = null, foto = '', ruins = 0, vez = 0; const parar = () => { if (st) st.getTracks().forEach(t => t.stop()); st = null; };
+  const sair = () => { vez++; parar(); document.removeEventListener('visibilitychange', volta); gate.hidden = true; home(); };
+  const volta = () => { if (document.visibilityState === 'hidden') parar(); else if (!foto && !gate.hidden) camera(); };
+  showGate(`<h1>${primeira ? 'Agora, a sua foto' : 'A sua foto'}</h1><p class="gsub">${A.semFoto === 'outra' ? 'A foto que você mandou não serviu. Tire outra, por favor. ' : ''}Ela vai para o seu cadastro e para a sua etiqueta de bloqueio e, depois, vai servir para o <b>ponto por foto</b>. Capriche!</p>
+    <div class="fbox" id="fq"><video id="fv" playsinline muted autoplay></video><img id="fi" alt="Sua foto" hidden><i class="foval" id="fo"></i></div>
+    <p class="note" id="fd" style="margin:8px 0 0">Encha o desenho com o rosto, de frente, em lugar claro, sem capacete, boné, óculos escuros ou máscara.</p>
+    <p class="msg"></p><button class="btn primary" id="fb" type="button" disabled>Tirar foto</button>
+    <label class="btn ghost" id="fl" hidden>Abrir a câmera do celular<input id="fa" type="file" accept="image/*" capture="user" hidden></label>
+    <button class="btn accent" id="fu" type="button" hidden>Usar esta foto</button><button class="btn ghost" id="fr" type="button" hidden>Tirar outra</button>
+    <button class="link" id="fp" type="button">Fazer depois</button>`);
+  const v = $('#fv'); const ver = (id, on) => { $(id).hidden = !on; }; if (window.ROSTO) ROSTO.carregar();
+  const modo = (tem, ruim) => { ver('#fv', !tem); ver('#fo', !tem); ver('#fi', tem); ver('#fu', tem && (!ruim || ruins >= 3)); $('#fu').textContent = ruim ? 'Enviar assim mesmo' : 'Usar esta foto'; $('#fu').className = 'btn ' + (ruim ? 'ghost' : 'accent'); ver('#fr', tem); $('#fr').className = 'btn ' + (ruim ? 'primary' : 'ghost'); ver('#fb', !tem && !!st); ver('#fl', !tem && !st); ver('#fd', !tem); };
+  async function camera() {
+    try { if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw 0; parar();
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1440 }, height: { ideal: 1440 } }, audio: false });
+      if (gate.hidden || !v.isConnected) { s.getTracks().forEach(t => t.stop()); return; }
+      st = s; v.srcObject = st; await v.play().catch(() => {}); ver('#fq', true); modo(false); $('#fb').disabled = false; gmsg('');
+    } catch (e) { parar(); ver('#fq', false); modo(false); gmsg('A câmera não abriu aqui. Toque em “Abrir a câmera do celular” ou deixe para depois.', true); }
+  }
+  const quadro = (o, w, h) => { const k = Math.min(1, 1600 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(o, 0, 0, c.width, c.height); return c; };
+  /* corta em volta do rosto (o rosto ocupa quase metade da largura), no formato 4x5 da etiqueta; até 720x900 e menos de 200 mil caracteres, que é o limite do banco */
+  function cortar(c, b) {
+    let w = Math.min(c.width, c.height * .8); if (b) w = Math.min(w, Math.max(b.width, b.height * .9) * 2.1); const h = w * 1.25, cx = b ? b.x + b.width / 2 : c.width / 2, cy = b ? b.y + b.height * .47 : c.height / 2;
+    const x = Math.max(0, Math.min(c.width - w, cx - w / 2)), y = Math.max(0, Math.min(c.height - h, cy - h * .48));
+    for (const [L, q] of [[720, .9], [720, .84], [720, .76], [640, .8], [560, .78], [416, .7], [416, .5]]) { const W = Math.round(Math.min(L, Math.max(416, w))), d = document.createElement('canvas'); d.width = W; d.height = Math.round(W * 1.25); const g = d.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, x, y, w, h, 0, 0, d.width, d.height); const u = d.toDataURL('image/jpeg', q); if (u.length < 195000) return u; }
+    throw new Error('grande');
+  }
+  async function conferir(c) {
+    const eu = ++vez; parar(); foto = '-'; ver('#fb', false); ver('#fl', false); gmsg('Conferindo a foto…'); const r = window.ROSTO ? await ROSTO.analisar(c).catch(() => null) : null; if (eu !== vez || gate.hidden) return;
+    foto = cortar(c, r && r.caixa); const ruim = (r && r.problema) || ''; if (ruim) ruins++; $('#fi').src = foto; ver('#fq', true); modo(true, ruim); gmsg(ruim ? RUIM[ruim] : 'Boa! Se o rosto estiver nítido, use esta foto.', !!ruim);
+  }
+  $('#fb').onclick = async () => { if (!v.videoWidth) return; $('#fb').disabled = true; gmsg('Fique parado…'); let m = null, mn = -1;
+    for (let i = 0; i < 4 && st; i++) { const c = quadro(v, v.videoWidth, v.videoHeight), n = window.ROSTO ? ROSTO.nitidez(c) : i; if (n > mn) { m = c; mn = n; } await new Promise(k => setTimeout(k, 130)); }
+    if (m && !gate.hidden) conferir(m); };
+  $('#fa').onchange = async e => { const a = e.target.files[0]; if (!a) return; const u = URL.createObjectURL(a);
+    try { const i = await new Promise((ok, er) => { const m = new Image(); m.onload = () => ok(m); m.onerror = er; m.src = u; }); await conferir(quadro(i, i.naturalWidth, i.naturalHeight)); } catch (_) { foto = ''; modo(false); gmsg('Não consegui abrir esta imagem. Tente tirar outra.', true); } finally { URL.revokeObjectURL(u); if ($('#fa')) $('#fa').value = ''; } };
+  $('#fr').onclick = () => { foto = ''; camera(); };
+  $('#fu').onclick = async () => { const b = $('#fu'); b.disabled = true; gmsg('Enviando…'); const lim = new Promise((_, j) => setTimeout(() => j(0), 40000));
+    try { await Promise.race([API.salvarFoto(A.f.id, foto), lim]); A.semFoto = ''; sair(); toast('Foto enviada. Obrigado!', 'ok'); } catch (_) { b.disabled = false; gmsg('Não foi possível enviar agora. Tente de novo ou deixe para depois.', true); } };
+  $('#fp').onclick = sair; document.addEventListener('visibilitychange', volta); camera();
 }
 
 /* ---------- tempo de estudo (conta só com a tela aberta e visível) ---------- */

@@ -1,6 +1,8 @@
 /* Carteirinhas: etiqueta de bloqueio (modelo da pasta "9. ETIQUETA DE BLOQUEIO": frente e verso para dobrar) e CRC da ArcelorMittal
    (a Previne não emite a CRC: só guarda a imagem de cada funcionário e imprime várias numa folha, no tamanho de cartão).
-   Dados: cart/{funcionarioId} = { foto, matTag (só quando difere do cadastro), funcaoTag (idem), crc: { frente, verso, numero, validade } }, cart_cfg/geral = { telefone }. */
+   Dados: cart/{funcionarioId} = { foto, matTag (só quando difere do cadastro), funcaoTag (idem), crc: { frente, verso, numero, validade } }, cart_cfg/geral = { telefone }.
+   cart_nova/{funcionarioId} = foto que a própria pessoa tirou no EAD { foto, situacao: nova | usada | recusada, em }; só entra na etiqueta (reduzida) com o "Usar a nova". A grande fica aqui, intacta, para o ponto por foto.
+   cart_ant/{funcionarioId_hora} = foto que saiu da etiqueta quando a nova entrou; não se apaga (cart.fotoAnt aponta para a última). */
 "use strict";
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -12,7 +14,8 @@ let tt; const toast = (t, k) => { const e = $('#toast'); e.textContent = t; e.cl
 const sheet = h => { $('#sheet').innerHTML = h; $('#modal').hidden = false; };
 const fechar = () => { $('#modal').hidden = true; $('#sheet').innerHTML = ''; render(); };
 
-const D = { func: [], cart: {}, tel: '(24) 98855-7273', logo: '' };
+const NMAX = 24; /* fotos novas carregadas por vez: ao decidir uma, entra a próxima */
+const D = { func: [], cart: {}, nova: {}, tel: '(24) 98855-7273', logo: '' };
 const V = { tab: 'etq', busca: '', sel: new Set(), copias: 2, filtro: '' };
 let db = null, PODE = false;
 /* ativos + quem está em admissão (a etiqueta precisa estar pronta para o 1º dia) */
@@ -35,6 +38,18 @@ const dataAdm = f => str(f.admissao).slice(0, 10);
 const novo = f => emAdm(f) || (dataAdm(f) && (Date.now() - new Date(dataAdm(f) + 'T12:00:00').getTime()) / 864e5 <= NOVO_DIAS);
 const funcaoTag = f => C(f.id).funcaoTag || str(f.funcao);
 const nomeTag = f => str(f.nome).trim().toUpperCase();
+
+/* ---------- foto nova tirada no EAD: a antiga vai para cart_ant na mesma gravação, então nenhuma troca perde foto ---------- */
+const eu = () => { const F = window.__FB || {}; return str(F.nome || F.email); };
+function guardaAtual(tx, fid, c) { if (!c.foto) return ''; const id = fid + '_' + Date.now(); tx.set(db.doc('cart_ant/' + id), { funcionarioId: fid, foto: c.foto, fotoOrigem: str(c.fotoOrigem), guardadaEm: new Date().toISOString(), por: eu() }); return id; }
+/* a etiqueta leva a foto reduzida (a grande pesaria na lista) */
+const pequena = async u => { const i = await carregarImg(u), c = document.createElement('canvas'), k = Math.min(1, 520 / Math.max(i.width, i.height)); c.width = Math.round(i.width * k); c.height = Math.round(i.height * k); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(i, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .85); };
+const usarNova = async fid => { const vista = (D.nova[fid] || {}).foto; if (!vista) throw { message: 'Essa foto já foi decidida.' }; const peq = await pequena(vista); return db.runTransaction(async tx => { const rc = db.doc('cart/' + fid), rn = db.doc('cart_nova/' + fid), c = await tx.get(rc), n = await tx.get(rn); if (!n.exists || n.data().situacao !== 'nova' || n.data().foto !== vista) throw { message: 'Essa foto já foi decidida.' };
+  const x = c.exists ? c.data() : {}, ant = guardaAtual(tx, fid, x), em = new Date().toISOString();
+  tx.set(rc, Object.assign({ foto: peq, fotoRevisar: false, fotoRecusada: false, fotoOrigem: 'ead', fotoConferidaEm: em, atualizadoEm: em }, ant ? { fotoAnt: ant } : {}), { merge: true }); tx.update(rn, { situacao: 'usada', revisadoPor: eu(), revisadoEm: em }); }); };
+const pedirOutra = fid => db.doc('cart_nova/' + fid).update({ situacao: 'recusada', revisadoPor: eu(), revisadoEm: new Date().toISOString() });
+const voltarAnt = fid => db.runTransaction(async tx => { const rc = db.doc('cart/' + fid), c = await tx.get(rc), x = c.exists ? c.data() : {}; if (!x.fotoAnt) throw { message: 'Não há foto anterior.' }; const a = await tx.get(db.doc('cart_ant/' + x.fotoAnt)); if (!a.exists) throw { message: 'Não há foto anterior.' };
+  const ant = guardaAtual(tx, fid, x); tx.set(rc, { foto: a.data().foto, fotoOrigem: str(a.data().fotoOrigem), fotoRevisar: false, fotoAnt: ant, atualizadoEm: new Date().toISOString() }, { merge: true }); });
 
 /* ---------- imagens ---------- */
 function reduzir(file, max, q) {
@@ -149,13 +164,17 @@ function render() {
         : crc.frente ? `CRC${crc.numero ? ' nº ' + esc(crc.numero) : ''}${crc.validade ? ' · validade ' + fmtD(crc.validade) : ''}${venc ? ' · <b style="color:var(--bad)">vencida</b>' : ''}${crc.verso ? ' · frente e verso' : ''}` : '<span style="color:var(--bad)">sem CRC guardada</span>'}</span></span>
       ${PODE ? `<button class="btn sm ghost" data-edit="${esc(f.id)}" type="button">${etq ? 'Foto e dados' : 'Guardar CRC'}</button>` : ''}</label>`; };
   const nSel = [...V.sel].filter(id => L.some(f => f.id === id)).length;
-  const aRev = ativos().filter(f => C(f.id).foto && C(f.id).fotoRevisar).length;
+  const nv = L => L.filter(f => D.nova[f.id]); const aRev = ativos().filter(f => C(f.id).foto && C(f.id).fotoRevisar && !D.nova[f.id]).length + nv(ativos()).length, mais = Object.keys(D.nova).length >= NMAX ? '+' : '';
   if (etq && V.rev) {
-    const R = L.filter(f => C(f.id).foto).sort((a, b) => (C(b.id).fotoRevisar ? 1 : 0) - (C(a.id).fotoRevisar ? 1 : 0) || norm(a.nome).localeCompare(norm(b.nome)));
-    $('#body').innerHTML = `<div class="card"><div class="ct">Revisar fotos</div><p class="cs">Fotos achadas automaticamente nas pastas do Drive. Confira se é a pessoa: <b>Certa</b> confirma, <b>Não é ela</b> tira a foto (a etiqueta sai com o espaço em branco) e <b>Trocar</b> deixa enviar outra. Faltam revisar: <b>${aRev}</b>.</p>
+    const N = nv(L), R = L.filter(f => C(f.id).foto && !D.nova[f.id]).sort((a, b) => (C(b.id).fotoRevisar ? 1 : 0) - (C(a.id).fotoRevisar ? 1 : 0) || norm(a.nome).localeCompare(norm(b.nome)));
+    $('#body').innerHTML = `<div class="card"><div class="ct">Revisar fotos</div><p class="cs">Fotos achadas automaticamente nas pastas do Drive. Confira se é a pessoa: <b>Certa</b> confirma, <b>Não é ela</b> tira a foto (a etiqueta sai com o espaço em branco) e <b>Trocar</b> deixa enviar outra. Faltam revisar: <b>${aRev}${mais}</b>.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="busca" placeholder="Buscar nome" value="${esc(V.busca)}" style="flex:1;min-width:180px;padding:9px;border:1px solid #cfd4dc;border-radius:8px"><button class="btn sm ghost" data-rev type="button">Voltar à lista</button></div></div>
+      ${N.length ? `<div class="card"><div class="ct">Fotos novas, tiradas no EAD (${N.length})</div><p class="cs"><b>Usar a nova</b> põe a foto na etiqueta e guarda a antiga. <b>Pedir outra</b> deixa a etiqueta como está, e a pessoa vê o pedido no EAD.</p></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;margin-bottom:14px">${N.map(f => { const c = C(f.id), q = (src, t) => `<div style="flex:1;font-size:11px;color:var(--muted)">${src ? `<img src="${esc(src)}" style="width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:8px;display:block">` : '<div style="width:100%;aspect-ratio:4/5;border:1px dashed #bbb;border-radius:8px;display:grid;place-items:center">sem foto</div>'}<div style="margin-top:3px">${t}</div></div>`;
+        return `<div class="card" style="margin:0;padding:10px;text-align:center;border:2px solid #eab308"><div style="display:flex;gap:8px">${q(c.foto, 'Hoje na etiqueta')}${q(D.nova[f.id].foto, 'Nova')}</div><div style="font-size:13px;margin:6px 0"><b>${esc(f.nome)}</b></div>
+        ${PODE ? `<div style="display:flex;gap:4px;justify-content:center;flex-wrap:wrap"><button class="btn sm primary" data-nusa="${esc(f.id)}" type="button">Usar a nova</button><button class="btn sm ghost" data-nout="${esc(f.id)}" type="button">Pedir outra</button></div>` : ''}</div>`; }).join('')}</div>` : ''}
       <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">${R.map(f => { const c = C(f.id); return `<div class="card" style="margin:0;padding:10px;text-align:center;${c.fotoRevisar ? 'border:2px solid #eab308' : ''}">
-        <img src="${c.foto}" style="width:130px;height:165px;object-fit:cover;border-radius:8px"><div style="font-size:13px;margin:6px 0;min-height:34px"><b>${esc(f.nome)}</b></div>
+        <img src="${esc(c.foto)}" style="width:130px;height:165px;object-fit:cover;border-radius:8px"><div style="font-size:13px;margin:6px 0;min-height:34px"><b>${esc(f.nome)}</b></div>
         ${c.fotoRevisar ? '<div style="font-size:11px;color:#a16207;margin-bottom:6px">a revisar</div>' : '<div style="font-size:11px;color:#2e9e5b;margin-bottom:6px">conferida</div>'}
         ${PODE ? `<div style="display:flex;gap:4px;justify-content:center;flex-wrap:wrap"><button class="btn sm" data-fok="${esc(f.id)}" type="button">Certa</button><button class="btn sm ghost" data-fnao="${esc(f.id)}" type="button" style="color:var(--bad)">Não é ela</button><button class="btn sm ghost" data-edit="${esc(f.id)}" type="button">Trocar</button></div>` : ''}</div>`; }).join('') || '<p class="cs">Nenhuma foto.</p>'}</div>`;
     return;
@@ -168,7 +187,7 @@ function render() {
       <button class="btn sm ghost" data-todos type="button">${nSel && nSel === L.length ? 'Desmarcar todos' : 'Marcar todos'}</button>
       ${etq ? `<label style="font-size:13px">Cópias por pessoa <input id="copias" type="number" min="1" max="6" value="${V.copias}" style="width:54px;padding:6px;border:1px solid #cfd4dc;border-radius:8px"></label>` : ''}
       <button class="btn sm primary" data-pdf type="button" ${nSel ? '' : 'disabled'}>Gerar PDF (${nSel})</button>
-      ${etq ? `<button class="btn sm ${aRev ? 'warn' : 'ghost'}" data-rev type="button">Revisar fotos${aRev ? ' (' + aRev + ')' : ''}</button>` : ''}
+      ${etq ? `<button class="btn sm ${aRev ? 'warn' : 'ghost'}" data-rev type="button">Revisar fotos${aRev ? ' (' + aRev + mais + ')' : ''}</button>` : ''}
     </div>
     ${etq ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:13px;align-items:center">Matrícula: ${Object.entries(FILTROS).map(([k, [t, fn]]) => { const n = ativos().filter(fn).length; return `<button class="btn sm ${V.filtro === k ? 'primary' : 'ghost'}" data-filtro="${k}" type="button">${t} (${n})</button>`; }).join('')}${V.filtro ? '<button class="btn sm ghost" data-filtro="" type="button">Ver todos</button>' : ''}</div>` : ''}</div>
     <div class="card">${L.length ? L.map(linha).join('') : '<p class="cs">Nenhum funcionário ativo encontrado.</p>'}</div>`;
@@ -180,13 +199,14 @@ function editar(fid) {
   if (V.tab === 'etq') {
     sheet(`<div class="top"><h2>${esc(f.nome)}</h2><button class="btn sm ghost" id="m-x" type="button">Fechar</button></div>
       <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap"><div><div id="ed-fv" style="width:120px;height:160px;border:1px dashed #bbb;border-radius:8px;background:#fff center/cover no-repeat ${c.foto ? `url(${c.foto})` : ''}"></div>
-      <input type="file" id="ed-foto" accept="image/*" capture="user" style="margin-top:6px;max-width:200px"></div>
+      <input type="file" id="ed-foto" accept="image/*" capture="user" style="margin-top:6px;max-width:200px">${c.fotoAnt ? '<br><button class="btn sm ghost" id="ed-ant" type="button" style="margin-top:6px">Voltar à foto anterior</button>' : ''}</div>
       <div style="flex:1;min-width:200px"><label>Matrícula ArcelorMittal (cadastro)</label><input id="ed-am" inputmode="numeric" value="${esc(matAM(f))}" placeholder="70xxxxxx" style="${inp}">
       <p class="cs" style="margin-top:-4px">Matrícula da folha: <b>${esc(matFolha(f) || '—')}</b>${emAdm(f) ? ' (sai quando a admissão for concluída)' : ''}. A etiqueta usa a da ArcelorMittal; sem ela, a da folha.</p>
       <label>Outro número só na etiqueta (opcional)</label><input id="ed-mat" value="${esc(matManual(f))}" placeholder="deixe vazio para usar o do cadastro" style="${inp}">
       <label>Função na etiqueta</label><input id="ed-fun" value="${esc(funcaoTag(f))}" style="${inp}"><p class="cs">Mudar aqui só muda a etiqueta, não o cadastro do funcionário.</p></div></div>
       <button class="btn big primary" id="ed-ok" type="button">Salvar</button>`);
     let foto = c.foto || '';
+    if ($('#ed-ant')) $('#ed-ant').onclick = async () => { if (!confirm('Voltar à foto anterior de ' + f.nome + '? A de agora fica guardada.')) return; try { await voltarAnt(fid); toast('Foto anterior de volta.', 'ok'); fechar(); } catch (er) { toast((er && er.message) || 'Não foi possível trocar.', 'bad'); } };
     $('#ed-foto').onchange = async e => { const fl = e.target.files[0]; if (!fl) return; foto = await reduzir(fl, 520, 0.85); $('#ed-fv').style.backgroundImage = `url(${foto})`; };
     $('#ed-ok').onclick = async () => {
       const am = dig($('#ed-am').value), amAntes = matAM(f);
@@ -225,6 +245,8 @@ document.addEventListener('click', async e => {
     try { V.tab === 'etq' ? await pdfEtiquetas(L, Math.max(1, Math.min(6, +V.copias || 2))) : await pdfCrc(L); } catch (er) { console.error(er); toast('Não foi possível gerar o PDF.', 'bad'); }
     render(); return; }
   if (e.target.closest('[data-rev]')) { V.rev = !V.rev; render(); return; }
+  const nu = e.target.closest('[data-nusa]'), no = e.target.closest('[data-nout]');
+  if (nu || no) { const b = nu || no; b.disabled = true; try { await (nu ? usarNova(nu.dataset.nusa) : pedirOutra(no.dataset.nout)); toast(nu ? 'Foto nova na etiqueta. A antiga ficou guardada.' : 'Pedido feito: a pessoa vê no EAD.', 'ok'); } catch (er) { b.disabled = false; toast((er && er.message) || 'Não foi possível salvar.', 'bad'); } return; }
   const fo = e.target.closest('[data-fok]'), fn = e.target.closest('[data-fnao]');
   if (fo || fn) { const id = (fo || fn).dataset[fo ? 'fok' : 'fnao'];
     if (fn && !confirm('Tirar esta foto da etiqueta?')) return;
@@ -246,6 +268,7 @@ let tb; document.addEventListener('input', e => { if (e.target.id === 'busca') {
   db.doc('cart_cfg/geral').onSnapshot(s => { if (s.exists && s.data().telefone) { D.tel = s.data().telefone; render(); } }, () => {});
   db.cached('funcionarios', L => { D.func = L; render(); }, () => toast('Sem permissão para ver os funcionários.', 'bad'));
   db.collection('cart').onSnapshot(s => { D.cart = {}; s.docs.forEach(d => D.cart[d.id] = d.data()); render(); }, () => {});
+  db.collection('cart_nova').where('situacao', '==', 'nova').limit(NMAX).onSnapshot(s => { D.nova = {}; s.docs.forEach(d => D.nova[d.id] = d.data()); render(); }, () => {});
   /* quem veio da admissão e ainda não tem foto: puxa a foto de rosto enviada pelo candidato (só para quem tem acesso à admissão) */
   const puxarFotos = async () => { if (!window.ADM || !PODE) return; for (const f of D.func) { if (!f.admissaoId || C(f.id).foto || C(f.id).fotoRecusada || (f.ativo === false && !emAdm(f))) continue; try { const a = await db.doc('admissoes/' + f.admissaoId).get(); if (a.exists) await ADM.fotoCart(db, Object.assign({ funcionarioId: f.id }, a.data(), { id: a.id })); } catch (e) { return; } } };
   setTimeout(puxarFotos, 4000);
