@@ -2,7 +2,7 @@ name: "Teste da foto no primeiro acesso (rascunho)"
 on:
   push:
     branches: [ead-acesso]
-    paths: ['tools/ead-foto-teste.mjs', '.github/workflows/ead-foto-teste.yml']
+    paths: ['tools/ead-foto-teste.mjs', 'tools/ead-criar.mjs', '.github/workflows/ead-foto-teste.yml']
 permissions:
   contents: read
 jobs:
