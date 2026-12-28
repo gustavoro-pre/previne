@@ -34,4 +34,4 @@ jobs:
           cd tools
           npm init -y >/dev/null
           npm install googleapis@144 firebase-admin@12 pdfjs-dist@3.11.174 --no-audit --no-fund >/dev/null
-          case "$MODO" in sal_ler) node salario-ler.mjs ;; refs|lixeira|voltar) node drive-lixeira.mjs ;; *) node drive-migrar.mjs ;; esac
+          case "$MODO" in sal_ler) node salario-ler.mjs ;; org_*) node salario-org.mjs ;; refs|lixeira|voltar) node drive-lixeira.mjs ;; *) node drive-migrar.mjs ;; esac
