@@ -1,0 +1,36 @@
+name: "Atualizar o portal (relógio e datas das telas)"
+# Dispara as rotinas de leitura que passaram da hora (tools/relogio.mjs) e grava de quando é cada dado (tools/atualizacoes.mjs).
+# Começa por três caminhos, porque a agenda do GitHub atrasa: a própria agenda, o fim de qualquer outra rotina agendada e o disparo de fora (botão ou tarefa agendada).
+# Repositório público: não gasta os minutos do plano. Para pausar: Actions > este workflow > Disable workflow.
+on:
+  schedule:
+    - cron: '11,41 0-2,8-23 * * *'
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Portal RDO: lançamento diário (dia anterior, 4200 e 4300)", "Conta Azul - CONTA IA (Importações)", "Conta Azul - conciliação bancária", "Resumo diário (e-mail das 6h)", "Backup do banco do portal", "Roletas do Drive para a Medição", "Medição do portalRDO (Drive)", "Boletins de medição do Drive", "Importar extrato da folha e contracheques (Drive compartilhado → portal)"]
+    types: [completed]
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: atualizar
+  cancel-in-progress: false
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Disparar o que passou da hora
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/relogio.mjs
+      - name: Gravar de quando é cada dado
+        if: ${{ always() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null && node atualizacoes.mjs

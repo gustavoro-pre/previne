@@ -46,7 +46,7 @@ async function carregar() {
     if (D.folha) { D.folhaX = D.folha.filter(x => x.calc); D.folha = D.folha.filter(x => !x.calc); }
     if (typeof podeFolha === 'function' && podeFolha()) { try { const b = await db.doc('config/beneficios').get(); D.benef = b.exists ? b.data() : null; } catch (e) { D.benef = null; } }
     if (typeof absCarregar === 'function') { D.abs = await absCarregar(); try { const r = D.abs && await db.doc('config/regras').get(); D.regras = r && r.exists ? r.data() : null; } catch (e) { D.regras = null; } }
-    $('#ind-at').textContent = 'Atualizado ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    $('#ind-at').textContent = 'Tela aberta às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     render();
   } catch (e) { console.error("ind", e); $("#ind-body").innerHTML = `<div class="card">Não foi possível carregar. <button class="btn sm primary" onclick="carregar()">Tentar de novo</button></div>`; }
 }

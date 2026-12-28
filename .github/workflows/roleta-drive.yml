@@ -25,6 +25,7 @@ jobs:
         env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
           REFAZER: ${{ github.event.inputs.refazer }}
+          BUSCAR: 'nao'   # 'sim' = também importa a roleta que o RH salva na pasta dele (espera o ok do Gustavo)
         run: |
           cd tools
           npm init -y >/dev/null

@@ -281,3 +281,10 @@ Pedidos novos de 27/11 22h10:
   a do último apontamento da pessoa na OM; RESULTADO = nome fixo sim-auto-<mat>-<data>.json); config/rdo_auto (historico, manhasOkSeguidas). lancar=false: SÓ SIMULA;
   ligar o lançamento só depois de 3 manhãs sem erro E novo ok do Gustavo.
 
+## Feito em 28/12 — de quando é cada dado e relógio das atualizações (pedido do Gustavo 28/12)
+- `atual.js` (chamado pelo `fb.js`): faixa abaixo do cabeçalho em todas as telas, com a data de cada fonte; na página inicial, a lista inteira para admin, gestão e gerente. Tela ou aba nova: acrescentar em `T`; fonte nova: em `F` e em `tools/atualizacoes.mjs`.
+  O atraso é calculado no aparelho: se o robô parar, a tela avisa. Folha e contracheque só aparecem para quem vê salários.
+- `tools/atualizacoes.mjs` grava `cart_cfg/atualizacoes` (só datas), a cada rodada do `atualizar.yml`.
+- `tools/relogio.mjs`: dispara as rotinas de LEITURA que passaram da hora. Desde 23/12 a agenda do GitHub só dispara cada rotina umas 3 vezes por dia. Não dispara o que envia e-mail nem o que lança no Portal RDO ou no Conta Azul.
+- `tools/planilha.mjs`: abre planilha com prazo (o `bm-drive` travava num arquivo todo dia desde 01/12). `tools/slk.mjs`: lê a roleta em .slk, como o RH salva.
+- `roleta-drive.mjs` com `BUSCAR=sim` procura a roleta fora da pasta oficial. Desligado até o ok do Gustavo, porque acrescenta dias à lista de descontos do RH.
