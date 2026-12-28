@@ -204,7 +204,7 @@ async function pontoBox(f) {
 }
 async function tPonto() {
   PB().innerHTML = '<p class="note">Carregando turnos e atestados…</p>'; let R = {};
-  try { const q = await db.collection('rh_ponto').get(); q.docs.forEach(x => R[x.id] = x.data()); } catch (e) { PB().innerHTML = '<div class="empty">Seu usuário não tem acesso ao turno e aos atestados.</div>'; return; }
+  try { const q = await db.collection('rh_ponto').get(); q.docs.forEach(x => { if (x.id[0] !== '_') R[x.id] = x.data(); }); } catch (e) { PB().innerHTML = '<div class="empty">Seu usuário não tem acesso ao turno e aos atestados.</div>'; return; }
   if (V.pt !== 'ponto' || V.pes) return;
   const M = mesesAte(6), M12 = mesesAte(12);
   const L = daArea(D.func.filter(f => f.ativo !== false && !NAO_ADM.includes(f.situacao))).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt'));
