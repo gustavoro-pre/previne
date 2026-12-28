@@ -8,7 +8,7 @@ permissions:
 jobs:
   st:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
     steps:
