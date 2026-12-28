@@ -1,0 +1,21 @@
+name: "Cinco acessos antigos do EAD para o link único"
+on:
+  push:
+    branches: [ead-acesso]
+    paths: ['tools/ead-cinco.mjs', '.github/workflows/ead-cinco.yml']
+permissions:
+  contents: read
+concurrency: ead-criar
+jobs:
+  st:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      GRAVAR: 'nao'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && node ead-cinco.mjs
