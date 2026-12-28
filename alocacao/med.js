@@ -80,6 +80,7 @@ const MEDC = (() => {
     }
     return { fora, desc, n, L };
   }
+  const REF = /REFEITORIO|RESTAURANTE/; // Refeitório e Refeitório 2 (Resende), Restaurante Principal e Restaurante Aciaria (Barra Mansa)
   function roleta(linhas, almocoMin, R) {
     R = Object.assign({ almIni: 660, almFim: 840, tolAlm: 60, tolFora: 15 }, R || {});
     const hi = linhaCab(linhas, 'Cadastro', 'Data Acesso'); if (hi < 0) throw new Error('Não achei as colunas "Cadastro" e "Data Acesso" da roleta.');
@@ -93,14 +94,15 @@ const MEDC = (() => {
       const tipo = nk(r[c.tipo]); const p = P[pn] = P[pn] || { nome: s(r[c.nome]).trim(), ac: [], neg: {} };
       if (c.tipo >= 0 && tipo && !/^\d+$/.test(tipo) && tipo !== 'ACESSO PERMITIDO') { p.neg[d] = (p.neg[d] || 0) + 1; neg++; continue; }
       const loc = /\bBM\b/.test(nk(r[c.loc])) ? 'BM' : /\bRES\b|\bRS\b/.test(nk(r[c.loc])) ? 'RES' : '';
-      p.ac.push({ t: Date.parse(d + 'T00:00:00Z') / 6e4 + h, d, h, dir: s(r[c.dir]).trim().toUpperCase().slice(0, 1), loc });
+      p.ac.push({ t: Date.parse(d + 'T00:00:00Z') / 6e4 + h, d, h, dir: s(r[c.dir]).trim().toUpperCase().slice(0, 1), loc, ref: REF.test(nk(r[c.loc])) || undefined });
     }
     const out = {}; // pn -> { nome, dias: { 'AAAA-MM-DD': {e, s, h, loc, n, neg} } }
     for (const [pn, p] of Object.entries(P)) {
       p.ac.sort((a, b) => a.t - b.t); const J = []; let cur = null;
       for (const a of p.ac) { // nova jornada: mais de 16 h sem acesso, ou mais de 6 h depois de uma saída (ou de uma entrada seguida de outra entrada)
         const u = cur && cur[cur.length - 1]; const gap = u ? a.t - u.t : 1e9;
-        if (!cur || gap > 960 || (gap > 360 && (u.dir === 'S' || (u.dir === 'E' && a.dir === 'E')))) { cur = []; J.push(cur); } cur.push(a); }
+        // passagem no refeitório (coluna Descrição; Gustavo, 28/12) confirma que a pessoa está dentro: não abre jornada nova, até 16 h do início
+        if (!cur || gap > 960 || (a.ref && gap > 360 && a.t - cur[0].t > 960) || (gap > 360 && (u.dir === 'S' || (u.dir === 'E' && a.dir === 'E' && !a.ref)))) { cur = []; J.push(cur); } cur.push(a); }
       const dias = {};
       for (const j of J) {
         const d = j[0].d; const span = j[j.length - 1].t - j[0].t; const so1 = j.length === 1;
