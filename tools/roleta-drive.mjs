@@ -6,6 +6,7 @@ import admin from 'firebase-admin';
 import { google } from 'googleapis';
 import ExcelJS from 'exceljs';
 import fs from 'node:fs';
+import { lerSlk } from './slk.mjs';
 
 const sa = JSON.parse(process.env.FIREBASE_SA || '{}');
 if (!sa.project_id) { console.log('Segredo FIREBASE_SA não configurado.'); process.exit(0); }
@@ -15,6 +16,9 @@ const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, 
 const drive = google.drive({ version: 'v3', auth });
 const PASTA = process.env.PASTA || '14oxwsXYKm4qabkHuFI4XxqbsipnswhCp';
 const REFAZER = process.env.REFAZER === 'sim';
+const SIMULAR = process.env.SIMULAR === 'sim'; // lê e conta, sem gravar nada
+// procura também fora da pasta (o RH salva a roleta na pasta dele): só depois do sim do Gustavo
+const BUSCAR = SIMULAR || process.env.BUSCAR === 'sim';
 
 // núcleo da tela (sem DOM)
 const src = fs.readFileSync(new URL('../alocacao/med.js', import.meta.url), 'utf8');
@@ -34,7 +38,7 @@ async function filhos(id) {
 async function todos(id, acc = []) {
   for (const f of await filhos(id)) {
     if (f.mimeType === 'application/vnd.google-apps.folder') await todos(f.id, acc);
-    else if (/\.(xlsx|xls|csv)$/i.test(f.name) || f.mimeType === 'application/vnd.google-apps.spreadsheet') acc.push(f);
+    else if (/\.(xlsx|xls|csv|slk)$/i.test(f.name) || f.mimeType === 'application/vnd.google-apps.spreadsheet') acc.push(f);
   }
   return acc;
 }
@@ -46,6 +50,7 @@ async function linhas(f) {
   const r = await drive.files.get({ fileId: f.id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' });
   const buf = Buffer.from(r.data);
   if (/\.csv$/i.test(f.name)) return MEDC.csv(MEDC.decodificar(new Uint8Array(buf)));
+  if (/\.slk$/i.test(f.name)) return lerSlk(MEDC.decodificar(new Uint8Array(buf)));
   const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf); const out = [];
   for (const ws of wb.worksheets) ws.eachRow({ includeEmpty: false }, row => out.push(row.values.slice(1).map(c => c && typeof c === 'object' && !(c instanceof Date)
     ? (c.result !== undefined ? c.result : c.text !== undefined ? c.text : (c.richText ? c.richText.map(x => x.text).join('') : '')) : c)));
@@ -65,8 +70,19 @@ try {
   const ja = new Set(arqs.map(f => f.id));
   q.forEach(d => { const o = d.data(); if (!ja.has(d.id) && /\.(xlsx|xls|csv)$/i.test(o.arquivo || '')) arqs.push({ id: d.id, name: o.arquivo, mimeType: o.mime, modifiedTime: o.mod }); });
 } catch (e) {}
-console.log('Arquivos de roleta na pasta:', arqs.length);
-const novos = arqs.filter(f => feitos[f.id] !== f.modifiedTime);
+// roletas salvas em qualquer outra pasta que o robô enxerga (a do RH, por exemplo), pelo nome; quem decide se é roleta é o cabeçalho do arquivo
+const DESDE = '2026-12-05T00:00:00';
+if (BUSCAR) try {
+  const ja = new Set(arqs.map(f => f.id)); let pageToken; const N = [];
+  do { const r = await drive.files.list({ q: `(name contains 'ROLETA' or name contains 'PREVINE') and createdTime > '${DESDE}' and trashed = false and mimeType != 'application/vnd.google-apps.folder'`, pageSize: 1000, pageToken, fields: 'nextPageToken, files(id, name, mimeType, modifiedTime, size)', supportsAllDrives: true, includeItemsFromAllDrives: true });
+    N.push(...(r.data.files || [])); pageToken = r.data.nextPageToken; } while (pageToken);
+  // o nome da roleta traz ROLETA ou o período colado em PREVINE (PREVINE 201126 a 101226); os outros arquivos com PREVINE no nome ficam de fora
+  N.filter(f => !ja.has(f.id) && /\.(xlsx|xls|csv|slk)$/i.test(f.name) && (/roleta/i.test(f.name) || /previne\s*\d{4,}/i.test(f.name))).forEach(f => arqs.push(f));
+} catch (e) { console.log('busca fora da pasta falhou'); }
+// restos de planilha aberta (~$…, 165 bytes) não são roleta; a mais antiga entra primeiro, para a mais nova valer quando os períodos se cruzam
+for (let i = arqs.length - 1; i >= 0; i--) if (/^~\$/.test(arqs[i].name || '') || (arqs[i].size && +arqs[i].size < 1000)) arqs.splice(i, 1);
+console.log('Arquivos de roleta:', arqs.length);
+const novos = arqs.filter(f => feitos[f.id] !== f.modifiedTime).sort((a, b) => String(a.modifiedTime).localeCompare(String(b.modifiedTime)));
 const cont = { arquivos: arqs.length, novos: novos.length, semCabecalho: 0, erros: 0, pessoasDia: 0, docs: 0, comDesconto: 0 };
 const existCache = {};
 for (const f of novos) {
@@ -90,10 +106,15 @@ for (const f of novos) {
     const o = porDoc[id] = porDoc[id] || { mes: e.mes, pn: e.pn, dias: {} }; if (!o.dias[dd]) o.dias[dd] = { rol: null };
   }
   const agora = new Date().toISOString(); const ops = Object.entries(porDoc);
+  if (SIMULAR) { // só contagens e datas: o que mudaria na Medição
+    const q = { arquivo: f.modifiedTime.slice(0, 10), formato: f.name.slice(-4), ini, fim, pessoas: Object.keys(P).length, passagens: 0, novos: 0, mudam: 0, limpa: 0, desc: 0, minDesc: 0 };
+    for (const [id, o] of ops) for (const [dd, v] of Object.entries(o.dias)) { const a = ((existCache[o.mes][id] || {}).dias || {})[dd]; if (!v.rol) { q.limpa++; continue; } q.passagens++; if (v.rol.desc && !(a && a.rol && a.rol.desc)) { q.desc++; q.minDesc += v.rol.desc; } if (!a || !a.rol) q.novos++; else if (a.rol.h !== v.rol.h) q.mudam++;
+      const e = existCache[o.mes][id] = existCache[o.mes][id] || { mes: o.mes, pn: o.pn, dias: {} }; e.dias = e.dias || {}; e.dias[dd] = Object.assign({}, a, { rol: v.rol }); }
+    console.log('[r]', JSON.stringify(q)); continue; }
   for (const [, o] of ops) { o.atualizadoEm = agora; o.imp_rol = { em: agora, por: 'Drive (automático)', ini, fim }; }
   for (let k = 0; k < ops.length; k += 400) { const b = db.batch(); ops.slice(k, k + 400).forEach(([id, o]) => b.set(db.doc('med_mes/' + id), o, { merge: true })); await b.commit(); }
   cont.docs += ops.length; feitos[f.id] = f.modifiedTime;
   await estRef.set({ feitos, ultima: agora }, { merge: true });
 }
-await estRef.set({ feitos, ultima: new Date().toISOString(), cont }, { merge: true });
+if (!SIMULAR) await estRef.set({ feitos, ultima: new Date().toISOString(), cont }, { merge: true });
 console.log(`::notice title=Roletas do Drive::arquivos ${cont.arquivos} · lidos agora ${cont.novos} · sem cabecalho de roleta ${cont.semCabecalho} · erros ${cont.erros} · pessoa-dia ${cont.pessoasDia} · com desconto ${cont.comDesconto} · documentos gravados ${cont.docs}`);

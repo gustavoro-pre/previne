@@ -301,6 +301,8 @@ onAuthStateChanged(auth, async u => {
   onSnapshot(usersFonte, s => { USERS = {}; (s.docs || [s]).forEach(x => { if (x.exists && !x.exists()) return; USERS[x.id] = x.data(); }); const m = USERS[u.uid]; if (m && (m.ativo === false || m.papel !== window.__FB.papelGeral || JSON.stringify(m.modulos || {}) !== JSON.stringify(d.modulos || {}) || (m.verSalarios === true) !== (d.verSalarios === true))) location.reload(); window.dispatchEvent(new Event('fb-users')); }, () => {});
   const um = document.getElementById('usermenu'); if (um) { um.hidden = false; um.querySelector('b').textContent = ME.nome.split(' ')[0]; um.onclick = () => { if (confirmSair()) window.__FB.sair(); }; }
   hideGate(); resolveReady();
+  /* de quando é o dado de cada tela (faixa abaixo do cabeçalho); se falhar, a tela segue sem ela */
+  import('./atual.js').then(m => m.iniciar({ db: DB, FB: window.__FB })).catch(e => console.warn('atual', e));
 });
 function telaErro() {
   showGate(`<h1>Não foi possível carregar</h1><p class="gsub">Verifique a internet e tente de novo.</p>

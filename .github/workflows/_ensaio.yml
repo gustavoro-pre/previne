@@ -1,0 +1,26 @@
+name: "Ensaio da atualização (nada é gravado)"
+on:
+  push:
+    branches: ['claude/atualizacao-app']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  ensaio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+      SIMULAR: 'sim'
+      MODO: simular
+      ENSAIO: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node tools/relogio.mjs
+      - run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 exceljs@4.4.0 --no-audit --no-fund >/dev/null
+      - run: cd tools && node atualizacoes.mjs
+      - run: cd tools && node roleta-drive.mjs
