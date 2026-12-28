@@ -4,7 +4,7 @@
 // Só lê o Drive. Repositório público: o log mostra só contagens.
 import admin from 'firebase-admin';
 import { google } from 'googleapis';
-import ExcelJS from 'exceljs';
+import { abrirPlanilha } from './planilha.mjs';
 
 const sa = JSON.parse(process.env.FIREBASE_SA || '{}');
 if (!sa.project_id) { console.log('Segredo FIREBASE_SA não configurado.'); process.exit(0); }
@@ -13,8 +13,8 @@ const db = admin.firestore(); db.settings({ ignoreUndefinedProperties: true });
 const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive.readonly'] });
 const drive = google.drive({ version: 'v3', auth });
 const REFAZER = process.env.REFAZER === 'sim';
+const SIMULAR = process.env.SIMULAR === 'sim'; // lê e conta, sem gravar nada
 google.options({ timeout: 90000 }); // nenhum download pode travar a rodada
-const limite = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('tempo')), ms))]);
 
 const norm = v => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
 const MESES = { JANEIRO: 1, FEVEREIRO: 2, MARCO: 3, ABRIL: 4, MAIO: 5, JUNHO: 6, JULHO: 7, AGOSTO: 8, SETEMBRO: 9, OUTUBRO: 10, NOVEMBRO: 11, DEZEMBRO: 12 };
@@ -117,20 +117,20 @@ do {
 console.log('Planilhas de HH/medição visíveis:', hhs.length);
 const estRef = db.doc('config/bm_import'); const est = (await estRef.get()).data() || {}; const feitos = REFAZER ? {} : (est.feitos || {});
 const cont = { arquivos: arqs.length, lidos: 0, erros: 0, semPedido: 0, semComp: 0 };
-let lote = db.batch(), n = 0; const flush = async () => { if (n) { await lote.commit(); lote = db.batch(); n = 0; } };
+let lote = db.batch(), n = 0; const flush = async () => { if (n) { if (!SIMULAR) await lote.commit(); lote = db.batch(); n = 0; } };
 const T0 = Date.now(); let parou = false;
 for (const f of arqs) {
   if (feitos[f.id] === f.modifiedTime) continue;
-  if (Date.now() - T0 > 300 * 6e4) { parou = true; break; } // continua na próxima rodada
-  if (cont.lidos && cont.lidos % 200 === 0) { await flush(); await estRef.set({ feitos, ultima: new Date().toISOString() }, { merge: true }); }
+  if (Date.now() - T0 > 40 * 6e4) { parou = true; break; } // continua na próxima rodada
+  if (cont.lidos && cont.lidos % 200 === 0) { await flush(); if (!SIMULAR) await estRef.set({ feitos, ultima: new Date().toISOString() }, { merge: true }); }
   try {
     let rows = [];
     if (f.mimeType === 'application/vnd.google-apps.spreadsheet') {
       const r = await drive.files.export({ fileId: f.id, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, { responseType: 'arraybuffer' });
-      const wb = new ExcelJS.Workbook(); await limite(wb.xlsx.load(Buffer.from(r.data)), 120000); wb.worksheets[0].eachRow({ includeEmpty: true }, row => rows.push(row.values.slice(1)));
+      const wb = await abrirPlanilha(r.data, { max: 5000, soPrimeira: true }); wb.worksheets[0].eachRow({ includeEmpty: true }, row => rows.push(row.values.slice(1)));
     } else {
       const r = await drive.files.get({ fileId: f.id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' });
-      const wb = new ExcelJS.Workbook(); await limite(wb.xlsx.load(Buffer.from(r.data)), 120000); wb.worksheets[0].eachRow({ includeEmpty: true }, row => rows.push(row.values.slice(1)));
+      const wb = await abrirPlanilha(r.data, { max: 5000, soPrimeira: true }); wb.worksheets[0].eachRow({ includeEmpty: true }, row => rows.push(row.values.slice(1)));
     }
     const o = ler(rows, f.name);
     if (!o.pedido) cont.semPedido++; if (!o.comp) cont.semComp++;
@@ -138,20 +138,20 @@ for (const f of arqs) {
       chave: chaveDe(f.name), rev: revDe(f.name), lidoEm: new Date().toISOString() }), { merge: true });
     if (++n >= 300) await flush();
     feitos[f.id] = f.modifiedTime; cont.lidos++;
-  } catch (e) { cont.erros++; }
+  } catch (e) { cont.erros++; if (e.travou) { cont.travados = (cont.travados || 0) + 1; feitos[f.id] = f.modifiedTime; } } // o que trava só volta a ser lido se o arquivo mudar
 }
 await flush();
 const contH = { arquivos: hhs.length, lidos: 0, erros: 0, semValor: 0 };
 for (const f of hhs) {
   if (feitos[f.id] === f.modifiedTime) continue;
-  if (Date.now() - T0 > 300 * 6e4) { parou = true; break; }
-  if (contH.lidos && contH.lidos % 50 === 0) { await flush(); await estRef.set({ feitos, ultima: new Date().toISOString() }, { merge: true }); }
+  if (Date.now() - T0 > 40 * 6e4) { parou = true; break; }
+  if (contH.lidos && contH.lidos % 50 === 0) { await flush(); if (!SIMULAR) await estRef.set({ feitos, ultima: new Date().toISOString() }, { merge: true }); }
   try {
     const r = f.mimeType === 'application/vnd.google-apps.spreadsheet'
       ? await drive.files.export({ fileId: f.id, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, { responseType: 'arraybuffer' })
       : await drive.files.get({ fileId: f.id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' });
-    const wb = new ExcelJS.Workbook(); await limite(wb.xlsx.load(Buffer.from(r.data)), 120000);
-    const o = await limite(Promise.resolve().then(() => lerHH(wb, f.name)), 120000); if (!o.valor && !o.horas) contH.semValor++;
+    const wb = await abrirPlanilha(r.data, { max: 60000 });
+    const o = lerHH(wb, f.name); if (!o.valor && !o.horas) contH.semValor++;
     lote.set(db.doc('hh_import/' + f.id), Object.assign(o, { arquivo: f.name, link: 'https://drive.google.com/file/d/' + f.id + '/view', mod: f.modifiedTime, rev: revDe(f.name), lidoEm: new Date().toISOString() }));
     if (++n >= 300) await flush(); feitos[f.id] = f.modifiedTime; contH.lidos++;
   } catch (e) { contH.erros++; feitos[f.id] = f.modifiedTime; }
@@ -175,6 +175,6 @@ for (const g of Object.values(grupos)) {
   for (const x of g) { const at = !!top && x.id === top.id; if (x.atual !== at) { lote.update(db.doc('bm_import/' + x.id), { atual: at, revisoes: g.length }); mudou++; if (++n >= 300) await flush(); } }
 }
 await flush();
-await estRef.set({ feitos, ultima: new Date().toISOString(), cont: Object.assign(cont, { boletins: Object.keys(grupos).length }) }, { merge: true });
+if (!SIMULAR) await estRef.set({ feitos, ultima: new Date().toISOString(), cont: Object.assign(cont, { boletins: Object.keys(grupos).length }) }, { merge: true });
 if (parou) console.log('Tempo esgotado: continua na próxima rodada.');
 console.log(`::notice title=Boletins::arquivos ${cont.arquivos} · lidos agora ${cont.lidos} · erros ${cont.erros} · sem pedido ${cont.semPedido} · sem competencia ${cont.semComp} · boletins (sem repetir revisao) ${Object.keys(grupos).length} · marcacoes de revisao ${mudou}`);

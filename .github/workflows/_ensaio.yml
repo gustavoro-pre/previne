@@ -23,4 +23,4 @@ jobs:
       - run: node tools/relogio.mjs
       - run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 exceljs@4.4.0 --no-audit --no-fund >/dev/null
       - run: cd tools && node atualizacoes.mjs
-      - run: cd tools && node roleta-drive.mjs
+      - run: cd tools && node bm-drive.mjs
