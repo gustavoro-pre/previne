@@ -76,8 +76,8 @@ if (BUSCAR) try {
   const ja = new Set(arqs.map(f => f.id)); let pageToken; const N = [];
   do { const r = await drive.files.list({ q: `(name contains 'ROLETA' or name contains 'PREVINE') and createdTime > '${DESDE}' and trashed = false and mimeType != 'application/vnd.google-apps.folder'`, pageSize: 1000, pageToken, fields: 'nextPageToken, files(id, name, mimeType, modifiedTime, size)', supportsAllDrives: true, includeItemsFromAllDrives: true });
     N.push(...(r.data.files || [])); pageToken = r.data.nextPageToken; } while (pageToken);
-  // o nome da roleta traz ROLETA ou o período colado em PREVINE (PREVINE 201126 a 101226); os outros arquivos com PREVINE no nome ficam de fora
-  N.filter(f => !ja.has(f.id) && /\.(xlsx|xls|csv|slk)$/i.test(f.name) && (/roleta/i.test(f.name) || /previne\s*\d{4,}/i.test(f.name))).forEach(f => arqs.push(f));
+  // o nome da roleta traz ROLETA ou o período colado em PREVINE (PREVINE 201126 a 101226); os outros arquivos com PREVINE no nome ficam de fora; cópia de roleta antiga também
+  N.filter(f => !ja.has(f.id) && f.modifiedTime > DESDE && /\.(xlsx|xls|csv|slk)$/i.test(f.name) && (/roleta/i.test(f.name) || /previne\s*\d{4,}/i.test(f.name))).forEach(f => arqs.push(f));
 } catch (e) { console.log('busca fora da pasta falhou'); }
 // restos de planilha aberta (~$…, 165 bytes) não são roleta; a mais antiga entra primeiro, para a mais nova valer quando os períodos se cruzam
 for (let i = arqs.length - 1; i >= 0; i--) if (/^~\$/.test(arqs[i].name || '') || (arqs[i].size && +arqs[i].size < 1000)) arqs.splice(i, 1);
