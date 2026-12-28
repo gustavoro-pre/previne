@@ -20,13 +20,16 @@ export function deve(r, ult, agora = Date.now()) {
   return agora - u >= r.min * 6e4;
 }
 if (process.argv[1] && process.argv[1].endsWith('relogio.mjs')) {
-  let falhas = 0;
+  let falhas = 0; const foram = [], t0 = Date.now();
   for (const r of ROTINAS) { try {
     const q = await api(`/actions/workflows/${r.w}/runs?branch=main&per_page=1`); if (!q.ok) throw new Error('ler ' + q.status);
     const x = ((await q.json()).workflow_runs || [])[0]; if (x && x.status !== 'completed') { console.log('[r]', r.w, 'em andamento'); continue; }
     if (!deve(r, x && x.created_at)) { console.log('[r]', r.w, 'em dia'); continue; }
     if (process.env.ENSAIO === '1') { console.log('[r]', r.w, 'dispararia'); continue; }
-    const d = await api(`/actions/workflows/${r.w}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main' }) }); if (!d.ok) throw new Error('disparar ' + d.status); console.log('[r]', r.w, 'disparada');
+    const d = await api(`/actions/workflows/${r.w}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main' }) }); if (!d.ok) throw new Error('disparar ' + d.status); foram.push(r.w); console.log('[r]', r.w, 'disparada');
   } catch (e) { falhas++; console.log('[r]', r.w, 'falhou:', String(e.message).slice(0, 60)); } }
+  // espera as rápidas terminarem (até 4 min), para as datas gravadas em seguida já contarem com elas
+  const espera = new Set(foram.filter(w => w !== 'bm-drive.yml')); if (espera.size) await new Promise(r => setTimeout(r, 15000));
+  while (espera.size && Date.now() - t0 < 24e4) { for (const w of [...espera]) { try { const x = ((await (await api(`/actions/workflows/${w}/runs?branch=main&per_page=1`)).json()).workflow_runs || [])[0]; if (x && Date.parse(x.created_at) > t0 - 6e4 && x.status === 'completed') { espera.delete(w); console.log('[r]', w, 'terminou:', x.conclusion); } } catch (e) {} } if (espera.size) await new Promise(r => setTimeout(r, 10000)); }
   if (falhas === ROTINAS.length) process.exit(1);
 }
