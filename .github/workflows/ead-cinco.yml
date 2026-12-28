@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 10
     env:
       FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
-      GRAVAR: 'nao'
+      GRAVAR: 'sim'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
