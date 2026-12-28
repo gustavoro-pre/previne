@@ -1,28 +1,25 @@
-// Sonda só de leitura: datas e contagens das fontes de cada tela (nenhum nome, nenhum valor).
-import admin from 'firebase-admin';
-admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA)) }); const db = admin.firestore();
-const T = v => v && v.toDate ? v.toDate().toISOString() : v;
-const ler = async p => (await db.doc(p).get()).data() || null;
-const p = (k, v) => console.log('[s]', k, JSON.stringify(v));
-const chaves = o => o ? Object.keys(o).slice(0, 25) : null;
-for (const c of (await db.collection('cache').select('em', 'docs').get()).docs) if (!/_\d+$/.test(c.id)) p('cache/' + c.id, [T(c.data().em), c.data().docs]);
-for (const k of ['roleta_imp', 'medicao_imp', 'bm_import', 'inventario_estado', 'analise_med', 'resumo_diario', 'rdo_auto', 'concil_ultima', 'inv_blocos', 'rodadas']) { const x = await ler('config/' + k); if (!x) { p('config/' + k, null); continue; }
-  const o = {}; for (const [a, b] of Object.entries(x)) { if (/feitos/.test(a)) o[a] = Object.keys(b).length; else if (typeof b === 'string' && /^\d{4}-/.test(b)) o[a] = b; else if (k === 'rodadas') o[a] = [b.em, b.status, b.evento]; else if (b && b.em) o[a] = b.em; else if (a === 'cont') o[a] = Object.fromEntries(Object.entries(b).filter(([, v]) => typeof v === 'number')); else o[a] = typeof b; } p('config/' + k, o); }
-const mesA = new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 7), mA = new Date(Date.parse(mesA + '-01') - 864e5).toISOString().slice(0, 7);
-for (const m of [mA, mesA]) { const u = { rol: '', med: '', pto: '' }, impE = {}; const q = await db.collection('med_mes').where('mes', '==', m).get();
-  q.forEach(d => { const x = d.data(); for (const [dd, v] of Object.entries(x.dias || {})) for (const k in u) if (v && v[k] && dd > u[k]) u[k] = dd; for (const k of Object.keys(x)) if (/^imp_/.test(k) && x[k] && x[k].em > (impE[k] || '')) impE[k] = x[k].em; }); p('med_mes ' + m, [q.size, u, impE]); }
-{ const q = await db.collection('rh_ponto').limit(400).get(); let mx = ''; const ks = new Set(); q.forEach(d => { const x = d.data(); Object.keys(x).forEach(k => ks.add(k)); const e = T(x.em) || T(x.atualizadoEm) || ''; if (typeof e === 'string' && e > mx) mx = e; if (d.id[0] === '_') p('rh_ponto/' + d.id, Object.fromEntries(Object.entries(x).filter(([, v]) => typeof T(v) === 'string').map(([a, v]) => [a, String(T(v)).slice(0, 30)]))); }); p('rh_ponto', [q.size, mx, [...ks]]); }
-for (const c of ['situacao_robo', 'abs_robo']) { const q = await db.collection(c).get(); const o = {}; q.forEach(d => { if (d.id[0] === '_' || c === 'abs_robo') o[d.id] = Object.fromEntries(Object.entries(d.data()).map(([a, v]) => [a, typeof T(v) === 'string' && /^\d{4}-/.test(T(v)) ? T(v) : typeof v])); }); p(c, [q.size, o]); }
-{ const q = await db.collection('folha_imp').get(); p('folha_imp', q.docs.map(d => [d.id, T(d.data().em)]).sort().slice(-6)); }
-{ const q = await db.collection('contracheques').orderBy('comp', 'desc').limit(1).get().catch(e => null); p('contracheques', q && q.docs.map(d => [d.data().comp, T(d.data().em || d.data().criadoEm)])); }
-{ const q = await db.collection('fin_resumo').orderBy('data', 'desc').limit(2).get(); p('fin_resumo', q.docs.map(d => [d.id, T(d.data().atualizadoEm)])); }
-{ const q = await db.collection('rdo_matriz').get(); p('rdo_matriz', q.docs.map(d => [d.id, T(d.data().geradoEm)])); }
-{ const q = await db.collection('bm_import').select('lidoEm', 'mod').get(); let a = '', b = ''; q.forEach(d => { const x = d.data(); if (x.lidoEm > a) a = x.lidoEm; if (x.mod > b) b = x.mod; }); p('bm_import', [q.size, a, b]); }
-{ const q = await db.collection('hh_import').select('lidoEm', 'mod').get(); let a = '', b = ''; q.forEach(d => { const x = d.data(); if (x.lidoEm > a) a = x.lidoEm; if (x.mod > b) b = x.mod; }); p('hh_import', [q.size, a, b]); }
-for (const c of ['push_estado']) { const q = await db.collection(c).get(); q.forEach(d => p(c + '/' + d.id, [d.updateTime.toDate().toISOString()])); }
-for (const c of 'funcionarios treinamentos trein_ext trein_tipos entregas ferramentas cautelas epis kits matriculas padrao_reg folha'.split(' ')) { const n = (await db.collection(c).count().get()).data().count; const q = await db.collection(c).orderBy('_upd', 'desc').limit(1).get(); p('upd ' + c, [n, q.docs.map(d => T(d.data()._upd))[0]]); }
-for (const c of 'admissoes envios_contab contab_mail desligamentos avaliacoes advertencias campo ocorrencias pedidos veiculos abastecimentos manutencoes fin_aprov legais licencas vagas apadrinhamento matriz_funcao listas_presenca cursos padroes docs docfiles cart epi_separacao clientes propostas rh_docs oms om_fixa alocacoes apontamentos med_lista med_atraso acessos lixeira areas estoques notas transferencias autorizacoes decisoes pdocs aprov_lotes'.split(' ')) {
-  const n = (await db.collection(c).count().get()).data().count; if (!n) { p('col ' + c, [0]); continue; }
-  const q = await db.collection(c).select().limit(3000).get(); let mx = ''; q.forEach(d => { const e = d.updateTime.toDate().toISOString(); if (e > mx) mx = e; });
-  const um = (await db.collection(c).limit(1).get()).docs[0].data(); p('col ' + c, [n, mx, Object.keys(um).filter(k => /em$|Em$|data|upd|criad/i.test(k))]); }
+// Sonda só de leitura: por que 4 roletas e os boletins não entram (só contagens, tempos e tipo de erro).
+import admin from 'firebase-admin'; import { google } from 'googleapis'; import ExcelJS from 'exceljs';
+const sa = JSON.parse(process.env.FIREBASE_SA); admin.initializeApp({ credential: admin.credential.cert(sa) }); const db = admin.firestore();
+const auth = new google.auth.JWT({ email: sa.client_email, key: sa.private_key, scopes: ['https://www.googleapis.com/auth/drive.readonly'] });
+const drive = google.drive({ version: 'v3', auth }); google.options({ timeout: 60000 });
+const lista = async (q) => { const out = []; let pageToken; do { const r = await drive.files.list({ q, pageSize: 1000, pageToken, fields: 'nextPageToken, files(id, name, mimeType, modifiedTime, size)', supportsAllDrives: true, includeItemsFromAllDrives: true }); out.push(...(r.data.files || [])); pageToken = r.data.nextPageToken; } while (pageToken); return out; };
+const limite = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('tempo')), ms))]);
+const p = (...a) => console.log('[s]', ...a);
+if (process.env.PARTE === 'roleta') {
+  const feitos = ((await db.doc('config/roleta_imp').get()).data() || {}).feitos || {}; const L = [];
+  const anda = async id => { for (const f of await lista(`'${id}' in parents and trashed = false`)) f.mimeType.endsWith('.folder') ? await anda(f.id) : L.push(f); }; await anda('14oxwsXYKm4qabkHuFI4XxqbsipnswhCp');
+  p('pasta', L.length, 'tipos', JSON.stringify(L.reduce((a, f) => (a[(f.name.match(/\.\w+$/) || [f.mimeType])[0]] = (a[(f.name.match(/\.\w+$/) || [f.mimeType])[0]] || 0) + 1, a), {})), 'mais novo', L.map(f => f.modifiedTime).sort().pop());
+  const di = (await db.collection('drive_inv').where('tipo', '==', 'ROLETA').select('arquivo', 'mime', 'mod').get()).docs.map(d => ({ id: d.id, name: d.data().arquivo || '', mimeType: d.data().mime, modifiedTime: d.data().mod, inv: 1 }));
+  const ids = new Set(L.map(f => f.id)); const T = L.concat(di.filter(f => !ids.has(f.id))).filter(f => /\.(xlsx|xls|csv)$/i.test(f.name) && feitos[f.id] !== f.modifiedTime); p('por ler', T.length);
+  for (const f of T) { let e = 'ok', n = 0; try { const r = await drive.files.get({ fileId: f.id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' }); const b = Buffer.from(r.data); n = b.length; const wb = new ExcelJS.Workbook(); await wb.xlsx.load(b); } catch (x) { e = (x.code || '') + ' ' + String(x.message).slice(0, 90); } p('roleta', f.inv ? 'inventario' : 'pasta', f.modifiedTime, (f.name.match(/\.\w+$/) || [])[0], n, e); }
+} else {
+  const est = (await db.doc('config/bm_import').get()).data() || {}, feitos = est.feitos || {};
+  const pl = "(mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' or mimeType = 'application/vnd.ms-excel' or mimeType = 'application/vnd.google-apps.spreadsheet')";
+  const A = await lista("name contains 'Boletim' and trashed = false and " + pl); const novos = A.filter(f => feitos[f.id] !== f.modifiedTime); p('visiveis', A.length, 'por ler', novos.length, 'ja lidos ainda visiveis', A.length - novos.length, 'mod mais novo', A.map(f => f.modifiedTime).sort().pop());
+  p('tipos', JSON.stringify(novos.reduce((a, f) => (a[f.mimeType.slice(-14)] = (a[f.mimeType.slice(-14)] || 0) + 1, a), {})), 'tamanho max', Math.max(...novos.map(f => +f.size || 0)), 'nomes repetidos', novos.length - new Set(novos.map(f => f.name)).size);
+  const T0 = Date.now(); let k = 0; const err = {};
+  for (const f of novos) { if (Date.now() - T0 > 6 * 6e4) break; const t = Date.now(); let e = 'ok'; try { const r = f.mimeType.includes('google-apps') ? await drive.files.export({ fileId: f.id, mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, { responseType: 'arraybuffer' }) : await drive.files.get({ fileId: f.id, alt: 'media', supportsAllDrives: true }, { responseType: 'arraybuffer' }); const td = Date.now() - t; const wb = new ExcelJS.Workbook(); await limite(wb.xlsx.load(Buffer.from(r.data)), 60000); const ws = wb.worksheets[0]; if (Date.now() - t > 5000 || k < 3) p('lento', k, 'baixar', td, 'total', Date.now() - t, 'tam', f.size, 'abas', wb.worksheets.length, 'linhas', ws.rowCount, 'colunas', ws.columnCount); } catch (x) { e = (x.code || '') + ' ' + String(x.message).slice(0, 80); if (Date.now() - t > 5000) p('lento erro', k, Date.now() - t, f.size, e); } err[e] = (err[e] || 0) + 1; k++; }
+  p('testados', k, 'em s', Math.round((Date.now() - T0) / 1000), JSON.stringify(err));
+}
 process.exit(0);
