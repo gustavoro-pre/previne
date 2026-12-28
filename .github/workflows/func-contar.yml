@@ -1,6 +1,9 @@
 name: "Contagem do cadastro de funcionários (diagnóstico)"
 on:
   workflow_dispatch:
+    inputs:
+      modo: { description: 'ler, teste, gravar ou voltar', default: 'ler' }
+      lista: { description: 'arquivo da lista na pasta restrita', default: '' }
 permissions:
   contents: read
 jobs:
@@ -14,5 +17,7 @@ jobs:
           node-version: '20'
       - env:
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODO: ${{ inputs.modo }}
+          LISTA: ${{ inputs.lista }}
         run: |
-          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && node func-contar.mjs
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && if [ "$MODO" != "ler" ]; then node turnover-marcas.mjs; fi && if [ "$MODO" != "teste" ]; then node func-contar.mjs; fi
