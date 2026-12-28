@@ -239,13 +239,18 @@ async function criarUsuario({ nome, email, papel, modulos }) {
   } finally { deleteApp(tmp).catch(() => {}); }
 }
 const reenviarConvite = email => sendPasswordResetEmail(auth, email);
-/* acesso do funcionário ao portal do aluno: login = matrícula; a conta usa um e-mail interno que não recebe mensagens */
-async function criarAluno({ funcionarioId, nome, chave }) {
+/* acesso do funcionário ao portal do aluno: entra com o CPF ou com a matrícula; a conta usa um e-mail interno que não recebe mensagens.
+   cpfInicial: a senha provisória é o CPF (no portal a pessoa digita só os 5 primeiros números); sem isso é sorteada, para os links que já levam a senha */
+const cpfValido = v => { const c = String(v || '').replace(/\D/g, ''); if (c.length !== 11 || /^(\d)\1+$/.test(c)) return ''; for (const n of [9, 10]) { let s = 0; for (let i = 0; i < n; i++) s += +c[i] * (n + 1 - i); if ((s * 10) % 11 % 10 !== +c[n]) return ''; } return c; };
+async function criarAluno({ funcionarioId, nome, chave, cpfInicial }) {
   if (!navigator.onLine) throw { message: 'Criar o acesso precisa de internet.' };
   const lref = doc(fs, 'login/' + chave);
   let ant = null;
   try { const s = await getDocFromServer(lref); ant = s.exists() ? s.data() : null; } catch (e) { throw { message: 'Sem conexão com o servidor. Tente de novo.' }; }
-  const senha = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+  let fu = {}; try { const s = await getDocFromServer(doc(fs, 'funcionarios/' + funcionarioId)); if (s.exists()) fu = s.data(); } catch (e) { throw { message: 'Sem conexão com o servidor. Tente de novo.' }; }
+  const cpf = cpfValido(fu.cpf), outros = []; /* os outros números da mesma pessoa (CPF e matrícula) passam a apontar para a conta nova */
+  for (const k of new Set([cpf, String(fu.matricula || '').toLowerCase().replace(/[^a-z0-9]/g, '')])) { if (!k || k === chave) continue; const s = await getDocFromServer(doc(fs, 'login/' + k)).catch(() => null); if (!s) continue; const d = s.exists() ? s.data() : null; if (d ? d.funcionarioId === funcionarioId || k === cpf : k === cpf) outros.push({ k, d }); }
+  const senha = cpfInicial && cpf ? cpf : String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
   const tmp = initializeApp(FIREBASE_CONFIG, 'aluno-' + Date.now());
   try {
     const a2 = getAuth(tmp); let uid = null, email = '', v = ant ? (Number(ant.v) || 1) : 0;
@@ -259,9 +264,10 @@ async function criarAluno({ funcionarioId, nome, chave }) {
     const agora = new Date().toISOString(); const b = writeBatch(fs);
     b.set(doc(fs, 'usuarios/' + uid), { nome, email, papel: 'funcionario', funcionarioId, login: chave, ativo: true, trocarSenha: true, criadoEm: agora, por: ME.uid });
     b.set(lref, { email, v, uid, funcionarioId, em: agora });
-    if (ant && ant.uid) b.update(doc(fs, 'usuarios/' + ant.uid), { ativo: false });
+    for (const o of outros) b.set(doc(fs, 'login/' + o.k), { email, v, uid, funcionarioId, em: agora });
+    for (const x of new Set([ant, ...outros.map(o => o.d)].map(d => d && d.uid).filter(Boolean))) b.update(doc(fs, 'usuarios/' + x), { ativo: false });
     await b.commit();
-    return { senha, email };
+    return { senha, email, porCpf: !!(cpfInicial && cpf) };
   } finally { deleteApp(tmp).catch(() => {}); }
 }
 const atualizarUsuario = (uid, d) => updateDoc(doc(fs, 'usuarios/' + uid), d);
