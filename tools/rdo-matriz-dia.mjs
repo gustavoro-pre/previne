@@ -39,7 +39,10 @@ const porNomeOm = new Map(), porNome = new Map();
 for (const p of M.pessoas || []) { porNomeOm.set(nk(p.nome) + '|' + p.om, p); if (!porNome.has(nk(p.nome))) porNome.set(nk(p.nome), p); }
 const acha = x => porNomeOm.get(nk(x.nome) + '|' + String(x.om || '')) || porNome.get(nk(x.nome));
 const dia = d => String(+String(d).slice(8, 10));
-const espDe = (p, d) => { const c = p.d[d] || {}; if (c.esp) return c.esp; for (const k of [d - 7, d - 14, d + 7]) { const o = (p.d || {})[String(k)]; if (o && o.esp) return o.esp; } return undefined; };
+// feriados do mês (Gustavo 29/12: "Se é feriado não deveria estar na conta de previsão"): os do documento e os da lista do robô
+const FER = new Set(Object.keys(M.feriados || {}).map(k => String(+k)));
+{ const PS = await J('rdo-diario-pessoas.json'); for (const f of (PS && PS.feriados) || []) if (String(f).slice(0, 7) === MES) FER.add(String(+String(f).slice(8, 10))); }
+const espDe = (p, d) => { if (FER.has(String(+d))) return undefined; const c = p.d[d] || {}; if (c.esp) return c.esp; for (const k of [d - 7, d - 14, d + 7]) { const o = (p.d || {})[String(k)]; if (o && o.esp) return o.esp; } return undefined; };
 const desde = String(M.geradoEm || '');
 // cada registro (lançamento ou exclusão) entra na matriz uma vez só: a lista do que já foi aplicado fica no próprio documento.
 // Antes valia só a data da última gravação, e o que era gravado enquanto esta etapa rodava se perdia (26/12).
@@ -137,7 +140,14 @@ for (const x of [...(H.itens || []), ...((P && P.itens) || [])]) if (String(x.da
   try { await salvarRestrito(`rdo-matriz-rhid-${MES}.json`, JSON.stringify({ geradoEm: new Date().toISOString(), registros: docs.length, conflitos, entraram, foraDaMatriz: fora }, null, 1)); } catch {}
 }
 // 3) dias que já passaram e seguem em branco: folga se a semana anterior era folga; senão "ainda não conferido"
-for (const p of M.pessoas || []) for (let k = 1; k <= +ate.slice(8, 10); k++) { const o = p.d[String(k)]; if (o && o.e === 'FUT') { const ant = p.d[String(k - 7)]; if (ant && (ant.e === 'FG' || ant.e === 'DS')) { p.d[String(k)] = { e: ant.e }; continue; } const esp = espDe(p, k); p.d[String(k)] = Object.assign({ e: 'NL', n: 'O robô ainda não conferiu este dia' }, esp ? { esp } : {}); c.conferir++; } }
+for (const p of M.pessoas || []) for (let k = 1; k <= +ate.slice(8, 10); k++) { const o = p.d[String(k)]; if (o && o.e === 'FUT' && FER.has(String(k))) { p.d[String(k)] = { e: 'FER', n: ((M.feriados || {})[String(k)] || 'Feriado') + ': sem lançamento, fora do esperado' }; continue; } if (o && o.e === 'FUT') { const ant = p.d[String(k - 7)]; if (ant && (ant.e === 'FG' || ant.e === 'DS')) { p.d[String(k)] = { e: ant.e }; continue; } const esp = espDe(p, k); p.d[String(k)] = Object.assign({ e: 'NL', n: 'O robô ainda não conferiu este dia' }, esp ? { esp } : {}); c.conferir++; } }
+// 3b) feriado fora do esperado pela escala: quem não trabalhou sai da conta; quem trabalhou conta pelo que foi lançado
+let ferTira = 0, ferN = 0;
+for (const p of M.pessoas || []) for (const k of FER) { const o = (p.d || {})[k]; if (!o) continue; const lan = (+o.s || 0) + (+o.r || 0);
+  if (lan > 0) { if (o.esp !== +lan.toFixed(2)) { ferTira += (+o.esp || 0) - lan; o.esp = +lan.toFixed(2); } continue; }
+  if (o.esp) { ferTira += +o.esp; ferN++; delete o.esp; }
+  if (o.e === 'NL') { o.e = 'FER'; o.n = ((M.feriados || {})[k] || 'Feriado') + ': sem lançamento, fora do esperado'; } }
+console.log(`Feriados ${[...FER].sort((a, b) => a - b).join(', ') || '-'}: ${ferN} células sem lançamento saíram do esperado; esperado ajustado em ${brl(-ferTira)}`);
 // 4) totais por dia (o rodapé e os indicadores da tela somam as células; aqui só o resumo)
 const dias = {};
 for (const p of M.pessoas || []) for (const [k, o] of Object.entries(p.d || {})) { const t = dias[k] || (dias[k] = { s: 0, r: 0, esp: 0, falta: 0, menor: 0 }); t.s += +o.s || 0; t.r += +o.r || 0; t.esp += +o.esp || 0; if (o.e === 'X') t.falta++; if (o.e === 'MP' || o.e === 'RP') t.menor++; }
