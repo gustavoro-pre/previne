@@ -225,7 +225,13 @@ if (MODO === 'montar') {
         let iv = {};
         // sexta: só conta como turno 08–16 se entrou perto das 08 (até 30 min); o ADM de sexta entra às 07 e fica como era
         if (tur !== 'dia' || (turnoHor(E, S) && (!sexta || Math.abs((((E % 1440) + 1440) % 1440) - 480) <= 30))) { if (s.rr.length >= 4 && s.rr[1][1] === 'S') iv = { intIni: toTs(s.rr[1][0]), intFim: toTs(s.rr[1][0] + 1) }; else iv = almoco(E, S); }
-        else if (s.rr.length >= 4 && !semAlmoco) iv = { intIni: toTs(s.rr[1][0]), intFim: toTs(s.rr[2][0]) };
+        else if (s.rr.length >= 4 && !semAlmoco) {
+          // almoço da folha; se com ele não passa de 540, encurta só o bastante para ficar perto de 560 (mínimo 1 min). Entrada e saída
+          // ficam as do ponto e os 30 min não entram em dia com restrição (Gustavo 29/12: "Pode encurtar o almoço pra chegar nos 540")
+          const i0 = s.rr[1][0], fl = s.rr[2][0] - s.rr[1][0], d = S - E; let len = fl;
+          if (fl > 1 && d - fl < 540) len = Math.max(1, Math.min(fl, d - 560));
+          iv = { intIni: toTs(i0), intFim: toTs(i0 + len) }; t.almFolha = fl;
+        }
         else iv = almoco(E, S);
         t.variantes.P = { ...base, ini: toTs(E), fim: toTs(S), ...iv };
       } else {
@@ -312,7 +318,7 @@ if (MODO === 'decidir') {
     const tira = x => { const { chave, ...y } = x; return y; };
     if (t.restr) {
       const r = R('P'); if (!r || !r.minutos) { pend.push({ ...info, motivo: 'portal não calculou o horário do ponto: ' + String((r && ((r.calculo || {}).erro || r.erro)) || 'sem resultado').slice(0, 120), reler: true }); continue; }
-      lanc.push({ ...tira(t.variantes.P), esperado: r.minutos, justificativa: t.abono ? JUSTAB(t.mat, t.abono, t.data) : JUST(t.mat), _restr: true, _info: info }); continue;
+      lanc.push({ ...tira(t.variantes.P), esperado: r.minutos, justificativa: t.abono ? JUSTAB(t.mat, t.abono, t.data) : JUST(t.mat), _restr: true, _info: t.almFolha != null ? { ...info, almFolha: t.almFolha } : info }); continue;
     }
     const a = R('A'), c = R('C'), d = R('D');
     if (!a || !a.minutos) { pend.push({ ...info, motivo: 'portal não calculou: ' + String((a && ((a.calculo || {}).erro || a.erro)) || 'sem resultado').slice(0, 120), reler: true }); continue; }
@@ -390,7 +396,8 @@ if (MODO === 'fechar') {
     }
     const L = r && r.lancar; const fin = L && L.final;
     if (fin && fin.NumeroConsolidacao) {
-      const f = { ...x._info, rds: fin.NumeroConsolidacao, status: fin.Status, valor: fin.ValorTotal, min: fin.TrabalhoTotal, ini: x.ini.slice(11), fim: x.fim.slice(11), restricao: !!x._restr, em: new Date().toISOString() };
+      const f = { ...x._info, rds: fin.NumeroConsolidacao, status: fin.Status, valor: fin.ValorTotal, min: fin.TrabalhoTotal, ini: x.ini.slice(11), fim: x.fim.slice(11), restricao: !!x._restr, em: new Date().toISOString(),
+        ...(x.intIni && x.intFim ? { alm: Math.round((Date.parse(x.intFim + ':00Z') - Date.parse(x.intIni + ':00Z')) / 60000) } : {}) };
       feitos.push(f);
       if (x._restr) { AC.itens.push(f); if (!f.abono) espelho.push({ busca: f.nome, de: f.data, ate: f.data, arquivo: `folha-${f.pn}-${f.data}.pdf` }); }
     } else if (L && /já existe apontamento/.test(L.parou || '')) {
@@ -434,9 +441,14 @@ if (MODO === 'fechar') {
   // rascunho do de acordo em texto (nunca enviado pelo robô; só com o ok do Gustavo)
   { const por = new Map(); for (const f of AC.itens.filter(f => !f.abono)) { const l = por.get(f.nome) || []; l.push(f); por.set(f.nome, l); }
     const linhas = [...por.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([n, l]) => `${n}: ${l.sort((a, b) => a.data.localeCompare(b.data)).map(f => `${f.data.slice(8, 10)}/${f.data.slice(5, 7)} (${f.rds})`).join(', ')}.`);
-    const txt = ['RASCUNHO, NÃO ENVIADO. Só sai com o ok do Gustavo.', 'Para: medicaoamsf@arcelormittal.com (quem tem ponto no RHiD) · Cc: adm@previneeletrica.com.br', 'Sem ponto no RHiD (abono ou falta): deixar sem destinatário.', '',
+    let txt = ['RASCUNHO, NÃO ENVIADO. Só sai com o ok do Gustavo.', 'Para: medicaoamsf@arcelormittal.com (quem tem ponto no RHiD) · Cc: adm@previneeletrica.com.br', 'Sem ponto no RHiD (abono ou falta): deixar sem destinatário.', '',
       'Assunto: De acordo - apontamentos com restrição de catraca (catraca off-line)', '', 'Prezados,', '', 'Seguem os apontamentos lançados com restrição de catraca off-line, conforme as folhas de ponto em anexo, para o de acordo:', '', ...linhas, '',
-      'Folhas de ponto: arquivos folha-<PN>-<data>.pdf nesta mesma pasta.', '', 'Atenciosamente,', 'Gustavo'].join('\n');
+      'Folhas de ponto: arquivos folha-<PN>-<data>.pdf nesta mesma pasta.', '', 'Atenciosamente,', 'Gustavo'];
+    // só interno: almoço lançado menor que o da folha para passar de 540 (Gustavo 29/12)
+    const enc = AC.itens.filter(f => !f.abono && f.almFolha != null && f.alm != null && f.alm < f.almFolha).sort((a, b) => (a.nome || '').localeCompare(b.nome || '') || a.data.localeCompare(b.data));
+    if (enc.length) txt.push('', '----', 'Observações internas (NÃO vão no e-mail): almoço lançado menor que o da folha para passar de 540 min:',
+      ...enc.map(f => `- ${f.nome} ${f.data.slice(8, 10)}/${f.data.slice(5, 7)} (${f.rds}): almoço de ${f.alm} min, folha com ${f.almFolha} min`));
+    txt = txt.join('\n');
     await salvarRestrito('Rascunho de acordo (robo).txt', txt, 'text/plain'); }
   fs.writeFileSync('/tmp/espelho-n.txt', String(espelho.length));
   // planilha (Excel) na pasta restrita
