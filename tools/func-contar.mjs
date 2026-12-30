@@ -1,33 +1,23 @@
-// Itens de teste do portal do aluno no cadastro do Gustavo (pedido dele em 29/12/2026). MODO fixo neste arquivo. Repositório público: o log só mostra contagens e sim/não.
-import admin from 'firebase-admin'; import { itens } from './itens-teste.mjs';
-admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA || '{}')) }); const db = admin.firestore(), TS = admin.firestore.FieldValue.serverTimestamp;
-const MODO = 'ver', AVISAR = false, CRIARF = false;
-const nm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
-const F = (await db.collection('funcionarios').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(f => nm(f.nome) === 'gustavo rogel de almeida');
-console.log('cadastros com o nome:', F.length, '· ativos:', F.filter(f => f.ativo !== false).length); if (F.length !== 1 || F[0].ativo === false) { console.log('PARA: não é um cadastro único e ativo'); process.exit(1); }
-const f = F[0], U = (await db.collection('usuarios').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.papel === 'funcionario' && u.funcionarioId === f.id && u.ativo !== false);
-const cpf = String(f.cpf || '').replace(/\D/g, ''), lg = cpf ? await db.doc('login/' + cpf).get() : null;
-const pend = (await db.collection('entregas').where('assinStatus', '==', 'pendente').get()).docs.map(d => d.data());
-console.log('contas do portal do aluno:', U.length, '· entra pelo CPF:', !!(lg && lg.exists && U.some(u => u.id === lg.data().uid)), '· ainda na senha inicial:', U.map(u => !!u.trocarSenha).join(), '· e-mail no cadastro:', !!f.email, '· celular no cadastro:', !!f.telefone);
-const nova = await db.doc('cart_nova/' + f.id).get(); const tk = (await db.collection('push_tokens').get()).docs.map(d => d.data()).filter(t => U.some(u => u.id === t.uid)); console.log('foto mandada:', nova.exists, '· aparelhos com lembrete:', tk.length);
-const tot = {}; for (const c of ['matriculas', 'treinamentos', 'padrao_reg']) tot[c] = (await db.collection(c).where('funcionarioId', '==', f.id).get()).size; tot.padroesDele = (await db.collection('padroes').get()).docs.map(d => d.data()).filter(p => p.ativo !== false && ((p.inc || []).includes(f.id) || (p.subIds || []).some(s => (f.subareas || []).includes(s)))).length;
-console.log('já tem no portal:', JSON.stringify(tot)); console.log('entregas esperando assinatura no banco: teste', pend.filter(e => e.teste).length, '· de verdade', pend.filter(e => !e.teste).length);
-{ const T = (await db.collection('treinamentos').where('funcionarioId', '==', f.id).get()).docs.map(d => ({ id: d.id, ...d.data() })), c = k => { const o = {}; T.forEach(t => { const v = k(t); o[v] = (o[v] || 0) + 1; }); return JSON.stringify(o); };
-  console.log('treinamentos: nome dele', T.filter(t => nm(t.nome) === nm(f.nome)).length, '· nomes diferentes', new Set(T.map(t => nm(t.nome))).size, '· origem', c(t => t.origem || '-'), '· apareceriam para assinar', T.filter(r => r.turma && !r.cursoId && r.origem !== 'historico' && !r.assinAluno && r.inicio && r.inicio <= '2026-12-29').length, '· tipos', new Set(T.map(t => t.norma || t.tipoNome)).size, '· ano', c(t => String(t.termino).slice(0, 4)), '· instrutor é ele', T.filter(t => nm(t.instrutor).includes('gustavo')).length, '· ids', c(t => String(t.id).replace(/[^a-z_]/gi, '').slice(0, 5)).slice(0, 200)); }
-const dia = '2026-12-29', I = itens(f, dia, new Date().toISOString());
-if (MODO === 'criar') { let n = 0, ja = 0; for (const [p, x] of Object.entries(I)) { const r = db.doc(p); if ((await r.get()).exists) { ja++; continue; } await r.create({ ...x, _upd: TS() }); n++; } console.log('criados:', n, '· já existiam:', ja); }
-// texto dos PDFs de teste sem a espera; e quantos cursos usam o tempo mínimo de estudo (só leitura)
-for (const k of ['p1', 'p2', 'ck']) { const p = 'arquivos/teste_' + k + '/p/0'; if ((await db.doc(p).get()).exists) await db.doc(p).set(I[p]); }
-{ const C = (await db.collection('cursos').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.ativo !== false && !c.teste), M = C.filter(c => Number(c.minHoras) > 0); console.log('cursos ativos:', C.length, '· com tempo mínimo de estudo:', M.length); for (const c of M) console.log('  ', c.nome, '· mínimo', c.minHoras, 'h · carga', c.cargaHoraria, 'h'); }
-{ const R = (await db.collection('padrao_reg').where('funcionarioId', '==', f.id).get()).size, t2 = (await db.collection('push_tokens').get()).docs.map(d => d.data()).filter(t => U.some(u => u.id === t.uid)).length; console.log('andamento do teste: padrões assinados', R, '· lembrete ligado em', t2, 'aparelho(s)'); }
-{ const C = (await db.collection('cautelas').get()).docs.map(d => d.data()), ab = C.filter(c => c.status === 'aberta'); console.log('cautelas:', C.length, '· abertas:', ab.length, '· com assinStatus pendente:', C.filter(c => c.assinStatus === 'pendente').length, '· abertas sem assinatura na retirada:', ab.filter(c => !c.assinaturaRetirada).length, '· ferramentas cadastradas:', (await db.collection('ferramentas').get()).size); }
-
-// aviso de teste só para os aparelhos da conta do Gustavo no portal do aluno (ele tocou em Ligar lembretes e pediu o teste)
-{ const L = (await db.collection('push_tokens').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(t => U.some(u => u.id === t.uid)); console.log('AVISO aparelhos:', L.length, '· nome vazio:', L.map(t => !t.nome).join(), '· Android:', L.map(t => /Android/.test(t.ua || '')).join(), '· registrado em:', L.map(t => t.em).join());
-  if (AVISAR) for (const t of L) { try { await admin.messaging().send({ token: t.token, webpush: { headers: { Urgency: 'high', TTL: '43200' }, data: { title: 'Aviso de teste da PREVINE', body: 'Os lembretes estão funcionando neste celular. Toque para abrir o app.', url: '/aluno/', tag: 'assinar' } } }); console.log('AVISO aceito pelo Google'); } catch (e) { console.log('AVISO falhou:', (e.errorInfo && e.errorInfo.code) || e.code || ''); } } }
-
-// ferramenta de teste: cautela sem ligação com nenhuma ferramenta de verdade
-{ const r = db.doc('cautelas/teste_caut1'), tem = (await r.get()).exists;
-  if (CRIARF && !tem) { await r.create({ teste: true, numero: 'TESTE', status: 'aberta', funcionarioId: f.id, funcionarioNome: String(f.nome || ''), matricula: String(f.matricula || ''), funcao: String(f.funcao || ''), area: String(f.area || ''), retiradaEm: new Date().toISOString(), previsaoDevolucao: '2026-12-31', os: 'Teste', obs: '', assinaturaRetirada: '', assinModo: 'distancia', assinStatus: 'pendente', assinadoEm: '', responsavelRetirada: '', ferramentaIds: [],
-    itens: [{ ferramentaId: '', codigo: 'TESTE-01', descricao: 'TESTE - Furadeira', devolvido: false }, { ferramentaId: '', codigo: 'TESTE-02', descricao: 'TESTE - Alicate amperímetro', devolvido: false }], _upd: TS() }); }
-  const s = await r.get(); console.log('FERRAMENTA de teste:', s.exists ? s.data().assinStatus : 'não existe', '· ferramentas de verdade emprestadas:', (await db.collection('ferramentas').where('status', '==', 'emprestada').get()).size); }
+// Conferência do teste no cadastro do Gustavo (pedido dele em 29/12/2026). SÓ LEITURA. Repositório público: o log só mostra sim/não, datas e tamanhos.
+import admin from 'firebase-admin';
+admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA || '{}')) }); const db = admin.firestore();
+const nm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+const dt = v => !v ? '-' : new Date(v.toDate ? v.toDate() : v).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+const im = v => typeof v === 'string' && v.startsWith('data:image/') ? 'imagem ' + v.slice(11, 15) + ' ' + Math.round(v.length / 1365) + ' KB' : v ? 'outro' : 'vazia';
+const F = (await db.collection('funcionarios').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(f => nm(f.nome) === 'gustavo rogel de almeida' && f.ativo !== false);
+if (F.length !== 1) { console.log('PARA', F.length); process.exit(1); } const f = F[0];
+const U = (await db.collection('usuarios').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(u => u.papel === 'funcionario' && u.funcionarioId === f.id && u.ativo !== false).map(u => u.id);
+const ver = async p => { const s = await db.doc(p).get(); return s.exists ? { ...s.data(), _c: s.createTime, _u: s.updateTime } : null; };
+const linha = (n, e, k) => console.log(n, !e ? 'não existe' : [e.assinStatus, 'assinado em ' + dt(e.assinadoEm), 'hora do banco ' + dt(e.assinadoTs), 'forma ' + ((e.assinReg || {}).forma || '-'), 'conta dele ' + U.includes((e.assinReg || {}).uid), 'Android ' + /Android/.test((e.assinReg || {}).ua || ''), 'assinatura ' + im(e[k])].join(' · '));
+const c = await ver('cautelas/teste_caut1'); linha('FERRAMENTA', c, 'assinaturaRetirada'); if (c) console.log('  situação', c.status, '· itens', c.itens.length, '· devolvidos', c.itens.filter(i => i.devolvido).length);
+for (const k of ['epi1', 'epi2', 'epi3']) linha('EPI ' + k, await ver('entregas/teste_' + k), 'assinatura');
+for (const col of ['entregas', 'cautelas']) { const P = (await db.collection(col).where('assinStatus', '==', 'pendente').get()).docs.map(d => d.data()); console.log('FALTA ASSINAR', col, '· dele', P.filter(x => x.funcionarioId === f.id).length, '· de outros', P.filter(x => x.funcionarioId !== f.id).length); }
+const T = (await db.collection('termos_lgpd').where('funcionarioId', '==', f.id).get()).docs.map(d => ({ id: d.id.replace(f.id, ''), ...d.data(), _c: d.createTime }));
+console.log('TERMO', T.length ? T.map(t => t.id + ' · em ' + dt(t.em) + ' · gravado ' + dt(t._c) + ' · portal ' + t.portal + ' · assinatura ' + im(t.img) + ' · conta dele ' + U.includes(t.uid)).join(' | ') : 'não existe');
+const n = await ver('cart_nova/' + f.id); console.log('FOTO', n ? n.situacao + ' · em ' + dt(n.em) + ' · gravada ' + dt(n._c) + ' · ' + im(n.foto) : 'não existe');
+const ct = f.contato || {}; console.log('EMAIL preenchido', !!f.email, '· confirmado', dt(ct.emailEm), '· CELULAR preenchido', !!f.telefone, '· confirmado', dt(ct.telEm));
+const l = await ver('cad_libera/' + f.id), i = await ver('entrada_info/' + f.id); console.log('liberado pelo RH', l ? Object.keys(l).filter(k => l[k] && l[k].sim).join() || 'nada' : 'não', '· termo em papel já registrado', !!(i && i.termoEm));
+const tk = (await db.collection('push_tokens').get()).docs.map(d => d.data()).filter(t => U.includes(t.uid)); console.log('APARELHOS com lembrete', tk.length, tk.map(t => dt(t.em)).join());
+const tot = async c => (await db.collection(c).get()).size; console.log('GERAL termos assinados', await tot('termos_lgpd'), '· fotos', await tot('cart_nova'));
+const m = await ver('matriculas/teste_curso_' + f.id), tr = await ver('treinamentos/teste_treino'), R = (await db.collection('padrao_reg').where('funcionarioId', '==', f.id).get()).docs.map(d => d.data()).filter(r => String(r.padraoId).startsWith('teste_'));
+console.log('OUTROS TESTES padrões/checklist', R.length, '· curso', m ? Object.keys(m.prog || {}).length + ' módulo(s), concluído ' + !!m.concluidoEm : '-', '· treinamento assinado', !!(tr && tr.assinAluno));
