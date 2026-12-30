@@ -83,3 +83,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
         run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 --no-audit --no-fund >/dev/null && node atualizacoes.mjs
+      - name: Resumo do dia dos robôs (arquivo no Drive restrito, para a conferência diária)
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: cd tools && npm install googleapis@144 --no-audit --no-fund >/dev/null && node resumo-rodadas.mjs
