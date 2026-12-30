@@ -443,14 +443,13 @@ function prova({ titulo, quiz, voltar, fim, semNota }) {
 /* ---------- padrão operacional: ler, prova (se houver) e assinar ---------- */
 function abrirPadrao(pid) {
   const x = padsPendentes().find(y => y.p.id === pid); if (!x) return home(); const p = x.p;
-  pararTimer(); window.scrollTo(0, 0); let fim = false; const t0 = Date.now();
+  pararTimer(); window.scrollTo(0, 0); let fim = false; /* sem tempo mínimo de leitura (pedido do Gustavo em 29/12/2026): basta ir até o fim */
   app.innerHTML = `<button class="back" id="bk">‹ Início</button><h2>${esc(p.codigo)} · ${esc(p.titulo)}</h2><p class="note" style="margin-top:-6px">Revisão ${esc(p.rev)}. Leia ${p.tipo === 'checklist' ? 'o checklist' : 'o padrão'} inteiro${p.quiz && (p.quiz.qs || []).length ? ', faça a prova' : ''} e assine.</p>
     <div id="mv"></div><div class="sticky"><button class="btn primary" id="ok" disabled>${p.tipo === 'checklist' ? 'Li o checklist' : 'Li o padrão'}</button><p class="note" id="okn" style="text-align:center;margin:6px 0 0"></p></div>`;
-  $('#bk').onclick = () => { clearInterval(tk); home(); };
-  const upd = () => { const falta = Math.max(0, 60 - Math.floor((Date.now() - t0) / 1000)); $('#ok').disabled = !(fim && !falta); $('#okn').textContent = !fim ? 'Vá até o final do documento.' : falta ? `Disponível em 0:${z2(falta)}` : ''; };
-  const tk = setInterval(upd, 1000);
+  $('#bk').onclick = home;
+  const upd = () => { $('#ok').disabled = !fim; $('#okn').textContent = fim ? '' : 'Vá até o final do documento.'; };
   verPdf($('#mv'), p.arquivoId, () => { fim = true; upd(); }); upd();
-  $('#ok').onclick = () => { clearInterval(tk);
+  $('#ok').onclick = () => {
     if (p.quiz && (p.quiz.qs || []).length) prova({ titulo: p.codigo, quiz: Object.assign({ tent: 99 }, p.quiz), voltar: () => abrirPadrao(p.id), fim: async (nota, ok) => { if (ok) setTimeout(() => assinarPadrao(p, nota), 1200); } });
     else assinarPadrao(p, null); };
 }
