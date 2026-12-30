@@ -1,0 +1,25 @@
+name: "Fiori: enxugar a leitura guardada"
+# Só roda no ramo fiori-robo, quando tools/fiori-resumo.mjs muda. Não entra no Fiori.
+on:
+  push:
+    branches: [fiori-robo]
+    paths: ['tools/fiori-resumo.mjs']
+permissions:
+  contents: read
+concurrency:
+  group: fiori
+  cancel-in-progress: false
+jobs:
+  recon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install googleapis@144 --no-audit --no-fund >/dev/null
+          node fiori-resumo.mjs
