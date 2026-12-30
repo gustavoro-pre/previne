@@ -76,7 +76,7 @@ const TELAS = {
   termo(fim, o) {
     const p = { nome: A.f.nome || A.perfil.nome, cpf: A.f.cpf };
     showGate(`${passo(o)}<h1>Como a empresa usa os seus dados</h1><p class="gsub">Leia e assine. É o termo da lei de proteção de dados (LGPD).</p>
-      <div class="termo" id="tl" tabindex="0" style="max-height:38vh;overflow:auto">${TERMO.html(TERMO.texto(p))}</div>
+      <div class="termo" id="tl" tabindex="0" style="max-height:38vh;overflow:auto"><p class="note" style="margin:0 0 8px">${TERMO.codigo()}</p>${TERMO.html(TERMO.texto(p))}</div>
       <label style="display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-size:15px"><input type="checkbox" id="tk" style="width:22px;height:22px;flex:none;margin:1px 0 0"> <span>Li e entendi este termo.</span></label>
       <p class="note" style="margin:10px 0 4px">Assine com o dedo no quadro:</p><div id="tp"></div>
       <p class="msg"></p><button class="btn primary" id="tg" type="button">Assinar</button>${btDepois('td', o)}`);
@@ -166,15 +166,16 @@ async function dominio(d) {
   try { const c = new AbortController(), t = setTimeout(() => c.abort(), 4000); const q = async k => (await fetch('https://dns.google/resolve?name=' + encodeURIComponent(d) + '&type=' + k, { signal: c.signal })).json(); const r = await q('MX'); clearTimeout(t); return r.Status === 3 ? 'nao' : 'ok'; } catch (_) { return '?'; }
 }
 /* ---------- no início: o que falta e os meus dados ---------- */
+const diaLocal = v => { const d = new Date(v); return isNaN(d) ? '' : d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }); };
 function cartaoCadastro() {
   const L = [['termo', 'Assinar o termo dos seus dados'], ['contato', 'Confirmar e-mail e celular'], ['app', APAR.estado() === 'avisos' || APAR.estado() === 'bloqueado' ? 'Ligar as notificações' : 'Instalar o app e ligar as notificações']].filter(x => FALTA[x[0]]());
   return L.length ? `<div class="card" style="border-color:var(--accent);margin-top:12px"><b>Falta no seu cadastro</b>${L.map(x => `<button class="btn ghost" style="margin:8px 0 0" data-cad="${x[0]}" type="button">${x[1]}</button>`).join('')}</div>` : '';
 }
 function meusDados() {
   if (!A.pedeContato) return ''; const c = (r, v, ok) => `<dt>${r}</dt><dd style="word-break:break-word">${v ? esc(v) + (ok ? '' : ' <span class="badge b-warn">Confirmar</span>') : '—'}</dd>`;
-  return `<h3>Meus dados</h3><div class="card"><dl class="kv">${c('E-mail', A.f.email, mailConf())}${c('Celular', A.f.telefone, telConf())}${A.termoReg ? `<dt>Termo de dados</dt><dd>Assinado em ${fmtD(A.termoReg.em)}</dd>` : ''}</dl><button class="btn ghost" data-cad="contato" type="button">Alterar e-mail ou celular</button>${A.termoReg ? '<button class="btn ghost" id="cad-termo" type="button">Ver o termo que assinei</button>' : ''}</div>`;
+  return `<h3>Meus dados</h3><div class="card"><dl class="kv">${c('E-mail', A.f.email, mailConf())}${c('Celular', A.f.telefone, telConf())}${A.termoReg ? `<dt>Termo de dados</dt><dd>Assinado em ${diaLocal(A.termoReg.em)}</dd>` : ''}</dl><button class="btn ghost" data-cad="contato" type="button">Alterar e-mail ou celular</button>${A.termoReg ? '<button class="btn ghost" id="cad-termo" type="button">Ver o termo que assinei</button>' : ''}</div>`;
 }
 function ligarCadastro() {
   $$('#app [data-cad]').forEach(b => b.onclick = () => TELAS[b.dataset.cad](() => { gate.hidden = true; home(); }, {}));
-  if ($('#cad-termo')) $('#cad-termo').onclick = () => { app.innerHTML = `<button class="back" id="bk">‹ Início</button><div class="card">${TERMO.html(A.termoReg.texto)}<img src="${esc(A.termoReg.img)}" alt="Sua assinatura" style="max-width:220px;display:block"><p class="note">Assinado em ${fmtD(A.termoReg.em)}.</p></div>`; window.scrollTo(0, 0); $('#bk').onclick = home; };
+  if ($('#cad-termo')) $('#cad-termo').onclick = () => { app.innerHTML = `<button class="back" id="bk">‹ Início</button><div class="card"><b>${TERMO.TITULO}</b><p class="note" style="margin:0 0 10px">${esc(TERMO.codigo(A.termoReg))}</p>${TERMO.html(A.termoReg.texto)}<img src="${esc(A.termoReg.img)}" alt="Sua assinatura" style="max-width:220px;display:block"><p class="note">Assinado em ${diaLocal(A.termoReg.em)}.</p></div>`; window.scrollTo(0, 0); $('#bk').onclick = home; };
 }

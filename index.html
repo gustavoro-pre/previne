@@ -367,7 +367,7 @@ async function pedirTermo(db) {
       <label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0;color:var(--ink)"><input type="checkbox" id="te-k" style="width:20px;height:20px;flex:none"> <span>Li e entendi este termo.</span></label>
       <p class="note" style="margin:0 0 4px">Assine com o dedo ou com o mouse:</p><div id="te-p"></div>
       <div style="display:flex;gap:8px;margin-top:10px"><button class="btn primary" id="te-g" type="button">Assinar</button><button class="btn ghost" id="te-d" type="button">Fazer depois</button></div></div>`;
-    const ver = () => { $('#te-t').innerHTML = TERMO.html(TERMO.texto(p())); }; ver(); if ($('#te-c')) $('#te-c').oninput = ver; const pd = TERMO.quadro($('#te-p')); $('#te-d').onclick = fechar;
+    const ver = () => { $('#te-t').innerHTML = `<p class="note" style="margin:0 0 8px">${TERMO.codigo()}</p>` + TERMO.html(TERMO.texto(p())); }; ver(); if ($('#te-c')) $('#te-c').oninput = ver; const pd = TERMO.quadro($('#te-p')); $('#te-d').onclick = fechar;
     $('#te-g').onclick = async () => { if (p().cpf.replace(/\D/g, '').length !== 11) return toast('Digite o seu CPF.', 'bad'); if (!$('#te-k').checked) return toast('Marque que leu e entendeu o termo.', 'bad'); if (pd.vazio()) return toast('Faça a sua assinatura no quadro.', 'bad'); const b = $('#te-g'); b.disabled = true;
       try { if (!navigator.onLine) throw 0; await db.doc(id).set(Object.assign(await TERMO.registro(p(), pd.img()), { funcionarioId: '', uid: F.uid, portal: 'equipe', ts: db.agora() })); el.hidden = true; fechar(); toast('Termo assinado. Obrigado!', 'ok'); } catch (e) { b.disabled = false; toast('Não foi possível salvar. Verifique a internet e tente de novo.', 'bad'); } };
   };
