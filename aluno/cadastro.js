@@ -1,9 +1,11 @@
 /* Entrada no Portal do Aluno: termo de proteção de dados, foto, e-mail e celular, instalar o app e ligar as notificações.
    No primeiro acesso (logo depois de criar a senha) mostra tudo o que falta, em ordem. Depois, quem já entrava vê uma vez o que é novo e, nas outras vezes, no máximo um pedido por abertura.
-   Nada aqui bloqueia os cursos: tudo tem "Fazer depois" e continua no cartão do início. Quem abriu por um link para assinar vai direto ao que tem de assinar. */
+   Termo, foto, e-mail e celular são obrigatórios para usar o portal, também para quem já entrava e para quem abre por um link de assinar (faz o que falta e segue para o link).
+   Quem não tem e-mail, celular ou câmera é liberado pelo RH naquele item (cadastro/ no portal da equipe, cad_libera/{funcionário}). Instalar o app e ligar os avisos tem "Fazer depois".
+   Se o banco não responder, nada trava: sem conseguir ler, nada é pedido; se não salvar duas vezes seguidas, a pessoa entra e o app pede de novo na próxima vez. */
 "use strict";
 const CAD = {
-  ordem: ['termo', 'foto', 'contato', 'app'], dias: { termo: 0, foto: Infinity, contato: 3, app: 7 },
+  ordem: ['termo', 'foto', 'contato', 'app'], obrig: ['termo', 'foto', 'contato'], dias: { termo: 0, foto: Infinity, contato: 3, app: 7 },
   chave: s => (s === 'foto' ? 'fotoPedida_' : 'visto_' + s + '_') + A.uid,
   visto(s) { try { const v = localStorage.getItem(this.chave(s)); return !v ? 0 : v === '1' ? 1 : Number(v) || 1; } catch (_) { return 0; } },
   marcar(s) { try { localStorage.setItem(this.chave(s), String(Date.now())); } catch (_) {} }
@@ -25,27 +27,51 @@ const telOk = d => /^([14689][1-9]|2[12478]|3[1-578]|5[1345]|7[134579])9\d{8}$/.
 const telFmt = d => d.length < 3 ? d : '(' + d.slice(0, 2) + ') ' + (d.length > 7 ? d.slice(2, 7) + '-' + d.slice(7, 11) : d.slice(2));
 /* ---------- o que falta ---------- */
 const mailConf = () => !!(A.f.contato && A.f.contato.emailEm) && mailForma(limpaMail(A.f.email)), telConf = () => !!(A.f.contato && A.f.contato.telEm) && telOk(telDig(A.f.telefone));
+const livre = k => !!(A.lib && A.lib[k] && A.lib[k].sim === true);
 const FALTA = {
-  termo: () => A.termo === 'falta', foto: () => !!A.semFoto, contato: () => A.pedeContato && !(mailConf() && telConf()),
+  termo: () => A.termo === 'falta', foto: () => !!A.semFoto && !livre('foto'), contato: () => A.pedeContato && !((mailConf() || livre('email')) && (telConf() || livre('tel'))),
   app: () => { const s = APAR.estado(); return !!s && s !== 'pronto'; }
 };
-/* lê o que falta. Sem as regras novas no banco, as leituras falham e nada é pedido: o portal segue como antes */
+/* obrigatório de verdade: só quando deu para ler tudo, e enquanto a pessoa não entrou por falha ao salvar */
+const trava = s => A.obriga && CAD.obrig.includes(s) && !(A.adiado || {})[s] && FALTA[s]();
+/* lê o que falta. Sem as regras novas no banco (ou se ele falhar), nada é pedido nem travado: o portal segue como antes */
 async function lerCadastro(fid) {
+  A.adiado = {}; A.falhas = {}; A.obriga = false; A.lib = {}; A.termoReg = null;
   if (A.f.ativo === false || !A.f.id || !API.entradaInfo) { A.termo = ''; A.pedeContato = false; return; }
-  const [i, t] = await Promise.all([API.entradaInfo(fid), API.termoMeu(fid, TERMO.V)]);
-  A.pedeContato = i !== null; A.info = i || {}; A.termoReg = t && t.em ? t : null; A.termo = !TERMO.LIGADO || t === null || i === null ? '' : t.em || (A.info.termoEm && TERMO.V === 1) ? 'ok' : 'falta';
+  const [i0, t, l] = await Promise.all([API.entradaInfo(fid), API.termoMeu(fid, TERMO.V), API.liberado(fid)]), i = l === null ? null : i0;
+  A.lib = l || {}; A.obriga = i !== null; A.pedeContato = i !== null; A.info = i || {}; A.termoReg = t && t.em ? t : null; A.termo = !TERMO.LIGADO || t === null || i === null ? '' : t.em || (A.info.termoEm && TERMO.V === 1) ? 'ok' : 'falta';
 }
 async function trilha(primeira) {
   let alvo = ''; try { alvo = sessionStorage.getItem('abrirTrein') || ''; } catch (_) {}
-  const pend = CAD.ordem.filter(s => FALTA[s]()); let fila;
-  if (primeira) fila = pend; else if (alvo) fila = []; else { const novos = pend.filter(s => !CAD.visto(s)); fila = novos.length ? novos : pend.filter(s => Date.now() - CAD.visto(s) >= CAD.dias[s] * 864e5).slice(0, 1); }
+  const pend = CAD.ordem.filter(s => FALTA[s]()), ob = pend.filter(trava), op = pend.filter(s => !ob.includes(s)); let fila;
+  if (primeira) fila = pend; else { const novos = op.filter(s => !CAD.visto(s)); fila = ob.concat(alvo ? [] : novos.length ? novos : op.filter(s => Date.now() - CAD.visto(s) >= CAD.dias[s] * 864e5).slice(0, ob.length ? 0 : 1)); }
   for (let i = 0; i < fila.length; i++) { const s = fila[i], uid = A.uid; if (!FALTA[s]()) continue; CAD.marcar(s);
-    await new Promise(ok => TELAS[s](ok, { passo: fila.length > 1 ? `Passo ${i + 1} de ${fila.length}` : '', primeira })); if (A.uid !== uid || !A.perfil) return; }
+    do { await new Promise(ok => TELAS[s](ok, { passo: fila.length > 1 ? `Passo ${i + 1} de ${fila.length}` : '', primeira, obr: trava(s) })); if (A.uid !== uid || !A.perfil) return; } while (trava(s)); }
   gate.hidden = true; home();
 }
 const passo = o => o && o.passo ? `<p class="note" style="margin:8px 0 0">${o.passo}</p>` : '';
+/* no obrigatório, em vez de "Fazer depois" fica o "Sair" (celular emprestado ou de outra pessoa) */
+const btDepois = (id, o) => `<button class="link" id="${id}" type="button">${o.obr ? 'Sair do app' : 'Fazer depois'}</button>`, ligaDepois = (id, o, fim) => { $('#' + id).onclick = o.obr ? () => API.sair() : fim; };
+/* gravação com limite de tempo: sem internet o Firebase espera para sempre */
+const comLimite = p => Promise.race([p, new Promise((_, j) => setTimeout(() => j(new Error('tempo')), 25000))]);
+/* não salvou: avisa e, na segunda vez, deixa entrar agora; o app pede de novo na próxima vez que abrir */
+function naoSalvou(s, o, fim) {
+  gmsg('Não foi possível salvar. Verifique a internet e tente de novo.', true); if (!o.obr) return; A.falhas[s] = (A.falhas[s] || 0) + 1;
+  if (A.falhas[s] >= 2 && !$('#g-ja')) { const b = document.createElement('button'); b.className = 'btn ghost'; b.id = 'g-ja'; b.type = 'button'; b.textContent = 'Entrar agora e tentar na próxima vez'; b.onclick = () => { A.adiado[s] = true; fim(); }; $('#gate .msg').after(b); }
+}
+/* sem e-mail, sem celular ou sem câmera: o que tentar e, se não der, o RH libera aquele item */
+function telaAjuda(tipo, voltar, seguir) {
+  const li = (...x) => `<ol style="margin:6px 0 0;padding-left:22px;font-size:16px;line-height:1.6">${x.map(y => `<li>${y}</li>`).join('')}</ol>`, cx = (t, c) => `<div class="card" style="margin:12px 0 0"><b>${t}</b>${c}</div>`;
+  showGate((tipo === 'foto' ? `<h1>A câmera não funciona?</h1>${cx('1. Tente assim', li(...(APAR.estado() === 'dentro' ? ['Abra esta página no ' + (APAR.ios ? 'Safari' : 'Chrome') + ': dentro de outro aplicativo a câmera pode não abrir.'] : []), 'Se o celular perguntar, toque em <b>Permitir</b> para a câmera.', 'Feche os outros aplicativos que usam a câmera e abra este de novo.', 'Se não der, entre com o seu CPF e a sua senha em outro celular e tire a foto por lá.'))}`
+    : `<h1>Não tem e-mail ou celular?</h1>${cx('1. O e-mail é de graça', '<p style="margin:6px 0 0">Se o seu celular é Android, você já deve ter um: é a conta do <b>Google</b>, que termina em @gmail.com. Veja em <b>Configurações › Google</b>. No iPhone, veja em <b>Ajustes</b>, no seu nome.</p>')}`)
+    + cx('2. Não deu? Fale com o RH', `<p style="margin:6px 0 0">O RH libera você ${tipo === 'foto' ? 'para entrar sem a foto' : 'para entrar sem o e-mail ou sem o celular'}. Depois que ele liberar, toque no botão abaixo.</p>`)
+    + '<p class="msg"></p><button class="btn primary" id="hj" type="button">Já falei com o RH</button><button class="btn ghost" id="hv" type="button">Voltar</button>');
+  $('#hv').onclick = voltar;
+  $('#hj').onclick = async () => { const b = $('#hj'), ks = tipo === 'foto' ? ['foto'] : ['email', 'tel'], antes = ks.filter(livre).length; b.disabled = true; gmsg('Conferindo…'); const l = await API.liberado(A.f.id); if (!b.isConnected) return; if (l) A.lib = l;
+    if (ks.filter(livre).length > antes) { toast('O RH liberou. Pode continuar.', 'ok'); return seguir(); } b.disabled = false; gmsg(l ? 'O RH ainda não liberou. Fale com ele e toque de novo.' : 'Não foi possível conferir. Verifique a internet e tente de novo.', true); };
+}
 const TELAS = {
-  foto: (fim, o) => telaFoto(o.primeira, fim),
+  foto: (fim, o) => telaFoto(o.primeira, fim, o),
   /* ---------- termo ---------- */
   termo(fim, o) {
     const p = { nome: A.f.nome || A.perfil.nome, cpf: A.f.cpf };
@@ -53,30 +79,32 @@ const TELAS = {
       <div class="termo" id="tl" tabindex="0" style="max-height:38vh;overflow:auto">${TERMO.html(TERMO.texto(p))}</div>
       <label style="display:flex;gap:10px;align-items:flex-start;color:var(--ink);font-size:15px"><input type="checkbox" id="tk" style="width:22px;height:22px;flex:none;margin:1px 0 0"> <span>Li e entendi este termo.</span></label>
       <p class="note" style="margin:10px 0 4px">Assine com o dedo no quadro:</p><div id="tp"></div>
-      <p class="msg"></p><button class="btn primary" id="tg" type="button">Assinar</button><button class="link" id="td" type="button">Fazer depois</button>`);
+      <p class="msg"></p><button class="btn primary" id="tg" type="button">Assinar</button>${btDepois('td', o)}`);
     const pd = padAss($('#tp'));
-    $('#td').onclick = fim;
+    ligaDepois('td', o, fim);
     $('#tg').onclick = async () => { if (!$('#tk').checked) return gmsg('Marque que leu e entendeu o termo.', true); if (pd.vazio()) return gmsg('Faça a sua assinatura no quadro.', true);
       const b = $('#tg'); b.disabled = true; gmsg('Salvando…');
-      try { const r = await TERMO.registro(p, pd.img()); await API.assinarTermo(A.f.id, A.uid, r); A.termo = 'ok'; A.termoReg = r; toast('Termo assinado. Obrigado!', 'ok'); fim(); }
-      catch (e) { const j = await API.termoMeu(A.f.id, TERMO.V); if (j && j.em) { A.termo = 'ok'; A.termoReg = j; return fim(); } b.disabled = false; gmsg('Não foi possível salvar. Verifique a internet e tente de novo.', true); } };
+      try { const r = await TERMO.registro(p, pd.img()); await comLimite(API.assinarTermo(A.f.id, A.uid, r)); A.termo = 'ok'; A.termoReg = r; toast('Termo assinado. Obrigado!', 'ok'); fim(); }
+      catch (e) { const j = await API.termoMeu(A.f.id, TERMO.V); if (j && j.em) { A.termo = 'ok'; A.termoReg = j; return fim(); } b.disabled = false; naoSalvou('termo', o, fim); } };
   },
   /* ---------- e-mail e celular: confere o que já existe, pede o que falta e mostra grande para a pessoa conferir ---------- */
   contato(fim, o) {
     const ini = { e: limpaMail(A.f.email || A.info.email), t: telFmt(telDig(A.f.telefone || A.f.celular || A.info.telefone)) }; let aceito = '';
     const form = (v, foco) => {
       const tem = v.e || v.t;
-      showGate(`${passo(o)}<h1>Seu e-mail e seu celular</h1><p class="gsub">${tem ? 'Confira se estão certos. Se mudou, corrija.' : 'Preencha os dois.'} É por eles que a empresa avisa quando tiver EPI, documento ou treinamento para você assinar.</p>
-        <form id="cf" novalidate><label for="ce">E-mail</label><input id="ce" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="120" placeholder="nome@gmail.com" value="${esc(v.e)}">
+      showGate(`${passo(o)}<h1>Seu e-mail e seu celular</h1><p class="gsub">${tem ? 'Confira se estão certos. Se mudou, corrija.' : livre('email') || livre('tel') ? 'Preencha o que você tem.' : 'Preencha os dois.'} É por eles que a empresa avisa quando tiver EPI, documento ou treinamento para você assinar.</p>
+        <form id="cf" novalidate><label for="ce">E-mail${livre('email') ? ' (o RH liberou você sem ele)' : ''}</label><input id="ce" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="120" placeholder="nome@gmail.com" value="${esc(v.e)}">
         <p class="dica" id="cs" hidden></p>
-        <label for="ct">Celular com DDD</label><input id="ct" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="20" placeholder="(24) 99999-9999" value="${esc(v.t)}">
+        <label for="ct">Celular com DDD${livre('tel') ? ' (o RH liberou você sem ele)' : ''}</label><input id="ct" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="20" placeholder="(24) 99999-9999" value="${esc(v.t)}">
         <p class="msg"></p><button class="btn primary" type="submit">Continuar</button></form>
-        <p class="note" style="margin:10px 0 0">Não tem e-mail? Deixe em branco e confirme só o celular.</p><button class="link" id="cd" type="button">Fazer depois</button>`);
+        <button class="link" id="cx" type="button">Não tenho e-mail ou celular</button><br>${btDepois('cd', o)}`);
       const ce = $('#ce'), ct = $('#ct');
       const dica = () => { const e = limpaMail(ce.value), p = e && e !== aceito ? mailProvavel(e) : '', d = $('#cs'); d.hidden = !p; if (p) { d.innerHTML = `Você quis dizer <b style="word-break:break-all">${esc(p)}</b>?<br><button class="link" id="cu" type="button">Usar este</button> &nbsp; <button class="link" id="cn" type="button">Não, está certo</button>`; $('#cu').onclick = () => { ce.value = p; dica(); gmsg(''); }; $('#cn').onclick = () => { aceito = e; dica(); gmsg(''); }; } return !!p; };
       ce.onblur = () => { ce.value = limpaMail(ce.value); dica(); }; ce.oninput = () => { if (!$('#cs').hidden) dica(); }; ct.oninput = () => { const fimc = ct.selectionStart === ct.value.length; if (fimc) ct.value = telFmt(telDig(ct.value)); }; dica(); if (foco) $(foco).focus();
-      $('#cd').onclick = fim;
+      ligaDepois('cd', o, fim); $('#cx').onclick = () => { const v2 = { e: limpaMail(ce.value), t: ct.value }; telaAjuda('contato', () => form(v2), () => FALTA.contato() ? form(v2) : fim()); };
       $('#cf').onsubmit = async ev => { ev.preventDefault(); const e = limpaMail(ce.value), t = telDig(ct.value); ce.value = e;
+        if (!e && !livre('email')) { ce.focus(); return gmsg('Preencha o seu e-mail.', true); }
+        if (!t && !livre('tel')) { ct.focus(); return gmsg('Preencha o seu celular, com o DDD.', true); }
         if (!e && !t) return gmsg('Preencha o e-mail ou o celular.', true);
         if (e && !mailForma(e)) { ce.focus(); return gmsg('O e-mail está incompleto. Ele tem este formato: nome@gmail.com', true); }
         if (e && dica()) return gmsg('Confira o fim do e-mail antes de continuar.', true);
@@ -86,13 +114,13 @@ const TELAS = {
     };
     const conferir = v => {
       showGate(`${passo(o)}<h1>Está tudo certo?</h1><p class="gsub">Leia letra por letra. Se estiver errado, o aviso não chega em você.</p>
-        ${v.e ? `<p class="note" style="margin:12px 0 0">E-mail</p><p id="ve" style="font-size:20px;font-weight:600;margin:0;word-break:break-all">${esc(v.e)}</p>` : '<p class="note" style="margin:12px 0 0">Sem e-mail por enquanto.</p>'}
-        ${v.t ? `<p class="note" style="margin:12px 0 0">Celular</p><p id="vt" style="font-size:20px;font-weight:600;margin:0">${esc(v.t)}</p>` : '<p class="note" style="margin:12px 0 0">Sem celular por enquanto.</p>'}
+        ${v.e ? `<p class="note" style="margin:12px 0 0">E-mail</p><p id="ve" style="font-size:20px;font-weight:600;margin:0;word-break:break-all">${esc(v.e)}</p>` : '<p class="note" style="margin:12px 0 0">Sem e-mail (liberado pelo RH).</p>'}
+        ${v.t ? `<p class="note" style="margin:12px 0 0">Celular</p><p id="vt" style="font-size:20px;font-weight:600;margin:0">${esc(v.t)}</p>` : '<p class="note" style="margin:12px 0 0">Sem celular (liberado pelo RH).</p>'}
         <p class="msg"></p><button class="btn primary" id="vg" type="button">Está certo, confirmar</button><button class="btn ghost" id="vc" type="button">Corrigir</button>`);
       $('#vc').onclick = () => form(v, '#ce');
       $('#vg').onclick = async () => { const b = $('#vg'); b.disabled = true; gmsg('Salvando…');
-        try { await API.salvarContato(A.f.id, v.e, v.t); const em = new Date().toISOString(); A.f.contato = Object.assign({}, A.f.contato, v.e ? { emailEm: em } : {}, v.t ? { telEm: em } : {}); if (v.e) A.f.email = v.e; if (v.t) A.f.telefone = v.t; toast('Confirmado. Obrigado!', 'ok'); fim(); }
-        catch (e) { b.disabled = false; gmsg('Não foi possível salvar. Verifique a internet e tente de novo.', true); } };
+        try { await comLimite(API.salvarContato(A.f.id, v.e, v.t)); const em = new Date().toISOString(); A.f.contato = Object.assign({}, A.f.contato, v.e ? { emailEm: em } : {}, v.t ? { telEm: em } : {}); if (v.e) A.f.email = v.e; if (v.t) A.f.telefone = v.t; toast('Confirmado. Obrigado!', 'ok'); fim(); }
+        catch (e) { b.disabled = false; naoSalvou('contato', o, fim); } };
     };
     form(ini);
   },

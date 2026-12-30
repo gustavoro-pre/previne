@@ -54,6 +54,8 @@ window.API = {
   /* cadastro do próprio funcionário. entradaInfo: o que a empresa já sabia (só para preencher a tela). null = não deu para saber (sem internet ou regras antigas): o portal segue sem pedir */
   entradaInfo: fid => um('entrada_info/' + fid).then(x => x || {}, () => null),
   termoMeu: (fid, v) => um('termos_lgpd/' + fid + '_v' + v).then(x => x || {}, () => null),
+  /* itens que o RH liberou para quem não tem e-mail, celular ou câmera */
+  liberado: fid => um('cad_libera/' + fid).then(x => x || {}, () => null),
   assinarTermo: (fid, uid, r) => setDoc(doc(fs, 'termos_lgpd/' + fid + '_v' + r.versao), Object.assign({}, r, { funcionarioId: fid, uid, portal: 'aluno', ts: serverTimestamp() })),
   salvarContato: (fid, email, telefone) => updateDoc(doc(fs, 'funcionarios/' + fid), Object.assign(email ? { email, 'contato.emailEm': serverTimestamp() } : {}, telefone ? { telefone, 'contato.telEm': serverTimestamp() } : {}, { _upd: serverTimestamp() })),
   empresa: () => um('config/empresa').catch(() => null),

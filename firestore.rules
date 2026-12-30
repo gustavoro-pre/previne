@@ -94,6 +94,17 @@ service cloud.firestore {
     }
     // o que a empresa já sabia do funcionário (e-mail e celular de outros cadastros, data do termo assinado na contratação), para preencher a tela dele. Só o robô grava
     match /entrada_info/{id} { allow get: if aluno() && meuFunc() == id; allow read: if admi(['rh']) || tem(['admin', 'gestao', 'gerente', 'rh']); allow write: if false; }
+    // quem não tem e-mail, celular ou câmera: RH, gestão ou gerente liberam a pessoa naquele item. Cada item guarda quem liberou (ou desfez) e a hora do servidor; o termo não tem liberação
+    match /cad_libera/{id} {
+      function podeLiberar() { return admi(['rh']) || tem(['admin', 'gestao', 'gerente', 'rh']); }
+      function antes(k) { return resource == null ? {} : resource.data.get(k, {}); }
+      function valeItem(v) { return v.keys().hasAll(['sim', 'uid', 'nome', 'ts']) && v.keys().hasOnly(['sim', 'uid', 'nome', 'ts']) && v.sim is bool && v.uid == request.auth.uid && v.nome is string && v.nome.size() <= 160 && v.ts == request.time; }
+      function itemOk(k) { return request.resource.data.get(k, {}) == antes(k) || valeItem(request.resource.data.get(k, {})); }
+      allow get: if podeLiberar() || (aluno() && meuFunc() == id);
+      allow list: if podeLiberar();
+      allow create, update: if podeLiberar() && request.resource.data.keys().hasOnly(['email', 'tel', 'foto']) && exists(/databases/$(database)/documents/funcionarios/$(id)) && itemOk('email') && itemOk('tel') && itemOk('foto');
+      allow delete: if false;
+    }
     // termo de proteção de dados: cada um assina o seu, uma vez por versão, com a hora do servidor; ninguém altera nem apaga.
     // Funcionário: {funcionário}_v{versão}. Equipe do portal: u_{usuário}_v{versão}. Lê o próprio, ou RH, gestão e gerente
     match /termos_lgpd/{id} {

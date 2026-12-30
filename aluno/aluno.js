@@ -107,7 +107,7 @@ function home() {
   const val = r => !r.validade ? '<span class="badge b-mut">Sem validade</span>' : r.validade < hoje() ? `<span class="badge b-bad">Vencido ${fmtD(r.validade)}</span>` : `<span class="badge b-ok">Válido até ${fmtD(r.validade)}</span>`;
   const tAss = treinosParaAssinar();
   app.innerHTML = `<h1>Olá, ${esc(str(A.f.nome || A.perfil.nome).split(' ')[0])}</h1><p class="note" style="margin:0">${esc([A.f.matricula, A.f.funcao].filter(Boolean).join(' · '))}</p>
-    ${A.semFoto ? '<div class="card" style="border-color:var(--warn,#f2a900)"><b>📷 ' + (A.semFoto === 'outra' ? 'Tire outra foto' : 'Falta a sua foto') + '</b><p class="note" style="margin:4px 0 8px">' + (A.semFoto === 'outra' ? 'A que você mandou não serviu. ' : '') + 'Ela vai para o seu cadastro e para a sua etiqueta de bloqueio e, depois, vai servir para o ponto por foto.</p><button class="btn primary" style="margin:4px 0" id="h-foto" type="button">Tirar a foto</button></div>' : ''}
+    ${FALTA.foto() ? '<div class="card" style="border-color:var(--warn,#f2a900)"><b>📷 ' + (A.semFoto === 'outra' ? 'Tire outra foto' : 'Falta a sua foto') + '</b><p class="note" style="margin:4px 0 8px">' + (A.semFoto === 'outra' ? 'A que você mandou não serviu. ' : '') + 'Ela vai para o seu cadastro e para a sua etiqueta de bloqueio e, depois, vai servir para o ponto por foto.</p><button class="btn primary" style="margin:4px 0" id="h-foto" type="button">Tirar a foto</button></div>' : ''}
     ${A.epis.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>🦺 EPI para assinar</b><p class="note" style="margin:4px 0 8px">Você recebeu ${A.epis.length === 1 ? '1 item' : A.epis.length + ' itens'} de EPI. Confira e assine.</p><button class="btn primary" style="margin:4px 0" id="h-epi" type="button">Conferir e assinar</button></div>` : ''}
     ${cartaoCadastro()}
     ${tAss.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>✍️ Treinamento para assinar</b><p class="note" style="margin:4px 0 8px">Leia o conteúdo e assine a lista de presença e o certificado.</p>${tAss.map(r => `<button class="btn primary" style="margin:4px 0" data-tr="${esc(r.id)}">${esc(r.norma || r.tipoNome)} · ${fmtD(r.termino)}</button>`).join('')}</div>` : ''}
@@ -161,20 +161,20 @@ function telaEpiOk(n) {
 window.addEventListener('hashchange', () => { if (!/^#e=/.test(location.hash)) return; try { history.replaceState(null, '', location.pathname + location.search); sessionStorage.setItem('abrirTrein', 'e:1'); } catch (_) {} if (A.uid && gate.hidden) carregar(); });
 
 /* ---------- foto da pessoa: serve para o cadastro, a etiqueta e, depois, o ponto por foto. Câmera da frente; o app escolhe o quadro mais nítido, confere (rosto.js) e recusa foto escura,
-   tremida, sem rosto, de lado, cortada ou com mais gente. Depois de 3 recusas dá para enviar assim mesmo (quem revisa decide). Se a câmera falhar ou a pessoa deixar para depois, segue para os cursos. ---------- */
+   tremida, sem rosto, de lado, cortada ou com mais gente. Depois de 3 recusas dá para enviar assim mesmo (quem revisa decide). Obrigatória para usar o portal (cadastro.js); se a câmera falhar, a tela explica e o RH pode liberar a pessoa. ---------- */
 const RUIM = { escura: 'A foto ficou escura. Vá para um lugar mais claro, com a luz de frente para você.', clara: 'A foto ficou clara demais. Saia do sol forte ou da frente da lâmpada.', tremida: 'A foto ficou tremida ou embaçada. Limpe a lente, segure firme e tire outra.',
   sem: 'Não encontrei o seu rosto. Fique de frente, sem capacete, boné, óculos escuros ou máscara.', outros: 'Apareceu mais de uma pessoa. Tire a foto sozinho.', cortado: 'O seu rosto saiu cortado. Afaste um pouco e deixe o rosto inteiro dentro do desenho.', longe: 'O rosto ficou longe. Chegue mais perto.', lado: 'O rosto ficou virado. Olhe de frente para a câmera, com a cabeça reta.' };
-function telaFoto(primeira, fim) {
+function telaFoto(primeira, fim, o = {}) {
   let st = null, foto = '', ruins = 0, vez = 0; const parar = () => { if (st) st.getTracks().forEach(t => t.stop()); st = null; };
-  const sair = () => { vez++; parar(); document.removeEventListener('visibilitychange', volta); gate.hidden = true; (fim || home)(); };
+  const fechar = () => { vez++; parar(); document.removeEventListener('visibilitychange', volta); }, sair = () => { fechar(); gate.hidden = true; (fim || home)(); };
   const volta = () => { if (document.visibilityState === 'hidden') parar(); else if (!foto && !gate.hidden) camera(); };
-  showGate(`<h1>${primeira ? 'Agora, a sua foto' : 'A sua foto'}</h1><p class="gsub">${A.semFoto === 'outra' ? 'A foto que você mandou não serviu. Tire outra, por favor. ' : ''}Ela vai para o seu cadastro e para a sua etiqueta de bloqueio e, depois, vai servir para o <b>ponto por foto</b>. Capriche!</p>
+  showGate(`${passo(o)}<h1>${primeira ? 'Agora, a sua foto' : 'A sua foto'}</h1><p class="gsub">${A.semFoto === 'outra' ? 'A foto que você mandou não serviu. Tire outra, por favor. ' : ''}Ela vai para o seu cadastro e para a sua etiqueta de bloqueio e, depois, vai servir para o <b>ponto por foto</b>. Capriche!</p>
     <div class="fbox" id="fq"><video id="fv" playsinline muted autoplay></video><img id="fi" alt="Sua foto" hidden><i class="foval" id="fo"></i></div>
     <p class="note" id="fd" style="margin:8px 0 0">Encha o desenho com o rosto, de frente, em lugar claro, sem capacete, boné, óculos escuros ou máscara.</p>
     <p class="msg"></p><button class="btn primary" id="fb" type="button" disabled>Tirar foto</button>
     <label class="btn ghost" id="fl" hidden>Abrir a câmera do celular<input id="fa" type="file" accept="image/*" capture="user" hidden></label>
     <button class="btn accent" id="fu" type="button" hidden>Usar esta foto</button><button class="btn ghost" id="fr" type="button" hidden>Tirar outra</button>
-    <button class="link" id="fp" type="button">Fazer depois</button>`);
+    ${o.obr ? '<button class="link" id="fx" type="button">Não consigo tirar a foto</button><br>' : ''}${btDepois('fp', o)}`);
   const v = $('#fv'); const ver = (id, on) => { $(id).hidden = !on; }; if (window.ROSTO) ROSTO.carregar();
   const modo = (tem, ruim) => { ver('#fv', !tem); ver('#fo', !tem); ver('#fi', tem); ver('#fu', tem && (!ruim || ruins >= 3)); $('#fu').textContent = ruim ? 'Enviar assim mesmo' : 'Usar esta foto'; $('#fu').className = 'btn ' + (ruim ? 'ghost' : 'accent'); ver('#fr', tem); $('#fr').className = 'btn ' + (ruim ? 'primary' : 'ghost'); ver('#fb', !tem && !!st); ver('#fl', !tem && !st); ver('#fd', !tem); };
   async function camera() {
@@ -182,7 +182,7 @@ function telaFoto(primeira, fim) {
       const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1440 }, height: { ideal: 1440 } }, audio: false });
       if (gate.hidden || !v.isConnected) { s.getTracks().forEach(t => t.stop()); return; }
       st = s; v.srcObject = st; await v.play().catch(() => {}); ver('#fq', true); modo(false); $('#fb').disabled = false; gmsg('');
-    } catch (e) { parar(); ver('#fq', false); modo(false); gmsg('A câmera não abriu aqui. Toque em “Abrir a câmera do celular” ou deixe para depois.', true); }
+    } catch (e) { parar(); ver('#fq', false); modo(false); gmsg('A câmera não abriu aqui. Toque em “Abrir a câmera do celular”' + (o.obr ? '. Se não der, toque em “Não consigo tirar a foto”.' : ' ou deixe para depois.'), true); }
   }
   const quadro = (o, w, h) => { const k = Math.min(1, 1600 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(o, 0, 0, c.width, c.height); return c; };
   /* corta em volta do rosto (o rosto ocupa quase metade da largura), no formato 4x5 da etiqueta; até 720x900 e menos de 200 mil caracteres, que é o limite do banco */
@@ -203,8 +203,9 @@ function telaFoto(primeira, fim) {
     try { const i = await new Promise((ok, er) => { const m = new Image(); m.onload = () => ok(m); m.onerror = er; m.src = u; }); await conferir(quadro(i, i.naturalWidth, i.naturalHeight)); } catch (_) { foto = ''; modo(false); gmsg('Não consegui abrir esta imagem. Tente tirar outra.', true); } finally { URL.revokeObjectURL(u); if ($('#fa')) $('#fa').value = ''; } };
   $('#fr').onclick = () => { foto = ''; camera(); };
   $('#fu').onclick = async () => { const b = $('#fu'); b.disabled = true; gmsg('Enviando…'); const lim = new Promise((_, j) => setTimeout(() => j(0), 40000));
-    try { await Promise.race([API.salvarFoto(A.f.id, foto), lim]); A.semFoto = ''; sair(); toast('Foto enviada. Obrigado!', 'ok'); } catch (_) { b.disabled = false; gmsg('Não foi possível enviar agora. Tente de novo ou deixe para depois.', true); } };
-  $('#fp').onclick = sair; document.addEventListener('visibilitychange', volta); camera();
+    try { await Promise.race([API.salvarFoto(A.f.id, foto), lim]); A.semFoto = ''; sair(); toast('Foto enviada. Obrigado!', 'ok'); } catch (_) { b.disabled = false; naoSalvou('foto', o, sair); } };
+  if ($('#fx')) $('#fx').onclick = () => { fechar(); telaAjuda('foto', () => telaFoto(primeira, fim, o), fim); };
+  $('#fp').onclick = o.obr ? () => { fechar(); API.sair(); } : sair; document.addEventListener('visibilitychange', volta); camera();
 }
 
 /* ---------- tempo de estudo (conta só com a tela aberta e visível) ---------- */
