@@ -7,6 +7,7 @@
 <meta name="theme-color" content="#14213d">
 <link rel="icon" href="../icon-192.png">
 <link rel="apple-touch-icon" href="../icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{--bg:#f3f4f6;--card:#fff;--ink:#14213d;--muted:#5b6474;--line:#e2e5ea;--accent:#f2a900;--accent-ink:#3a2a00;--ok:#1f7a45;--ok-bg:#e6f4ec;--info:#2a5f9e;--info-bg:#e7eef8;--warn:#9a5b00;--warn-bg:#fdf1dc;--bad:#b3261e;--bad-bg:#fbe7e5;--mut-bg:#eceef1;--r:12px}
@@ -62,6 +63,11 @@ input:focus{border-color:var(--ink);box-shadow:0 0 0 3px rgba(20,33,61,.12)}
 .gbox h1{font-size:22px;margin:10px 0 4px}.gsub{color:var(--muted);margin:0 0 8px;font-size:15px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:60;max-width:92vw;padding:12px 16px;border-radius:10px;background:var(--ink);color:#fff;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.show{opacity:1}#toast.bad{background:var(--bad)}#toast.ok{background:var(--ok)}
+.fbox{position:relative;width:min(100%,264px);aspect-ratio:4/5;margin:6px auto 0;border-radius:12px;overflow:hidden;background:#0c1424}.fbox[hidden]{display:none}.fbox video,.fbox img{display:block;width:100%;height:100%;object-fit:cover}.fbox [hidden]{display:none}.fbox video{transform:scaleX(-1)}
+.foval{position:absolute;left:19%;right:19%;top:11%;bottom:17%;border:3px dashed rgba(255,255,255,.85);border-radius:50%;pointer-events:none}
+.dica{background:#fff4d6;border-radius:10px;padding:10px 12px;margin:10px 0 0;font-size:15px}
+.btn[hidden]{display:none}label.btn{color:var(--ink)}
+.gbox{max-height:100%;overflow:auto}
 .note{font-size:14px;color:var(--muted)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:15px;margin:0}.kv dt{color:var(--muted)}.kv dd{margin:0}
 </style>
@@ -73,7 +79,11 @@ input:focus{border-color:var(--ink);box-shadow:0 0 0 3px rgba(20,33,61,.12)}
 <div id="gate"><div class="gbox"><p class="gsub">Carregando…</p></div></div>
 <div id="toast"></div>
 <script src="../logo.js"></script>
-<script>window.__ALUNO_MOCK || document.write('<script type="module" src="api.js?v=3"><\/script>');</script>
-<script src="aluno.js?v=39"></script>
+<script>window.__ALUNO_MOCK || document.write('<script type="module" src="api.js?v=10"><\/script>');</script>
+<script src="rosto.js?v=1"></script>
+<script src="../termo.js?v=1"></script>
+<script src="cadastro.js?v=3"></script>
+<script src="guardadas.js?v=1"></script>
+<script src="aluno.js?v=49"></script>
 </body>
 </html>

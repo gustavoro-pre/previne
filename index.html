@@ -194,6 +194,7 @@ a.mod:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(20,33,61,.12)}
 <main>
   <div class="hello" id="p-hello"></div>
   <div id="p-ass" class="assbox" hidden></div>
+  <div id="p-termo" class="pushbox" hidden></div>
   <div id="p-push" class="pushbox" hidden></div>
   <div id="p-gtop" hidden><button class="btn ghost sm" id="p-voltar" type="button">← Voltar</button> <b id="p-gnome" style="font-size:18px;margin-left:6px"></b></div>
   <p class="note" id="p-nota" style="margin:0">Escolha a área. Você vê apenas o que está liberado para o seu usuário.</p>
@@ -206,12 +207,13 @@ a.mod:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(20,33,61,.12)}
 <div id="gate"></div>
 <div id="toast"></div>
 <script src="logo.js"></script>
+<script src="termo.js?v=1"></script>
 <script>
 window.__FBMODE = true; window.__MODULO = 'portal';
 window.claude = { use: n => new Promise(r => { const go = () => window.__fbUse ? r(window.__fbUse(n)) : setTimeout(go, 50); go(); }) };
 </script>
 <script type="module" src="fb.js"></script>
-<script src="apadrinhamento/regras.js?v=3"></script>
+<script src="apadrinhamento/regras.js?v=4"></script>
 <script>
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -224,6 +226,7 @@ const MODS = [
   { id: 'indicadores', icone: '📊', nome: 'Indicadores', desc: 'KPIs de treinamentos, padrões operacionais, ferramentas e EPI, por área e por funcionário.', href: 'indicadores/', pronto: true },
   { id: 'alocacao', icone: '🗓️', nome: 'Alocação em OM', desc: 'OM fixa de cada funcionário, preventivas e demandas extras com local e horário, pendências de OM, deslocamentos e controle de apontamento.', href: 'alocacao/', pronto: true },
   { id: 'admissao', icone: '🪪', nome: 'Admissão', desc: 'Contratação: link para o candidato enviar dados e documentos, ASO, integração, treinamentos, assinaturas e tempo de mobilização.', href: 'admissao/', pronto: true },
+  { id: 'pastas', icone: '🗄️', nome: 'Pasta do funcionário', desc: 'Documentos de cada pessoa: anexar, trocar com a versão anterior guardada e restaurar o que foi excluído.', href: 'pasta/', pronto: true },
   { id: 'documentos', icone: '📁', nome: 'Documentação', desc: 'Procedimentos, formulários, laudos, ARTs, contratos e certificados com código, revisão, aprovação, validade e histórico. Filtre, baixe e exporte a lista mestra.', href: 'documentos/', pronto: true },
   { id: 'admissao', icone: '📌', nome: 'Vagas fixas', desc: 'Quadro de vagas fixas (função, quantidade, unidade, área, subárea e salário), vagas abertas e tempo de reposição depois de cada saída.', href: 'vagas/', pronto: true },
   { id: 'admissao', icone: '🚪', nome: 'Desligamento', desc: 'Checklist de saída: comunicado, aviso, devolução de ferramentas e EPI, demissional, contabilidade, acessos, entrevista. No fim, marca como desligado no cadastro.', href: 'desligamento/', pronto: true },
@@ -238,8 +241,8 @@ const MODS = [
   { id: 'propostas', icone: '📄', nome: 'Propostas', desc: 'Orçamentos: proposta técnica e comercial no modelo Previne, HH ou preço global, custos internos, anexos do cliente e cotações recebidas.', href: 'propostas/', pronto: true }
 ];
 const GRUPOS = [
-  { id: 'rh', icone: '👥', nome: 'RH', desc: 'Admissão, vagas fixas, desligamento, avaliação de desempenho e indicadores de pessoas (folha, salários, horas, contracheques, turnover).', hrefs: ['admissao/', 'vagas/', 'desligamento/', 'avaliacao/', 'indicadores/'] },
-  { id: 'sst', icone: '🦺', nome: 'Segurança do Trabalho', desc: 'Ferramentas e EPI, treinamentos, matriz por função, DDS e inspeções, apadrinhamento, ocorrências, carteirinhas e compra de EPI.', hrefs: ['ferramentas/', 'treinamentos/', 'matriz/', 'campo/', 'apadrinhamento/', 'ocorrencias/', 'carteirinhas/', 'compras/'] },
+  { id: 'rh', icone: '👥', nome: 'RH', desc: 'Admissão, vagas fixas, desligamento, avaliação de desempenho e indicadores de pessoas (folha, salários, horas, contracheques, turnover).', hrefs: ['admissao/', 'pasta/', 'vagas/', 'desligamento/', 'avaliacao/', 'indicadores/', 'ranking/', 'cadastro/'] },
+  { id: 'sst', icone: '🦺', nome: 'Segurança do Trabalho', desc: 'Ferramentas e EPI, treinamentos, matriz por função, DDS e inspeções, apadrinhamento, ocorrências, carteirinhas e compra de EPI.', hrefs: ['ferramentas/', 'treinamentos/', 'pasta/', 'matriz/', 'campo/', 'apadrinhamento/', 'ocorrencias/', 'carteirinhas/', 'compras/'] },
   { id: 'op', icone: '🗓️', nome: 'Operações', desc: 'Alocação em OM e medição × roleta × ponto do contrato de HH.', hrefs: ['alocacao/'] },
   { id: 'fin', icone: '💰', nome: 'Financeiro', desc: 'Resumo financeiro diário (Conta Azul) e aprovações, pedidos do cliente, boletins de medição, BRO, NF e saldo a medir, frota e combustível.', hrefs: ['financeiro/', 'pedidos/', 'frota/'] },
   { id: 'com', icone: '📈', nome: 'Comercial', desc: 'Propostas técnicas e comerciais no modelo Previne.', hrefs: ['propostas/'] },
@@ -253,11 +256,13 @@ const EXTRA = [
   { cond: d => ['admin', 'gestao', 'gerente'].includes(d.papel), icone: '🧾', nome: 'Pedidos e medições', desc: 'Pedidos do cliente, boletins de medição (%), de acordo, BRO, NF e saldo a medir de cada pedido.', href: 'pedidos/' },
   { cond: d => ['admin', 'gestao', 'gerente', 'rh'].includes(d.papel), icone: '📋', nome: 'Avaliação de desempenho', desc: 'Fim da experiência (45 e 90 dias) e avaliação anual por competência, com lista de quem falta avaliar.', href: 'avaliacao/' },
   { cond: d => ['admin', 'gerente', 'gestao'].includes(d.papel), icone: '🗂️', nome: 'Arquivos do Drive', desc: 'Andamento da leitura das pastas antigas: lidos, OCR, identificados, copiados e prontos para excluir. Roletas importadas para a Medição.', href: 'inventario/' },
+  { cond: d => d.verRanking === true, icone: '📉', nome: 'Ranking de faltas, atrasos e atestados', desc: 'Quem mais falta, quem mais se atrasa e quem mais dá atestado, por funcionário. Acesso restrito, dado pelo nome.', href: 'ranking/' },
+  { cond: d => ['admin', 'gestao', 'gerente', 'rh'].includes(d.papel) || papelMod(d, 'admissao') === 'rh', icone: '📇', nome: 'E-mail, celular e termo', desc: 'Quem já confirmou o e-mail e o celular e assinou o termo de proteção de dados (LGPD), quem falta e a via assinada.', href: 'cadastro/' },
   { cond: d => d.papel === 'admin', icone: '🔐', nome: 'Registro de acessos', desc: 'Quem viu salários, contracheques, carta-convite e salário de admissão (LGPD). Só o Administrador vê.', href: 'acessos/' },
   { cond: d => temModulo(d, 'treinamentos'), icone: '👷', nome: 'Portal do aluno', desc: 'Onde o funcionário entra com a matrícula para fazer os cursos on-line e assinar os padrões. Envie este link para a equipe.', href: 'aluno/', blank: true }
 ];
 let GRP = (location.hash.match(/^#g=(\w+)/) || [])[1] || '';
-const PENDS = { pad: [], fio: [], cert: [], doc: [], adm: [], aut: [], mat: [], emp: [], pra: [] };
+const PENDS = { pad: [], fio: [], val: [], cert: [], doc: [], adm: [], aut: [], mat: [], emp: [], pra: [] };
 const PAPEIS = {
   admin: ['Administrador', 'Acesso total a todos os módulos, usuários e aprovações'],
   gerente: ['Gerente', 'Ferramentas & EPI: tudo, inclusive aprovar EPI caro ou fora da lista'],
@@ -273,6 +278,7 @@ const PAPEIS_MOD = {
   alocacao: { adm: 'Lança, edita e marca apontamento', consulta: 'Consulta (só vê)', nenhum: 'Sem acesso' },
   admissao: { rh: 'RH: abre, confere e conclui', consulta: 'Consulta (só vê, sem salário)', nenhum: 'Sem acesso' },
   documentos: { editor: 'Anexa, revisa e aprova', consulta: 'Consulta e baixa (sem restritos)', nenhum: 'Sem acesso' },
+  pastas: { rh: 'RH: pessoais, atestados e segurança (sem salário)', sst: 'Só Segurança do Trabalho', nenhum: 'Sem acesso' },
   propostas: { comercial: 'Comercial: tudo, inclusive custos', tecnico: 'Técnico: edita a proposta, sem custos', consulta: 'Consulta (só vê, sem custos)', nenhum: 'Sem acesso' }
 };
 const DESC_MOD = [['Treinamentos · Gestor', 'Tudo no módulo: tipos, turmas, admissão, externos, áreas, padrões, cursos e acesso do aluno'], ['Treinamentos · TST / RH', 'Turmas, admissão, externos, padrões, cursos, áreas e funcionários'], ['Treinamentos · Instrutor', 'Turmas, padrões (listas e assinaturas) e cursos'], ['Treinamentos · Consulta', 'Vê tudo, não altera'], ['Indicadores', 'Todas as áreas, ou só uma área escolhida'], ['Alocação em OM · Lança', 'Cadastra OMs e equipe fixa, programa preventivas, completa pendências de OM e marca o apontamento'], ['Alocação em OM · Consulta', 'Vê tudo e tira PDF, não altera'], ['Admissão · RH', 'Abre a admissão, envia o link, confere documentos, registra ASO e integração e cadastra o funcionário'], ['Admissão · Consulta', 'Acompanha as admissões, sem ver salário e sem alterar']];
@@ -282,6 +288,7 @@ function papelMod(d, id) {
   if (!d) return 'nenhum'; if (d.papel === 'admin') return 'admin'; if (d.papel === 'funcionario') return 'nenhum';
   if (id === 'ferramentas') return d.papel || 'nenhum';
   const m = (d.modulos || {})[id]; if (m) return m;
+  if (id === 'pastas') return ['gestao', 'gerente', 'rh'].includes(d.papel) ? 'rh' : d.papel === 'tst' ? 'sst' : 'nenhum';
   if (d.papel === 'gestao') return 'gestao';
   if (id === 'treinamentos') return ({ gerente: 'gestor', tst: 'tst', rh: 'rh' })[d.papel] || 'nenhum';
   if (id === 'indicadores') return d.papel === 'gerente' ? 'todos' : 'nenhum';
@@ -297,7 +304,7 @@ function modsDisp(d) {
   return MODS.filter(m => temModulo(d, m.id)).concat(EXTRA.filter(m => m.cond(d)));
 }
 function bnMod(href) {
-  const n = { 'admissao/': PADM, 'treinamentos/': PEND + PPRA, 'ferramentas/': PAUT, 'documentos/': PDOC, 'matriz/': PMAT, 'apadrinhamento/': PENDS.pad.length + (PENDS.fio.length ? 1 : 0) }[href] || 0;
+  const n = { 'admissao/': PADM, 'treinamentos/': PEND + PPRA, 'ferramentas/': PAUT, 'documentos/': PDOC, 'matriz/': PMAT, 'apadrinhamento/': PENDS.pad.length + (PENDS.fio.length ? 1 : 0) + (PENDS.val.length ? 1 : 0) }[href] || 0;
   return n ? `<span class="bn">${n} aguardando você</span>` : '';
 }
 function cardMod(m) {
@@ -306,6 +313,7 @@ function cardMod(m) {
 function renderAss() {
   const box = $('#p-ass'); if (!box) return;
   const L = PENDS.pad.map(d => ({ ic: '🤝', t: 'Escolher o padrinho de ' + d.t, s: 'Apadrinhamento · ' + d.s, h: 'apadrinhamento/?id=' + encodeURIComponent(d.id), b: 'Escolher' }));
+  if (PENDS.val.length) { const n = PENDS.val.length; L.push({ ic: '✅', t: n + (n === 1 ? ' avaliação para validar' : ' avaliações para validar'), s: 'Apadrinhamento · a gerência valida cada avaliação', h: 'apadrinhamento/?tab=fio', b: 'Ver' }); }
   if (PENDS.fio.length) { const er = PENDS.fio.filter(x => x.s === 'erro').length, n = PENDS.fio.length; L.push({ ic: '📤', t: er ? er + (er === 1 ? ' etapa deu erro no Fiori' : ' etapas deram erro no Fiori') : n + (n === 1 ? ' etapa para lançar no Fiori' : ' etapas para lançar no Fiori'), s: 'Apadrinhamento · com o papel assinado pronto', h: 'apadrinhamento/?tab=fio', b: 'Ver' }); }
   if (PENDS.cert.length) L.push({ ic: '🎓', t: PENDS.cert.length + (PENDS.cert.length === 1 ? ' certificado aguardando' : ' certificados aguardando') + ' o seu de acordo', s: 'Treinamentos', h: 'treinamentos/#aprov' });
   PENDS.doc.forEach(d => L.push({ ic: '📁', t: 'Aprovar ' + d.t, s: 'Documentação · ' + d.s, h: 'documentos/#aprov' }));
@@ -314,7 +322,7 @@ function renderAss() {
   PENDS.mat.forEach(m => L.push({ ic: '🧩', t: 'Aprovar a matriz de ' + m, s: 'Matriz por função · revisada', h: 'matriz/' }));
   (PENDS.pra || []).forEach(d => L.push({ ic: '🛠️', t: 'Houve a prática de ' + d.c + '? ' + d.t, s: 'Treinamentos · teoria concluída, falta o seu de acordo da prática', h: 'assinaturas/' }));
   if (PENDS.aut.length) L.push({ ic: '🧰', t: PENDS.aut.length + (PENDS.aut.length === 1 ? ' pedido de EPI ou ferramenta' : ' pedidos de EPI ou ferramenta') + ' aguardando autorização', s: 'Ferramentas & EPI', h: 'ferramentas/#painel' });
-  const np = PENDS.pad.length + (PENDS.fio.length ? 1 : 0), n = PEND + PDOC + PADM + PAUT + PMAT + PEMP + PPRA + np;
+  const np = PENDS.pad.length + (PENDS.fio.length ? 1 : 0) + (PENDS.val.length ? 1 : 0), n = PEND + PDOC + PADM + PAUT + PMAT + PEMP + PPRA + np;
   box.hidden = false; box.className = 'assbox' + (n ? '' : ' ok');
   box.innerHTML = n ? `<div class="ah"><span>${np ? '📌 Pendências' : '✍️ Assinaturas pendentes'}</span><span class="n">${n}</span><a class="go" href="${np && np === n ? 'apadrinhamento/' : 'assinaturas/'}">${np && np < n ? 'Ver assinaturas →' : 'Ver todas →'}</a></div>`
       + L.slice(0, 6).map(x => `<a class="ai" href="${x.h}"><span style="font-size:18px">${x.ic}</span><span class="t">${esc(x.t)}<small>${esc(x.s)}</small></span><span class="btn sm primary">${x.b || 'Assinar'}</span></a>`).join('')
@@ -347,6 +355,27 @@ document.addEventListener('click', e => {
   if (e.target.id === 'p-voltar') { GRP = ''; history.pushState(null, '', location.pathname); renderMods(); }
 });
 window.addEventListener('popstate', () => { GRP = (location.hash.match(/^#g=(\w+)/) || [])[1] || ''; renderMods(); renderUsers(); });
+/* termo de proteção de dados de quem usa o portal da equipe: pede uma vez por dia e fica no cartão até assinar. Não bloqueia nada */
+async function pedirTermo(db) {
+  if (!TERMO.LIGADO) return;
+  const F = window.__FB || {}, el = $('#p-termo'), id = 'termos_lgpd/u_' + F.uid + '_v' + TERMO.V; let s; try { s = await db.doc(id).get(); } catch (e) { return; } if (s.exists) return;
+  el.hidden = false; el.innerHTML = '<span>📝</span><div class="m">Falta assinar o termo sobre o uso dos seus dados pessoais (LGPD).</div><button class="btn primary sm" id="p-termogo" type="button">Ler e assinar</button>';
+  const abrir = async () => {
+    let cpf = ''; try { const q = await db.collection('funcionarios').where('nome', '==', F.nome).limit(2).get(); if (q.docs.length === 1) cpf = str(q.docs[0].data().cpf); } catch (e) {}
+    const m = document.createElement('div'); m.className = 'modal'; document.body.appendChild(m); const fechar = () => m.remove();
+    const p = () => ({ nome: F.nome, cpf: ($('#te-c') || {}).value || cpf });
+    m.innerHTML = `<div class="sheet"><h2 style="margin:0 0 4px">Como a empresa usa os seus dados</h2><p class="note" style="margin:0 0 8px">Leia e assine. É o termo da lei de proteção de dados (LGPD).</p>
+      ${cpf ? '' : '<label for="te-c">Seu CPF</label><input id="te-c" inputmode="numeric" maxlength="14" autocomplete="off" style="width:100%;margin-bottom:8px">'}
+      <div id="te-t" tabindex="0" style="max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:12px;background:#fafbfc"></div>
+      <label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0;color:var(--ink)"><input type="checkbox" id="te-k" style="width:20px;height:20px;flex:none"> <span>Li e entendi este termo.</span></label>
+      <p class="note" style="margin:0 0 4px">Assine com o dedo ou com o mouse:</p><div id="te-p"></div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn primary" id="te-g" type="button">Assinar</button><button class="btn ghost" id="te-d" type="button">Fazer depois</button></div></div>`;
+    const ver = () => { $('#te-t').innerHTML = `<p class="note" style="margin:0 0 8px">${TERMO.codigo()}</p>` + TERMO.html(TERMO.texto(p())); }; ver(); if ($('#te-c')) $('#te-c').oninput = ver; const pd = TERMO.quadro($('#te-p')); $('#te-d').onclick = fechar;
+    $('#te-g').onclick = async () => { if (p().cpf.replace(/\D/g, '').length !== 11) return toast('Digite o seu CPF.', 'bad'); if (!$('#te-k').checked) return toast('Marque que leu e entendeu o termo.', 'bad'); if (pd.vazio()) return toast('Faça a sua assinatura no quadro.', 'bad'); const b = $('#te-g'); b.disabled = true;
+      try { if (!navigator.onLine) throw 0; await db.doc(id).set(Object.assign(await TERMO.registro(p(), pd.img()), { funcionarioId: '', uid: F.uid, portal: 'equipe', ts: db.agora() })); el.hidden = true; fechar(); toast('Termo assinado. Obrigado!', 'ok'); } catch (e) { b.disabled = false; toast('Não foi possível salvar. Verifique a internet e tente de novo.', 'bad'); } };
+  };
+  $('#p-termogo').onclick = abrir; const k = 'termoPedido_' + F.uid, hj = new Date().toDateString(); try { if (localStorage.getItem(k) === hj) return; localStorage.setItem(k, hj); } catch (e) {} abrir();
+}
 function renderPush() {
   const F = window.__FB || {}, el = $('#p-push'); if (!el || !F.pushStatus) return; const st = F.pushStatus();
   if (st === 'sem-suporte') { el.hidden = true; return; } el.hidden = false;
@@ -359,7 +388,7 @@ function renderPush() {
 function renderUsers() {
   const F = window.__FB, d = F.perfil; const souAdm = d.papel === 'admin', souGestao = d.papel === 'gestao';
   $('#p-users').hidden = !(souAdm || souGestao); if ($('#p-users').hidden) return;
-  const ae = document.activeElement; if (ae && ['pu-n', 'pu-e', 'pu-p', 'pu-t', 'pu-i', 'pu-a', 'pu-d', 'pu-o', 'pu-pr'].includes(ae.id)) return;
+  const ae = document.activeElement; if (ae && ['pu-n', 'pu-e', 'pu-p', 'pu-t', 'pu-i', 'pu-a', 'pu-d', 'pu-o', 'pu-pr', 'pu-pa'].includes(ae.id)) return;
   const U0 = F.users(); const U = {}; Object.keys(U0).forEach(k => { if (U0[k].papel !== 'funcionario') U[k] = U0[k]; });
   const me = F.uid; const ALTOS = ['admin', 'gerente'];
   const protegido = u => souGestao && ALTOS.includes(u.papel);
@@ -369,20 +398,21 @@ function renderUsers() {
   const ids = Object.keys(U).sort((a, b) => (U[a].ativo === false) - (U[b].ativo === false) || str(U[a].nome).localeCompare(str(U[b].nome), 'pt'));
   $('#p-ubody').innerHTML = `<div class="card"><p class="ct">Cadastrar usuário</p><p class="cs">A pessoa recebe um e-mail para criar a própria senha. Depois entra no portal com e-mail e senha. Funcionários que só fazem cursos usam o portal do aluno (o acesso é criado no módulo Treinamentos).</p>
     <div class="grid2"><div><label for="pu-n">Nome completo</label><input id="pu-n"></div><div><label for="pu-e">E-mail</label><input id="pu-e" type="email" autocomplete="off"></div></div>
-    <div class="grid3"><div><label for="pu-p">Ferramentas & EPI</label><select id="pu-p">${opt('nenhum')}</select></div><div><label for="pu-t">Treinamentos</label><select id="pu-t">${optM('treinamentos', 'nenhum')}</select></div><div><label for="pu-i">Indicadores</label><select id="pu-i">${optM('indicadores', 'nenhum')}</select></div><div><label for="pu-a">Alocação em OM</label><select id="pu-a">${optM('alocacao', 'nenhum')}</select></div><div><label for="pu-d">Admissão</label><select id="pu-d">${optM('admissao', 'nenhum')}</select></div><div><label for="pu-o">Documentação</label><select id="pu-o">${optM('documentos', 'nenhum')}</select></div><div><label for="pu-pr">Propostas</label><select id="pu-pr">${optM('propostas', 'nenhum')}</select></div></div>
+    <div class="grid3"><div><label for="pu-p">Ferramentas & EPI</label><select id="pu-p">${opt('nenhum')}</select></div><div><label for="pu-t">Treinamentos</label><select id="pu-t">${optM('treinamentos', 'nenhum')}</select></div><div><label for="pu-i">Indicadores</label><select id="pu-i">${optM('indicadores', 'nenhum')}</select></div><div><label for="pu-a">Alocação em OM</label><select id="pu-a">${optM('alocacao', 'nenhum')}</select></div><div><label for="pu-d">Admissão</label><select id="pu-d">${optM('admissao', 'nenhum')}</select></div><div><label for="pu-o">Documentação</label><select id="pu-o">${optM('documentos', 'nenhum')}</select></div><div><label for="pu-pr">Propostas</label><select id="pu-pr">${optM('propostas', 'nenhum')}</select></div><div><label for="pu-pa">Pasta do funcionário</label><select id="pu-pa">${optM('pastas', 'nenhum')}</select></div></div>
     <div class="actions"><button class="btn primary" id="pu-add">Cadastrar e enviar convite</button></div></div>
     <div class="card"><p class="ct">Usuários (${ids.length})</p>${ids.map(id => { const u = U[id]; const eu = id === me; const trav = eu || protegido(u); const ad = u.papel === 'admin';
-      const sm = mid => `<label class="note" style="margin:0">${({ treinamentos: 'Treinamentos', indicadores: 'Indicadores', alocacao: 'Alocação em OM', admissao: 'Admissão', documentos: 'Documentação', propostas: 'Propostas' })[mid]}</label><select data-pm="${esc(id)}|${mid}" style="width:auto;padding:7px" ${trav || ad ? 'disabled' : ''}>${optM(mid, papelMod(u, mid))}</select>`;
+      const sm = mid => `<label class="note" style="margin:0">${({ treinamentos: 'Treinamentos', indicadores: 'Indicadores', alocacao: 'Alocação em OM', admissao: 'Admissão', documentos: 'Documentação', propostas: 'Propostas', pastas: 'Pasta do funcionário' })[mid]}</label><select data-pm="${esc(id)}|${mid}" style="width:auto;padding:7px" ${trav || ad ? 'disabled' : ''}>${optM(mid, papelMod(u, mid))}</select>`;
       return `<div class="urow"><div class="main"><b>${esc(u.nome)}</b>${eu ? ' <span class="badge b-info">você</span>' : ''}${u.ativo === false ? ' <span class="badge b-bad">Desativado</span>' : ''}<div class="t2 note">${esc(u.email)}</div></div>
       <label class="note" style="margin:0">Ferramentas & EPI</label><select data-pp="${esc(id)}" style="width:auto;padding:7px" ${trav ? 'disabled' : ''}>${opt(u.papel, trav)}</select>
-      ${sm('treinamentos')}${sm('indicadores')}${sm('alocacao')}${sm('admissao')}${sm('documentos')}${sm('propostas')}
+      ${sm('treinamentos')}${sm('indicadores')}${sm('alocacao')}${sm('admissao')}${sm('documentos')}${sm('propostas')}${sm('pastas')}
       ${U[me] && U[me].verSalarios === true ? `<label class="note" style="margin:0;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-pvs="${esc(id)}" ${u.verSalarios === true ? 'checked' : ''} ${eu ? 'disabled' : ''}> Vê salários</label>` : (u.verSalarios === true ? '<span class="badge b-warn">Vê salários</span>' : '')}
+      ${souAdm && d.verRanking === true ? `<label class="note" style="margin:0;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-pvr="${esc(id)}" ${u.verRanking === true ? 'checked' : ''} ${eu ? 'disabled' : ''}> Vê ranking</label>` : ''}
       ${protegido(u) ? '' : `<button class="btn sm ghost" data-pinv="${esc(u.email)}">Reenviar convite</button>`}${trav ? '' : `<button class="btn sm ${u.ativo === false ? 'ghost' : 'danger'}" data-pat="${esc(id)}">${u.ativo === false ? 'Reativar' : 'Desativar'}</button>`}</div>`; }).join('')}</div>
     <div class="card"><p class="ct">O que cada perfil faz</p><div class="tbwrap"><table class="tb"><thead><tr><th>Perfil</th><th>Acesso</th></tr></thead><tbody>${Object.values(PAPEIS).map(p => `<tr><td><b>${p[0]}</b></td><td>${p[1]}</td></tr>`).join('')}${DESC_MOD.map(p => `<tr><td><b>${p[0]}</b></td><td>${p[1]}</td></tr>`).join('')}</tbody></table></div>
     <p class="note"><b>Vê salários</b>: folha, contracheques, salários nos indicadores e na admissão e documentos de RH com salário. Só quem já tem essa permissão pode dá-la a outra pessoa.</p><p class="note">Quem não tem perfil definido em Treinamentos herda: Gerente vira Gestor, TST e RH continuam TST e RH. Gestão e Administrador veem tudo.</p></div>`;
   $('#pu-add').onclick = async () => {
     const nome = $('#pu-n').value.trim(), email = $('#pu-e').value.trim().toLowerCase(), papel = $('#pu-p').value;
-    const modulos = { treinamentos: $('#pu-t').value, indicadores: $('#pu-i').value, alocacao: $('#pu-a').value, admissao: $('#pu-d').value, documentos: $('#pu-o').value, propostas: $('#pu-pr').value };
+    const modulos = { treinamentos: $('#pu-t').value, indicadores: $('#pu-i').value, alocacao: $('#pu-a').value, admissao: $('#pu-d').value, documentos: $('#pu-o').value, propostas: $('#pu-pr').value, pastas: $('#pu-pa').value };
     if (nome.split(/\s+/).length < 2) return toast('Informe o nome completo.', 'bad');
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast('E-mail inválido.', 'bad');
     if (Object.values(U0).some(u => str(u.email).toLowerCase() === email)) return toast('Esse e-mail já está cadastrado.', 'bad');
@@ -396,6 +426,7 @@ function renderUsers() {
   $$('#p-ubody [data-pm]').forEach(sl => sl.onchange = async () => { const [uid, mid] = sl.dataset.pm.split('|'); if (!sl.value) return; const m = Object.assign({}, U[uid].modulos || {}, { [mid]: sl.value });
     try { await F.atualizarUsuario(uid, { modulos: m }); toast('Acesso alterado.', 'ok'); } catch (e) { toast('Não foi possível alterar.', 'bad'); } });
   $$('#p-ubody [data-pinv]').forEach(b => b.onclick = async () => { try { await F.reenviarConvite(b.dataset.pinv); toast('Convite reenviado.', 'ok'); } catch (e) { toast('Não foi possível reenviar.', 'bad'); } });
+  $$('#p-ubody [data-pvr]').forEach(c => c.onchange = async () => { try { await F.atualizarUsuario(c.dataset.pvr, { verRanking: c.checked }); toast(c.checked ? 'Agora vê o ranking.' : 'Não vê mais o ranking.', 'ok'); } catch (e) { c.checked = !c.checked; toast('Não foi possível alterar.', 'bad'); } });
   $$('#p-ubody [data-pvs]').forEach(c => c.onchange = async () => { try { await F.atualizarUsuario(c.dataset.pvs, { verSalarios: c.checked }); toast(c.checked ? 'Agora vê salários.' : 'Não vê mais salários.', 'ok'); } catch (e) { c.checked = !c.checked; toast('Não foi possível alterar.', 'bad'); } });
   $$('#p-ubody [data-pat]').forEach(b => { let armed = false; b.onclick = async () => { const u = U[b.dataset.pat]; if (u.ativo !== false && !armed) { armed = true; b.textContent = 'Confirmar'; return; } try { await F.atualizarUsuario(b.dataset.pat, { ativo: u.ativo === false }); toast(u.ativo === false ? 'Reativado.' : 'Desativado.', 'ok'); } catch (e) { toast('Não foi possível alterar.', 'bad'); } }; });
 }
@@ -405,7 +436,7 @@ function renderUsers() {
     if (/^data:image\/(png|jpeg);base64,/.test(str(e.logo))) { const l = $('header .logo'); l.classList.add('img'); l.innerHTML = `<img src="${e.logo}" alt="Logo">`; } }, () => {});
   db.collection('funcionarios').limit(1).get().then(() => { const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; }, () => {});
   db.collection('areas').onSnapshot(q => { AREAS = q.docs.map(x => Object.assign({ id: x.id }, x.data())).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')); renderUsers(); }, () => {});
-  renderMods(); renderUsers(); renderPush();
+  renderMods(); renderUsers(); renderPush(); pedirTermo(db);
   window.addEventListener('fb-users', renderUsers);
   /* aviso de de acordo pendente: certificados em que o usuário é instrutor, RT ou TST e ainda não deu o de acordo */
   const F = window.__FB || {};
@@ -440,7 +471,7 @@ function renderUsers() {
   /* matriz por função revisada esperando o Administrador */
   if (F.perfil && F.perfil.papel === 'admin') db.collection('matriz_funcao').where('status', '==', 'revisada').onSnapshot(q => { PENDS.mat = q.docs.map(x => str(x.data().funcao || x.id)); PMAT = PENDS.mat.length; renderMods(); }, () => {});
   /* fixo contratado ainda sem padrinho (o registro nasce ao concluir a admissão) */
-  if (F.perfil && ['admin', 'gerente', 'gestao', 'tst', 'rh'].includes(F.perfil.papel)) { let AP = [], CA = {}; const uf = () => { PENDS.fio = window.APR ? APR.fioriMeu(AP, CA, { uid: F.uid, papel: F.perfil.papel }) : []; renderMods(); };
+  if (F.perfil && ['admin', 'gerente', 'gestao', 'tst', 'rh'].includes(F.perfil.papel)) { let AP = [], CA = {}; const uf = () => { const U = { uid: F.uid, papel: F.perfil.papel }; PENDS.fio = window.APR ? APR.fioriMeu(AP, CA, U) : []; PENDS.val = window.APR ? APR.validaMeu(AP, CA, U) : []; renderMods(); };
     db.doc('apadrinhamento/_cfg').onSnapshot(s => { CA = (s.exists && s.data()) || {}; uf(); }, () => {});
     db.collection('apadrinhamento').where('status', '==', 'andamento').onSnapshot(q => { AP = q.docs.map(x => Object.assign({ id: x.id }, x.data()));
     PENDS.pad = AP.filter(a => a.origem === 'contratacao' && !a.padrinhoId).map(a => ({ id: a.id, t: str(a.nome), s: 'fixo, na área desde ' + str(a.inicio).split('-').reverse().join('/') })); uf(); }, () => {}); }

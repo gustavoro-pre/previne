@@ -1,0 +1,35 @@
+name: Falta assinar - lembrete diário
+# Lembrete ligado em 29/12/2026, para EPI e ferramenta (os itens vêm de FONTES, em tools/assinar-lembrete.mjs). Pelo botão, modo 'contar' não envia nada e 'teste' manda só para quem tem itens de teste. Sem os Secrets SISTEMAS_SMTP_USUARIO / SISTEMAS_SMTP_SENHA vai apenas o aviso no celular.
+on:
+  schedule:
+    - cron: '12 11-22 * * *'
+  workflow_dispatch:
+    inputs:
+      modo: { description: 'contar (não envia), teste ou enviar', required: true, default: contar, type: choice, options: [contar, teste, enviar] }
+permissions:
+  contents: read
+concurrency:
+  group: assinar-lembrete
+  cancel-in-progress: false
+jobs:
+  lembrar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Lembrar quem falta assinar
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          SISTEMAS_SMTP_USUARIO: ${{ secrets.SISTEMAS_SMTP_USUARIO }}
+          SISTEMAS_SMTP_SENHA: ${{ secrets.SISTEMAS_SMTP_SENHA }}
+          CANAIS: email
+          ENVIAR: ${{ (github.event_name == 'schedule' || inputs.modo != 'contar') && 'sim' || 'nao' }}
+          SO_TESTE: ${{ inputs.modo == 'teste' && 'sim' || 'nao' }}
+        run: |
+          cd tools
+          npm init -y >/dev/null
+          npm install firebase-admin@12 nodemailer@6 --no-audit --no-fund >/dev/null
+          node assinar-lembrete.mjs

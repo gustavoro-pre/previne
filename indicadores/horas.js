@@ -2,7 +2,7 @@
    Base: extrato mensal da folha (coleção folha). Cada indicador tem filtro de pontos fora da curva (automático, limite de horas
    ou marcação manual por pessoa/mês, salva na própria folha: absExcl / heExcl / notExcl). Só para quem vê salários. */
 const HZ = {
-  abs: { t: 'Absenteísmo', campo: 'faltash', valor: x => num((x.ag || {}).faltasv) + num((x.ag || {}).faltasDsrv), excl: 'absExcl', taxa: true, lim: 40 },
+  abs: { t: 'Faltas descontadas na folha', campo: 'faltash', valor: x => num((x.ag || {}).faltasv) + num((x.ag || {}).faltasDsrv), excl: 'absExcl', taxa: true, lim: 40 },
   he: { t: 'Horas extras', campo: 'heh', valor: x => num((x.ag || {}).hev), excl: 'heExcl', lim: 60 },
   not: { t: 'Horas noturnas', campo: 'adNoth', valor: x => num((x.ag || {}).adNotv), excl: 'notExcl', lim: 120 }
 };

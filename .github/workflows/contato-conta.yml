@@ -1,0 +1,21 @@
+name: "E-mail, celular e termo dos ativos (só leitura)"
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/contato-termo-app]
+    paths: ['tools/contato-conta.mjs', '.github/workflows/contato-conta.yml']
+permissions:
+  contents: read
+jobs:
+  st:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && node contato-conta.mjs

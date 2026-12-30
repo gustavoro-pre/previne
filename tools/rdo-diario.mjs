@@ -28,6 +28,8 @@ const hOf = m => (((m % 1440) + 1440) % 1440) / 60 | 0;
 const nk = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
 const ESC = { 4200: { dia: 'PREVINEADM', dia2: '07x17hcomp', tarde: 'PREV_16x24', noite: 'PREV_00x08' }, 4300: { dia: 'PREV-COMPE', dia2: 'PREV-COMPE', tarde: 'PREV-16X00', noite: 'PERV-00X08' } };
 const LAMINADOR = '900037128241';
+// turno ou XY pelo horário do dia (Gustavo 26/12: "Sempre que for algo próximo de 8 as 16, 16 as 24 ou 24 as 08"): intervalo de no máximo 1 minuto
+const turnoHor = (i, f) => { const a = ((i % 1440) + 1440) % 1440; return Math.abs(f - i - 480) <= 90 && [0, 480, 960, 1440].some(x => Math.abs(a - x) <= 45 && Math.abs(a + (f - i) - x - 480) <= 45); };
 // motivo de catraca off-line tem Id diferente em cada matrícula (4200: 115 "CATRACA OFFLINE."; 4300: 406 "CATRACA OFFILINE")
 const JUST = m => ({ motivoId: m === '4300' ? 406 : 115, texto: 'CATRACA OFFLINE', aceitarHorasInferiores: true, aceitarDivergente: true });
 
@@ -51,6 +53,9 @@ async function abonosDoCliente() {
   } catch (e) { console.log('::warning title=Abonos::Não consegui ler os abonos do RHiD no Firestore: ' + String(e.message || e).slice(0, 120)); return []; }
 }
 const cfg = await ler('rdo-diario-pessoas.json', { pessoas: [] });
+// escala XY (Gustavo 26/12: oficina central e pedreiros de panela): no domingo é HE3. Lista de PNs só na pasta restrita.
+const XY = new Set(((await ler('rdo-diario-xy.json', { pns: [] })).pns || []).map(String));
+const HE3 = { 4200: 'PREVHE100%', 4300: 'H3-100%' };
 const FERIADOS = new Set(cfg.feriados || []);
 const pessoa = pn => cfg.pessoas.find(p => p.pn === pn);
 
@@ -152,7 +157,16 @@ if (MODO === 'montar') {
       const cE = Es.length ? Math.min(...Es) : null, cS = Ss.length ? Math.max(...Ss) : null;
       let fora = 0, prev = null; for (const [t, k] of c) { if (k === 'S' && prev == null) prev = t; else if (k === 'E' && prev != null && cE != null && t > cE) { fora += t - prev; prev = null; } }
       const t0 = c[0][0], t1 = c[c.length - 1][0];
-      const rr = rts.filter(([t]) => t >= t0 - 240 && t <= t1 + 240); rr.forEach(x => usados.add(x));
+      let rr = rts.filter(([t]) => t >= t0 - 240 && t <= t1 + 240);
+      // catraca com uma ponta só (caso de 23 e 24/12): junta o bloco inteiro do ponto que encosta no grupo (batidas a menos de 11h umas das outras),
+      // senão o resto do turno (ex.: 05:00–08:01 depois da saída das 04:00) vira um segundo turno e é recusado como "já existe apontamento"
+      if (rr.length && (!Es.length || !Ss.length)) {
+        let i0 = rts.indexOf(rr[0]), i1 = rts.indexOf(rr[rr.length - 1]);
+        while (i0 > 0 && !usados.has(rts[i0 - 1]) && rts[i0][0] - rts[i0 - 1][0] < 660) i0--;
+        while (i1 < rts.length - 1 && !usados.has(rts[i1 + 1]) && rts[i1 + 1][0] - rts[i1][0] < 660) i1++;
+        rr = rts.slice(i0, i1 + 1);
+      }
+      rr.forEach(x => usados.add(x));
       if (!queroTurno(cE ?? t0)) continue;
       achados.push({ cE, cS, fora, rr });
     }
@@ -186,7 +200,8 @@ if (MODO === 'montar') {
       if (S - E < 180) { pendDe(a, p, `dia curto (${S - E} min)`, { ...info, reler: true }); continue; }
       const h = hOf(E); const tur = h >= 20 || h < 3 ? 'noite' : h >= 13 ? 'tarde' : 'dia';
       const wd = new Date(a.data + 'T12:00:00Z').getUTCDay(); const fds = wd === 0 || wd === 6, sexta = wd === 5;
-      const esc = tur !== 'dia' ? ESC[p.mat][tur] : (fds || p.om === LAMINADOR) ? ESC[p.mat].dia : ESC[p.mat].dia2;
+      const xyDomingo = wd === 0 && XY.has(String(p.pn));
+      const esc = xyDomingo ? HE3[p.mat] : tur !== 'dia' ? ESC[p.mat][tur] : (fds || p.om === LAMINADOR) ? ESC[p.mat].dia : ESC[p.mat].dia2;
       const semAlmoco = tur !== 'dia' || sexta || fds || (/^08:00/.test(rd.jornada || '') && (h === 7 || h === 8));
       const t = { ...info, chave: k + '|' + E, tur, esc, fds, semAlmoco, restr, E, S, rE, rS, variantes: {} };
       // possível interjornada (Gustavo 19/12): entrou tarde num turno de dia porque saiu tarde no dia anterior → aviso para ele decidir (o dia é lançado normalmente)
@@ -195,10 +210,28 @@ if (MODO === 'montar') {
         if (saidas.length) { const sa = Math.max(...saidas); IJ.push({ pn: p.pn, nome: p.nome, mat: p.mat, om: p.om, data: a.data, saida: toTs(sa), entrada: toTs(E), fim: toTs(S), descanso: E - sa }); }
       }
       const base = { matricula: p.mat, om: p.om, docId: p.docId, pn: p.pn, escala: esc, data: a.data, semAlocacao: true };
-      const almoco = (i, f) => { if (semAlmoco || f - i < 360) return {}; const c = fromTs(dOf(i) + 'T12:00'); if (!(i < c && c < f - 1)) return {}; const um = f - i - 60 >= 540 ? 60 : 1; return { intIni: toTs(c), intFim: toTs(c + um) }; };
+      // almoço (Gustavo 26/12): turno sempre 1 min; ADM no sábado, domingo ou em dia de horário de turno, 1 min; ADM em dia de semana, 1 hora,
+      // e só se não passar de 540 com 1 hora diminui o necessário para ficar perto de 560 (nunca menos de 1 min)
+      const mD = x => ((x % 1440) + 1440) % 1440;
+      const ehTurno = tur !== 'dia' || (turnoHor(E, S) && (!sexta || Math.abs(mD(E) - 480) <= 30) && (!fds || (p.tipos || []).some(x => x === 'tarde' || x === 'noite')));
+      const almoco = (i, f) => { if (f - i < 360) return {};
+        const c = tur === 'noite' ? fromTs(dOf(f) + 'T04:00') : tur === 'tarde' ? fromTs(dOf(i) + 'T20:00') : fromTs(dOf(i) + 'T12:00');
+        if (!(i < c && c < f - 1)) return {};
+        const d = f - i; const um = (ehTurno || fds) ? 1 : d - 60 >= 540 ? 60 : Math.max(1, Math.min(60, d - 560));
+        return { intIni: toTs(c), intFim: toTs(c + um) }; };
       if (restr) {
         // igual à folha: com 4 batidas, o intervalo é o do ponto
-        let iv = {}; if (s.rr.length >= 4 && !semAlmoco) iv = { intIni: toTs(s.rr[1][0]), intFim: toTs(s.rr[2][0]) };
+        // turno ou XY (noite, tarde ou horário perto de 08–16): turno inteiro com intervalo de 1 minuto, nunca o intervalo do ponto (Gustavo 26/12)
+        let iv = {};
+        // sexta: só conta como turno 08–16 se entrou perto das 08 (até 30 min); o ADM de sexta entra às 07 e fica como era
+        if (tur !== 'dia' || (turnoHor(E, S) && (!sexta || Math.abs((((E % 1440) + 1440) % 1440) - 480) <= 30))) { if (s.rr.length >= 4 && s.rr[1][1] === 'S') iv = { intIni: toTs(s.rr[1][0]), intFim: toTs(s.rr[1][0] + 1) }; else iv = almoco(E, S); }
+        else if (s.rr.length >= 4 && !semAlmoco) {
+          // almoço da folha; se com ele não passa de 540, encurta só o bastante para ficar perto de 560 (mínimo 1 min). Entrada e saída
+          // ficam as do ponto e os 30 min não entram em dia com restrição (Gustavo 29/12: "Pode encurtar o almoço pra chegar nos 540")
+          const i0 = s.rr[1][0], fl = s.rr[2][0] - s.rr[1][0], d = S - E; let len = fl;
+          if (fl > 1 && d - fl < 540) len = Math.max(1, Math.min(fl, d - 560));
+          iv = { intIni: toTs(i0), intFim: toTs(i0 + len) }; t.almFolha = fl;
+        }
         else iv = almoco(E, S);
         t.variantes.P = { ...base, ini: toTs(E), fim: toTs(S), ...iv };
       } else {
@@ -207,7 +240,32 @@ if (MODO === 'montar') {
         if (big.E !== E || big.S !== S) t.variantes.C = { ...base, ini: toTs(E), fim: toTs(S), ...almoco(E, S) };
         if (s.fora > 0) { const fE = fds ? E : E - 29, fS = fds ? S - s.fora : S - s.fora + 29; t.variantes.F = { ...base, ini: toTs(fE), fim: toTs(fS), ...almoco(fE, fS) }; }
         // regra dos 30 min conta a partir da catraca: nunca passar de 29 min além dela
-        if (!fds) { const dE = Math.min(big.E, E - 29), dS = Math.max(big.S, S + 29); t.variantes.D = { ...base, ini: toTs(dE), fim: toTs(dS), ...almoco(dE, dS) }; }
+        if (!fds) { const dE = E - 29, dS = S + 29; /* nunca além de 29 min da catraca, mesmo que o ponto mostre mais: o portal recusa */ t.variantes.D = { ...base, ini: toTs(dE), fim: toTs(dS), ...almoco(dE, dS) }; }
+        // Gustavo 26/12: "Se funcionário entrou 45 min antes e saiu 45 min depois no turno ou adm, não gerar HE. Colocar no comp".
+        // Horário previsto: ADM 07–17 (sexta 07–16); turno 08–16 (perto disso pelo horário), 16–24 e 00–08. Catraca dentro de 45 min de cada lado →
+        // variante K na escala comp, com os 30 min (turno com intervalo de 1 min; ADM com o almoço de sempre). O decidir só usa a K se o portal
+        // calcular sem HE e sem restrição; senão fica o que o robô já fazia. Fim de semana e feriado ficam como estão.
+        // sábado e domingo: vale para o turno, não para o ADM (Gustavo 26/12: "Sábado e domingo no turno é a mesma coisa").
+        // XY no domingo é HE3 ("No xy domingo é h3"): fica na escala HE3 com o horário real, sem a K.
+        const minDia = x => ((x % 1440) + 1440) % 1440, d0 = x => x - minDia(x);
+        const turnoDia = tur === 'dia' && turnoHor(E, S) && (!sexta || Math.abs(minDia(E) - 480) <= 30);
+        // no fim de semana, horário de dia perto de 08–16 só conta como turno para quem faz turno (tarde ou noite no cadastro); ADM fica como está
+        const fazTurno = (p.tipos || []).some(x => x === 'tarde' || x === 'noite');
+        if (!xyDomingo && (!fds || tur !== 'dia' || (turnoDia && fazTurno))) {
+          let pI, pF;
+          if (tur === 'noite') { pI = minDia(E) >= 720 ? d0(E) + 1440 : d0(E); pF = pI + 480; }
+          else if (tur === 'tarde') { pI = d0(E) + 960; pF = pI + 480; }
+          else if (turnoDia) { pI = d0(E) + 480; pF = pI + 480; }
+          else { pI = d0(E) + 420; pF = d0(E) + (sexta ? 960 : 1020); }
+          t.previsto = toTs(pI).slice(11) + '–' + toTs(pF).slice(11);
+          if (E >= pI - 45 && S <= pF + 45) {
+            const kE = E - 29, kS = S + 29; // no máximo 29 min da catraca, mesmo que o ponto mostre mais (portal recusou 32 min em 26/12)
+            let iv;
+            if (tur !== 'dia' || turnoDia) { const mid = tur === 'noite' ? pI + 240 : tur === 'tarde' ? pI + 240 : d0(kE) + 720; iv = mid > kE && mid + 1 < kS ? { intIni: toTs(mid), intFim: toTs(mid + 1) } : {}; }
+            else iv = almoco(kE, kS);
+            t.variantes.K = { ...base, escala: ESC[p.mat].dia2, ini: toTs(kE), fim: toTs(kS), ...iv };
+          }
+        }
       }
       turnos.push(t);
     }
@@ -260,7 +318,7 @@ if (MODO === 'decidir') {
     const tira = x => { const { chave, ...y } = x; return y; };
     if (t.restr) {
       const r = R('P'); if (!r || !r.minutos) { pend.push({ ...info, motivo: 'portal não calculou o horário do ponto: ' + String((r && ((r.calculo || {}).erro || r.erro)) || 'sem resultado').slice(0, 120), reler: true }); continue; }
-      lanc.push({ ...tira(t.variantes.P), esperado: r.minutos, justificativa: t.abono ? JUSTAB(t.mat, t.abono, t.data) : JUST(t.mat), _restr: true, _info: info }); continue;
+      lanc.push({ ...tira(t.variantes.P), esperado: r.minutos, justificativa: t.abono ? JUSTAB(t.mat, t.abono, t.data) : JUST(t.mat), _restr: true, _info: t.almFolha != null ? { ...info, almFolha: t.almFolha } : info }); continue;
     }
     const a = R('A'), c = R('C'), d = R('D');
     if (!a || !a.minutos) { pend.push({ ...info, motivo: 'portal não calculou: ' + String((a && ((a.calculo || {}).erro || a.erro)) || 'sem resultado').slice(0, 120), reler: true }); continue; }
@@ -271,6 +329,9 @@ if (MODO === 'decidir') {
       else { pend.push({ ...info, motivo: 'o portal deu restrição de catraca no horário da catraca', reler: true }); continue; }
     }
     let pri = { ...tira(base.x), esperado: base.r.minutos };
+    const rk = R('K'); // até 45 min de cada lado do previsto: comp com os 30 min, sem HE (Gustavo 26/12); só se o portal calcular sem HE e sem restrição
+    if (t.variantes.K && rk && rk.minutos && !hasHE(rk.minutos) && !(rk.calculo || {}).RestricaoRonda) { lanc.push({ ...tira(t.variantes.K), esperado: rk.minutos, _info: { ...info, comp: true } }); continue; }
+    if (t.variantes.K) console.log(`[decidir] dentro dos 45 min mas ficou como antes: ${rk && rk.minutos ? (hasHE(rk.minutos) ? 'comp deu HE' : 'comp deu restrição') : 'comp não calculou'}`);
     if (!hasHE(base.r.minutos) && !t.fds && base.x === t.variantes.A) {
       if (d && d.minutos && !hasHE(d.minutos) && !(d.calculo || {}).RestricaoRonda) pri = { ...tira(t.variantes.D), esperado: d.minutos };
       else { const hn = base.r.minutos.HN || 0, falta = 540 - hn;
@@ -335,10 +396,17 @@ if (MODO === 'fechar') {
     }
     const L = r && r.lancar; const fin = L && L.final;
     if (fin && fin.NumeroConsolidacao) {
-      const f = { ...x._info, rds: fin.NumeroConsolidacao, status: fin.Status, valor: fin.ValorTotal, min: fin.TrabalhoTotal, ini: x.ini.slice(11), fim: x.fim.slice(11), restricao: !!x._restr, em: new Date().toISOString() };
+      const f = { ...x._info, rds: fin.NumeroConsolidacao, status: fin.Status, valor: fin.ValorTotal, min: fin.TrabalhoTotal, ini: x.ini.slice(11), fim: x.fim.slice(11), restricao: !!x._restr, em: new Date().toISOString(),
+        ...(x.intIni && x.intFim ? { alm: Math.round((Date.parse(x.intFim + ':00Z') - Date.parse(x.intIni + ':00Z')) / 60000) } : {}) };
       feitos.push(f);
       if (x._restr) { AC.itens.push(f); if (!f.abono) espelho.push({ busca: f.nome, de: f.data, ate: f.data, arquivo: `folha-${f.pn}-${f.data}.pdf` }); }
-    } else if (L && /já existe apontamento/.test(L.parou || '')) { feitos.push({ ...x._info, jaLancado: true }); }
+    } else if (L && /já existe apontamento/.test(L.parou || '')) {
+      // só conta como já lançado se o apontamento que existe cobre o horário do item; senão é um trecho que ficou de fora e vira pendência
+      const tm = v => Date.parse(String(v).slice(0, 16) + ':00-03:00'); const iI = tm(x.ini), iF = tm(x.fim);
+      const cobre = (L.mesmoDia || []).some(m => (m.horas || []).some(([a, b]) => tm(a) <= iI + 30 * 60000 && tm(b) >= iF - 30 * 60000));
+      if (cobre) feitos.push({ ...x._info, jaLancado: true });
+      else novas.push({ ...x._info, motivo: `portal já tem outro horário dessa pessoa no dia (${(L.mesmoDia || []).map(m => m.RDS).join(', ')}); faltou ${x.ini.slice(11)}–${x.fim.slice(11)}: relançar o turno inteiro`, reler: true });
+    }
     else novas.push({ ...x._info, motivo: 'portal não lançou: ' + String((L && L.parou) || (r && r.erro) || 'sem resultado').slice(0, 120), reler: true });
   }
   // lista para o RH (Gustavo 19/12): dias lançados pela catraca sem nenhuma batida no RHiD (o RH confere o ponto; sem envio de e-mail até ele dizer o destinatário)
@@ -373,9 +441,14 @@ if (MODO === 'fechar') {
   // rascunho do de acordo em texto (nunca enviado pelo robô; só com o ok do Gustavo)
   { const por = new Map(); for (const f of AC.itens.filter(f => !f.abono)) { const l = por.get(f.nome) || []; l.push(f); por.set(f.nome, l); }
     const linhas = [...por.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([n, l]) => `${n}: ${l.sort((a, b) => a.data.localeCompare(b.data)).map(f => `${f.data.slice(8, 10)}/${f.data.slice(5, 7)} (${f.rds})`).join(', ')}.`);
-    const txt = ['RASCUNHO, NÃO ENVIADO. Só sai com o ok do Gustavo.', 'Para: medicaoamsf@arcelormittal.com (quem tem ponto no RHiD) · Cc: adm@previneeletrica.com.br', 'Sem ponto no RHiD (abono ou falta): deixar sem destinatário.', '',
+    let txt = ['RASCUNHO, NÃO ENVIADO. Só sai com o ok do Gustavo.', 'Para: medicaoamsf@arcelormittal.com (quem tem ponto no RHiD) · Cc: adm@previneeletrica.com.br', 'Sem ponto no RHiD (abono ou falta): deixar sem destinatário.', '',
       'Assunto: De acordo - apontamentos com restrição de catraca (catraca off-line)', '', 'Prezados,', '', 'Seguem os apontamentos lançados com restrição de catraca off-line, conforme as folhas de ponto em anexo, para o de acordo:', '', ...linhas, '',
-      'Folhas de ponto: arquivos folha-<PN>-<data>.pdf nesta mesma pasta.', '', 'Atenciosamente,', 'Gustavo'].join('\n');
+      'Folhas de ponto: arquivos folha-<PN>-<data>.pdf nesta mesma pasta.', '', 'Atenciosamente,', 'Gustavo'];
+    // só interno: almoço lançado menor que o da folha para passar de 540 (Gustavo 29/12)
+    const enc = AC.itens.filter(f => !f.abono && f.almFolha != null && f.alm != null && f.alm < f.almFolha).sort((a, b) => (a.nome || '').localeCompare(b.nome || '') || a.data.localeCompare(b.data));
+    if (enc.length) txt.push('', '----', 'Observações internas (NÃO vão no e-mail): almoço lançado menor que o da folha para passar de 540 min:',
+      ...enc.map(f => `- ${f.nome} ${f.data.slice(8, 10)}/${f.data.slice(5, 7)} (${f.rds}): almoço de ${f.alm} min, folha com ${f.almFolha} min`));
+    txt = txt.join('\n');
     await salvarRestrito('Rascunho de acordo (robo).txt', txt, 'text/plain'); }
   fs.writeFileSync('/tmp/espelho-n.txt', String(espelho.length));
   // planilha (Excel) na pasta restrita

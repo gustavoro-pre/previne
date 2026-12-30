@@ -6,7 +6,7 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendP
 import { initializeFirestore, persistentLocalCache, persistentSingleTabManager, collection, doc, getDoc, getDocs, getDocFromServer, getDocFromCache, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, orderBy, limit, writeBatch, serverTimestamp, runTransaction } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const MOD = window.__MODULO || 'portal'; /* qual módulo carregou este arquivo */
-const MOD_NOME = { portal: 'PREVINE ELÉTRICA', ferramentas: 'Ferramentas & EPI', treinamentos: 'Treinamentos', indicadores: 'Indicadores', alocacao: 'Alocação em OM', admissao: 'Admissão', documentos: 'Documentação', propostas: 'Propostas' };
+const MOD_NOME = { portal: 'PREVINE ELÉTRICA', ferramentas: 'Ferramentas & EPI', treinamentos: 'Treinamentos', indicadores: 'Indicadores', alocacao: 'Alocação em OM', admissao: 'Admissão', documentos: 'Documentação', propostas: 'Propostas', pastas: 'Pasta do funcionário' };
 const app = initializeApp(FIREBASE_CONFIG);
 const auth = getAuth(app);
 const fs = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentSingleTabManager({ forceOwnership: true }) }) });
@@ -65,6 +65,7 @@ function papelNoModulo(d) {
   const m = (d.modulos || {})[MOD];
   if (m) return m;
   /* sem perfil definido no módulo: Gestão vale para tudo; Gerente, TST e RH herdam o que já faziam com treinamentos */
+  if (MOD === 'pastas') return ['gestao', 'gerente', 'rh'].includes(d.papel) ? 'rh' : d.papel === 'tst' ? 'sst' : 'nenhum';
   if (d.papel === 'gestao') return 'gestao';
   if (MOD === 'treinamentos') return ({ gerente: 'gestor', tst: 'tst', rh: 'rh' })[d.papel] || 'nenhum';
   if (MOD === 'indicadores') return d.papel === 'gerente' ? 'todos' : 'nenhum';
@@ -90,7 +91,12 @@ function write(p) {
   return Promise.race([done, new Promise(r => setTimeout(r, navigator.onLine ? 8000 : 400))]);
 }
 const wDoc = s => ({ id: s.id, exists: s.exists(), data: () => s.data(), metadata: { fromCache: s.metadata.fromCache, hasPendingWrites: s.metadata.hasPendingWrites } });
-const wQuery = s => { const docs = s.docs.map(wDoc); return { docs, size: docs.length, empty: !docs.length, metadata: { fromCache: s.metadata.fromCache, hasPendingWrites: s.metadata.hasPendingWrites }, docChanges: () => [] }; };
+/* registros de teste (teste: true, ou assinatura de um padrão ou curso de código teste_): ficam fora das telas e dos números da equipe; quem testa vê no portal do aluno.
+   Só a lista de quem falta assinar, em Ferramentas & EPI, também mostra: essa página recebe os registros e separa. */
+const COM_TESTE = new Set(['padroes', 'padrao_reg', 'cursos', 'matriculas', 'treinamentos', ...(MOD === 'ferramentas' ? [] : ['entregas', 'cautelas'])]);
+const ehTeste = d => !!d && (d.teste === true || String(d.padraoId || d.cursoId || '').startsWith('teste_'));
+const semTeste = (col, L) => COM_TESTE.has(col) ? L.filter(d => !ehTeste(d)) : L;
+const wQuery = (s, col) => { const docs = (COM_TESTE.has(col) ? s.docs.filter(d => !ehTeste(d.data())) : s.docs).map(wDoc); return { docs, size: docs.length, empty: !docs.length, metadata: { fromCache: s.metadata.fromCache, hasPendingWrites: s.metadata.hasPendingWrites }, docChanges: () => [] }; };
 /* ---------- cache diário (economia de leituras) ----------
    Um robô (GitHub, de madrugada) grava em cache/<coleção>_<n> uma foto compactada de cada coleção grande.
    O app lê a foto uma vez por dia por aparelho e, ao vivo, só o que mudou depois dela (campo _upd, posto aqui em toda gravação)
@@ -101,6 +107,30 @@ const ehAluno = () => !!(window.__FB && window.__FB.papelGeral === 'funcionario'
 const comUpd = (path, d) => CACHED.has(colDe(path)) && !ehAluno() && d && typeof d === 'object' ? Object.assign({}, d, { _upd: serverTimestamp() }) : d;
 const lapide = path => { const c = colDe(path); if (!CACHED.has(c) || ehAluno()) return; const id = String(path).split('/')[1];
   setDoc(doc(fs, 'apagados/' + c + '__' + id), { col: c, id, _upd: serverTimestamp() }).catch(() => {}); };
+/* ---------- lixeira ----------
+   Excluir guarda antes uma cópia fiel em lixeira/<coleção>__<id>, com quem excluiu e quando, na mesma gravação (ou as duas valem, ou nenhuma).
+   O Administrador vê e restaura em Pasta do funcionário → Lixeira. Os lançamentos em massa (folha, alocações, importações) ficam de fora. */
+const LIXEIRA = new Set(['funcionarios', 'treinamentos', 'trein_tipos', 'trein_ext', 'kits', 'ferramentas', 'epis', 'estoques', 'areas', 'matriculas', 'legais', 'licencas', 'vagas', 'vagas_sal', 'apadrinhamento', 'advertencias', 'campo', 'desligamentos']);
+async function excluir(path, r) {
+  const col = colDe(path);
+  if (!LIXEIRA.has(col) || ehAluno()) { lapide(path); return write(deleteDoc(r)); }
+  if (!navigator.onLine) throw { code: 'unavailable', message: 'Excluir precisa de internet.' };
+  let s; try { s = await tempo(getDocFromServer(r), 12000); } catch (e) { throw mapErr(e); }
+  if (!s.exists()) return;
+  const d = s.data(), id = r.id, b = writeBatch(fs);
+  b.set(doc(fs, 'lixeira/' + col + '__' + id), { col, docId: id, dados: d, nome: String(d.nome || d.titulo || d.funcionario || d.codigo || d.funcao || d.desc || id).slice(0, 160), uid: ME.uid, por: ME.nome, em: new Date().toISOString(), reg: serverTimestamp(), modulo: MOD, restauradoEm: null });
+  if (CACHED.has(col)) b.set(doc(fs, 'apagados/' + col + '__' + id), { col, id, _upd: serverTimestamp() });
+  b.delete(r);
+  try { return await write(b.commit()); }
+  catch (e) { /* regras sem a lixeira ainda: exclui como antes (com as regras novas, o servidor também recusa esta) */ if (e.code !== 'invalid_argument') throw e; lapide(path); return write(deleteDoc(r)); }
+}
+async function restaurar(id) {
+  const lr = doc(fs, 'lixeira/' + id), s = await tempo(getDocFromServer(lr), 12000); if (!s.exists()) throw { message: 'Não está mais na lixeira.' };
+  const x = s.data(), alvo = doc(fs, x.col + '/' + x.docId); if ((await tempo(getDocFromServer(alvo), 12000)).exists()) throw { message: 'Já existe um registro com esse código. Nada foi trocado.' };
+  const b = writeBatch(fs); b.set(alvo, comUpd(x.col + '/' + x.docId, x.dados)); b.update(lr, { restauradoEm: new Date().toISOString(), restauradoPor: ME.nome });
+  if (CACHED.has(x.col)) b.set(doc(fs, 'apagados/' + x.col + '__' + x.docId), { col: x.col + ' (restaurado)', id: x.docId, _upd: serverTimestamp() });
+  try { await b.commit(); } catch (e) { throw mapErr(e); }
+}
 function docRef(path) {
   const r = doc(fs, path);
   return {
@@ -108,7 +138,7 @@ function docRef(path) {
     get: () => getDoc(r).then(wDoc, e => { throw mapErr(e); }),
     set: (d, o) => write(o ? setDoc(r, comUpd(path, d), o) : setDoc(r, comUpd(path, d))),
     update: d => write(updateDoc(r, comUpd(path, d))),
-    delete: () => { lapide(path); return write(deleteDoc(r)); },
+    delete: () => excluir(path, r),
     onSnapshot: (next, err) => onSnapshot(r, s => next(wDoc(s)), e => err && err(mapErr(e))),
     collection: sub => collRef(path + '/' + sub)
   };
@@ -121,8 +151,8 @@ function collRef(path, cons) {
     where: (f, op, v) => collRef(path, cons.concat(where(f, op, v))),
     orderBy: (f, d) => collRef(path, cons.concat(orderBy(f, d || 'asc'))),
     limit: n => collRef(path, cons.concat(limit(n))),
-    get: () => getDocs(q()).then(wQuery, e => { throw mapErr(e); }),
-    onSnapshot: (next, err) => onSnapshot(q(), { includeMetadataChanges: true }, s => next(wQuery(s)), e => err && err(mapErr(e))),
+    get: () => getDocs(q()).then(s => wQuery(s, path), e => { throw mapErr(e); }),
+    onSnapshot: (next, err) => onSnapshot(q(), { includeMetadataChanges: true }, s => next(wQuery(s, path)), e => err && err(mapErr(e))),
     doc: id => docRef(id ? path + '/' + id : doc(c).path),
     add: async d => { const r = docRef(doc(c).path); await r.set(d); return r; }
   };
@@ -136,7 +166,8 @@ async function gunzipJson(partes) {
   const st = new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip')); return JSON.parse(await new Response(st).text());
 }
 /* cached(col, next, err): entrega a lista completa (objetos com id) e chama next de novo a cada mudança. Devolve função para parar. */
-function cached(col, next, err, opts) {
+function cached(col, next0, err, opts) {
+  const next = (L, i) => next0(semTeste(col, L), i);
   let parar = [], vivo = true; const fallback = () => { if (!vivo) return; const u = onSnapshot(collection(fs, col), { includeMetadataChanges: true }, s => next(s.docs.map(d => Object.assign({}, d.data(), { id: d.id })), { origem: 'colecao', pronto: true, fromCache: s.metadata.fromCache }), e => err && err(mapErr(e))); parar.push(u); };
   (async () => {
     let meta; try { const m = await getDoc(doc(fs, 'cache/' + col)); if (!m.exists()) return fallback(); meta = m.data(); } catch (e) { return fallback(); }
@@ -159,7 +190,7 @@ function cached(col, next, err, opts) {
 const runTx = fn => runTransaction(fs, t => fn({ get: r => t.get(doc(fs, r.path)).then(wDoc), set: (r, d, o) => { o ? t.set(doc(fs, r.path), d, o) : t.set(doc(fs, r.path), d); }, update: (r, d) => { t.update(doc(fs, r.path), d); } })).catch(e => { throw mapErr(e); });
 /* leitura única (indicadores e painéis): foto do dia + mudanças de hoje, e para de ouvir */
 const cachedGet = col => new Promise((ok, no) => { let stop = null, fim = false; stop = cached(col, (L, i) => { if (fim || !i.pronto) return; fim = true; ok(L); setTimeout(() => stop && stop(), 0); }, e => { if (!fim) { fim = true; no(e); } }); });
-const DB = { doc: docRef, collection: p => collRef(p), runTransaction: runTx, cached, cachedGet };
+const DB = { doc: docRef, collection: p => collRef(p), runTransaction: runTx, cached, cachedGet, agora: serverTimestamp, restaurar };
 
 /* ---------- conexão / pendências ---------- */
 function updConn() {
@@ -214,13 +245,18 @@ async function criarUsuario({ nome, email, papel, modulos }) {
   } finally { deleteApp(tmp).catch(() => {}); }
 }
 const reenviarConvite = email => sendPasswordResetEmail(auth, email);
-/* acesso do funcionário ao portal do aluno: login = matrícula; a conta usa um e-mail interno que não recebe mensagens */
-async function criarAluno({ funcionarioId, nome, chave }) {
+/* acesso do funcionário ao portal do aluno: entra com o CPF ou com a matrícula; a conta usa um e-mail interno que não recebe mensagens.
+   cpfInicial: a senha provisória é o CPF (no portal a pessoa digita só os 5 primeiros números); sem isso é sorteada, para os links que já levam a senha */
+const cpfValido = v => { const c = String(v || '').replace(/\D/g, ''); if (c.length !== 11 || /^(\d)\1+$/.test(c)) return ''; for (const n of [9, 10]) { let s = 0; for (let i = 0; i < n; i++) s += +c[i] * (n + 1 - i); if ((s * 10) % 11 % 10 !== +c[n]) return ''; } return c; };
+async function criarAluno({ funcionarioId, nome, chave, cpfInicial }) {
   if (!navigator.onLine) throw { message: 'Criar o acesso precisa de internet.' };
   const lref = doc(fs, 'login/' + chave);
   let ant = null;
   try { const s = await getDocFromServer(lref); ant = s.exists() ? s.data() : null; } catch (e) { throw { message: 'Sem conexão com o servidor. Tente de novo.' }; }
-  const senha = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+  let fu = {}; try { const s = await getDocFromServer(doc(fs, 'funcionarios/' + funcionarioId)); if (s.exists()) fu = s.data(); } catch (e) { throw { message: 'Sem conexão com o servidor. Tente de novo.' }; }
+  const cpf = cpfValido(fu.cpf), outros = []; /* os outros números da mesma pessoa (CPF e matrícula) passam a apontar para a conta nova */
+  for (const k of new Set([cpf, String(fu.matricula || '').toLowerCase().replace(/[^a-z0-9]/g, '')])) { if (!k || k === chave) continue; const s = await getDocFromServer(doc(fs, 'login/' + k)).catch(() => null); if (!s) continue; const d = s.exists() ? s.data() : null; if (d ? d.funcionarioId === funcionarioId || k === cpf : k === cpf) outros.push({ k, d }); }
+  const senha = cpfInicial && cpf ? cpf : String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
   const tmp = initializeApp(FIREBASE_CONFIG, 'aluno-' + Date.now());
   try {
     const a2 = getAuth(tmp); let uid = null, email = '', v = ant ? (Number(ant.v) || 1) : 0;
@@ -234,9 +270,10 @@ async function criarAluno({ funcionarioId, nome, chave }) {
     const agora = new Date().toISOString(); const b = writeBatch(fs);
     b.set(doc(fs, 'usuarios/' + uid), { nome, email, papel: 'funcionario', funcionarioId, login: chave, ativo: true, trocarSenha: true, criadoEm: agora, por: ME.uid });
     b.set(lref, { email, v, uid, funcionarioId, em: agora });
-    if (ant && ant.uid) b.update(doc(fs, 'usuarios/' + ant.uid), { ativo: false });
+    for (const o of outros) b.set(doc(fs, 'login/' + o.k), { email, v, uid, funcionarioId, em: agora });
+    for (const x of new Set([ant, ...outros.map(o => o.d)].map(d => d && d.uid).filter(Boolean))) b.update(doc(fs, 'usuarios/' + x), { ativo: false });
     await b.commit();
-    return { senha, email };
+    return { senha, email, porCpf: !!(cpfInicial && cpf) };
   } finally { deleteApp(tmp).catch(() => {}); }
 }
 const atualizarUsuario = (uid, d) => updateDoc(doc(fs, 'usuarios/' + uid), d);
@@ -273,9 +310,11 @@ onAuthStateChanged(auth, async u => {
     setDoc(doc(collection(fs, 'acessos')), { uid: u.uid, nome: ME.nome, email: u.email || '', modulo: MOD, oque: String(oque || ''), ref: String(ref || ''), det: String(det || '').slice(0, 200), em: new Date().toISOString() }).catch(() => {}); } catch (e) {} };
   window.__FB = { modulo: MOD, perfil: d, papel: pm, papelGeral: d.papel, uid: u.uid, nome: ME.nome, email: u.email, logAcesso, criarUsuario, criarAluno, reenviarConvite, atualizarUsuario, ativarPush, pushStatus, users: () => USERS, sair: () => signOut(auth).then(() => location.reload()) };
   const usersFonte = ['portal', 'ferramentas', 'treinamentos'].includes(MOD) ? collection(fs, 'usuarios') : doc(fs, 'usuarios/' + u.uid);
-  onSnapshot(usersFonte, s => { USERS = {}; (s.docs || [s]).forEach(x => { if (x.exists && !x.exists()) return; USERS[x.id] = x.data(); }); const m = USERS[u.uid]; if (m && (m.ativo === false || m.papel !== window.__FB.papelGeral || JSON.stringify(m.modulos || {}) !== JSON.stringify(d.modulos || {}) || (m.verSalarios === true) !== (d.verSalarios === true))) location.reload(); window.dispatchEvent(new Event('fb-users')); }, () => {});
+  onSnapshot(usersFonte, s => { USERS = {}; (s.docs || [s]).forEach(x => { if (x.exists && !x.exists()) return; USERS[x.id] = x.data(); }); const m = USERS[u.uid]; if (m && (m.ativo === false || m.papel !== window.__FB.papelGeral || JSON.stringify(m.modulos || {}) !== JSON.stringify(d.modulos || {}) || (m.verSalarios === true) !== (d.verSalarios === true) || (m.verRanking === true) !== (d.verRanking === true))) location.reload(); window.dispatchEvent(new Event('fb-users')); }, () => {});
   const um = document.getElementById('usermenu'); if (um) { um.hidden = false; um.querySelector('b').textContent = ME.nome.split(' ')[0]; um.onclick = () => { if (confirmSair()) window.__FB.sair(); }; }
   hideGate(); resolveReady();
+  /* de quando é o dado de cada tela (faixa abaixo do cabeçalho); se falhar, a tela segue sem ela */
+  import('./atual.js').then(m => m.iniciar({ db: DB, FB: window.__FB })).catch(e => console.warn('atual', e));
 });
 function telaErro() {
   showGate(`<h1>Não foi possível carregar</h1><p class="gsub">Verifique a internet e tente de novo.</p>

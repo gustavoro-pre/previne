@@ -6,11 +6,11 @@
 (function (raiz) {
   'use strict';
   const MODELOS = [
-    { id: 'termo', nome: 'Termo de compromisso', ref: 'Anexo 1 do PO 0058' },
-    { id: 'checklist', nome: 'Checklist de orientação', ref: 'Anexo 2 do PO 0058' },
-    { id: 'carteirinha', nome: 'Carteirinha do padrinho', ref: 'Anexo 3 do PO 0058' },
-    { id: 'avaliacao', nome: 'Avaliação do afilhado', ref: 'Anexo 4 do PO 0058' },
-    { id: 'percepcao', nome: 'Teste de percepção de risco', ref: 'Rev. 02; não é anexo do PO 0058' }];
+    { id: 'termo', nome: 'Termo de compromisso', ref: 'Anexo B da PPA.SST.056', troca: 'O arquivo atual é o do PO 0058: trocar pelo anexo B' },
+    { id: 'checklist', nome: 'Checklist de orientação', ref: 'Anexo 2 do PO 0058', troca: 'A PPA pede um checklist da unidade para 30, 90, 120 e 365 dias' },
+    { id: 'carteirinha', nome: 'Carteirinha do padrinho', ref: 'Anexo 3 do PO 0058; a PPA não pede' },
+    { id: 'avaliacao', nome: 'Avaliação do afilhado', ref: 'Anexo 4 do PO 0058', troca: 'A PPA pede um checklist da unidade para 30, 90, 120 e 365 dias' },
+    { id: 'percepcao', nome: 'Prova de percepção de risco', ref: 'Rev. 02; a PPA pede no fim do programa' }];
   const modelo = id => MODELOS.find(m => m.id === id);
   const str = v => v == null ? '' : String(v);
   const semAcento = s => str(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -20,6 +20,8 @@
     const n = semAcento(arquivo); return /percep/.test(n) ? 'percepcao' : /carteirinha/.test(n) ? 'carteirinha' : /termo/.test(n) ? 'termo' : /orienta/.test(n) ? 'checklist' : /avalia/.test(n) ? 'avaliacao' : '';
   }
   async function identifica(L, bytes, arquivo) { const d = await L.PDFDocument.load(bytes, { updateMetadata: false }); return qual(d.getKeywords(), arquivo); }
+  /* modelo já feito pela PPA traz 'ppa056' nas palavras-chave do PDF; sem isso, a tela mostra que falta trocar */
+  async function daPPA(L, bytes) { const d = await L.PDFDocument.load(bytes, { updateMetadata: false }); return str(d.getKeywords()).split(/[\s,;]+/).includes('ppa056'); }
   const limpo = s => str(s).normalize('NFC').replace(/[^\x20-\x7e\u00a0-\u00ff]/g, ' '); // a fonte padrão do PDF só tem letras latinas
   function carimba(L, d, selo) {
     const T = d.getPages(); T.forEach((p, i) => { const q = selo.qrcode(0, 'M'); q.addData(selo.texto(i + 1)); q.make(); const n = q.getModuleCount(), lado = 40, m = lado / n;
@@ -47,6 +49,6 @@
     pgs.forEach(p => p.node.delete(N('Annots'))); d.catalog.delete(N('AcroForm')); if (selo) carimba(L, d, selo);
     return d.save();
   }
-  const API = { MODELOS, modelo, qual, identifica, caixas, preencher };
+  const API = { MODELOS, modelo, qual, identifica, daPPA, caixas, preencher };
   if (typeof module === 'object' && module.exports) module.exports = API; else raiz.APPAPEIS = API;
 })(typeof self !== 'undefined' ? self : this);

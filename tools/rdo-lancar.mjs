@@ -31,6 +31,18 @@ if (!['simular', 'sondar', 'mapear', 'extrair', 'explorar'].includes(MODO) && it
 const b = await chromium.launch();
 const p = await (await novoContexto(b)).newPage();
 const resultado = { geradoEm: new Date().toISOString(), modo: MODO, matricula: MAT, itens: [] };
+// Matriz RDO: exclusão confirmada pelo portal vira registro na hora (antes só no fim da execução, e se perdia quando a releitura dava erro)
+async function registrarExclusao(it, ex) {
+  if (/^[\w.-]+\.json$/.test(process.env.RESULTADO || '') || !ex || !ex.antes) return;
+  try {
+    const cfgP = JSON.parse((await lerRestrito('rdo-diario-pessoas.json')) || '{"pessoas":[]}');
+    const nome = it.nome || ((cfgP.pessoas || []).find(q => String(q.pn) === String(it.pn)) || {}).nome || '';
+    const em = new Date().toISOString();
+    const reg = { em, itens: [], excluidos: [{ pn: it.pn, nome, mat: MAT, om: it.om, data: it.data, rds: ex.antes.RDS, status: ex.antes.Status, valor: ex.antes.ValorTotal, min: ex.antes.TrabalhoTotal, restricao: Number(ex.antes.Status) === 25, em }] };
+    await salvarRestrito(`rdo-manual-${em.replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.json`, JSON.stringify(reg));
+    ex.registrado = true; console.log('matriz: registro da exclusão gravado');
+  } catch (e) { console.log('matriz: falha ao gravar o registro da exclusão:', String(e.message || e).split('\n')[0].slice(0, 120)); }
+}
 let ok = false;
 try {
   ok = await entrar(p, MAT);
@@ -180,17 +192,19 @@ try {
           const rm = await api('DELETE', `api/RDSPais/${row.RDSPai_Id}`);
           ex.removerDoRDS = rm.ok ? 'ok' : { erro: rm.msg, status: rm.status };
           if (!rm.ok) { r.erro = 'remover do RDS falhou'; continue; }
-          const dep = (await listarTudo()).find(x => x.Id == row.Id);
+          let dep; try { dep = (await listarTudo()).find(x => x.Id == row.Id); }
+          catch (e) { ex.etapa = 'removido do RDS (a releitura falhou; conferir a linha)'; r.erro = 'releitura depois de remover do RDS falhou'; await registrarExclusao(it, ex); continue; }
           ex.depoisDeRemover = dep ? { RDSPai_Id: dep.RDSPai_Id, Status: dep.Status } : 'linha sumiu';
           if (dep && dep.RDSPai_Id != null) { r.erro = 'linha continua no RDS depois de remover'; continue; }
-          if (!dep) { ex.etapa = 'removido (a linha já não aparece)'; r.minutos = { excluido: 1 }; continue; }
+          if (!dep) { ex.etapa = 'removido (a linha já não aparece)'; r.minutos = { excluido: 1 }; await registrarExclusao(it, ex); continue; }
         }
         const del = await api('DELETE', `api/documentos/${docId}/RDSs/${row.Id}`);
         ex.excluirLinha = del.ok ? 'ok' : { erro: del.msg, status: del.status };
-        if (!del.ok) { r.erro = 'excluir a linha falhou (ficou fora do RDS)'; continue; }
-        const fim = (await listarTudo()).find(x => x.Id == row.Id);
+        if (!del.ok) { if (row.RDSPai_Id != null) { ex.etapa = 'removido do RDS (a linha ficou fora do RDS)'; await registrarExclusao(it, ex); } r.erro = 'excluir a linha falhou (ficou fora do RDS)'; continue; }
+        let fim; try { fim = (await listarTudo()).find(x => x.Id == row.Id); }
+        catch (e) { ex.etapa = 'excluído (o portal confirmou; a releitura falhou)'; r.minutos = { excluido: 1 }; await registrarExclusao(it, ex); continue; }
         ex.etapa = fim ? 'linha ainda aparece' : 'excluído';
-        if (fim) r.erro = 'linha ainda aparece depois de excluir'; else r.minutos = { excluido: 1 };
+        if (fim) r.erro = 'linha ainda aparece depois de excluir'; else { r.minutos = { excluido: 1 }; await registrarExclusao(it, ex); }
         continue;
       }
       if (MODO === 'extrair') {
@@ -206,7 +220,9 @@ try {
         { const vis = new Set(); todasRds = todasRds.filter(x => !x.Id || (vis.has(x.Id) ? false : (vis.add(x.Id), true))); }
         r.totalLinhasOM = todasRds.length;
         // detalhes lidos em grupos de 6 ao mesmo tempo (só GET); para antes do limite de tempo do job e marca como parcial
-        const alvo = todasRds.filter(x => x.Id && String(x.DataApontamento).slice(0, 10) >= de && String(x.DataApontamento).slice(0, 10) <= ate);
+        const alvo = todasRds.filter(x => x.Id && String(x.DataApontamento).slice(0, 10) >= de && String(x.DataApontamento).slice(0, 10) <= ate && (!Array.isArray(lote.statusAlvo) || lote.statusAlvo.includes(Number(x.Status))));
+        // lote.statusAlvo (só leitura): lê os detalhes só das linhas com esses status (ex. [20,25,60], as que ainda dá para alterar); r.statusContagem conta todas do período
+        r.statusContagem = {}; for (const x of todasRds) { const dd = String(x.DataApontamento).slice(0, 10); if (dd >= de && dd <= ate) { const k = dd.slice(0, 7) + '|' + x.Status; r.statusContagem[k] = (r.statusContagem[k] || 0) + 1; } }
         const dets = new Map();
         for (let k = 0; k < alvo.length; k += 6) {
           if (Date.now() - INICIO > 75 * 60000) { r.parcial = { lidas: k, total: alvo.length }; break; }
@@ -509,7 +525,7 @@ finally {
         const it = r.entrada || {}; const f = r.lancar && r.lancar.final;
         if (f && f.NumeroConsolidacao) reg.itens.push({ pn: it.pn, nome: nomeDe(it.pn, it.nome), mat: MAT, om: it.om, data: it.data, rds: f.NumeroConsolidacao, status: f.Status, valor: f.ValorTotal, min: f.TrabalhoTotal,
           ini: String(it.ini || '').slice(11, 16), fim: String(it.fim || '').slice(11, 16), restricao: Number(f.Status) === 25, em: reg.em, manual: true });
-        const ex = r.excluir; if (ex && ex.antes && /excluído|removido/.test(ex.etapa || '')) reg.excluidos.push({ pn: it.pn, nome: nomeDe(it.pn, it.nome), mat: MAT, om: it.om, data: it.data, rds: ex.antes.RDS,
+        const ex = r.excluir; if (ex && ex.antes && !ex.registrado && /excluído|removido/.test(ex.etapa || '')) reg.excluidos.push({ pn: it.pn, nome: nomeDe(it.pn, it.nome), mat: MAT, om: it.om, data: it.data, rds: ex.antes.RDS,
           status: ex.antes.Status, valor: ex.antes.ValorTotal, min: ex.antes.TrabalhoTotal, restricao: Number(ex.antes.Status) === 25, em: reg.em });
       }
       if (reg.itens.length || reg.excluidos.length) { await salvarRestrito(`rdo-manual-${reg.em.replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 6)}.json`, JSON.stringify(reg)); console.log(`matriz: registro gravado (${reg.itens.length} lançado, ${reg.excluidos.length} excluído)`); }

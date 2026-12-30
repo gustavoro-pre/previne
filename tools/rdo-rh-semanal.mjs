@@ -36,9 +36,11 @@ const E = await ler('rdo-rh-estado.json', { enviadas: {} });
 // só quem é lançado no Portal RDO (lista do robô); fica de fora quem foi tirado (ex.: a analista) e quem não é apontado (sócios, indiretos)
 const PES = new Set(((await ler('rdo-diario-pessoas.json', { pessoas: [] })).pessoas || []).map(p => String(p.pn)));
 const FORA = new Set((await ler('rdo-pendencias-email.json', {})).excluirPns || []);
-const sa = JSON.parse(process.env.FIREBASE_SA || '{}'); const descontos = [];
+// Gustavo, 28/12 ("Importar e segurar"): desconto de 01/12 em diante só entra na lista depois que ele conferir (med_cfg/desc_rh: segura = 1º dia segurado, ok = { "pn|data": true })
+const sa = JSON.parse(process.env.FIREBASE_SA || '{}'); const descontos = []; let segurados = 0;
 if (sa.project_id) {
   const admin = (await import('firebase-admin')).default; admin.initializeApp({ credential: admin.credential.cert(sa) }); const db = admin.firestore();
+  const SEG = (await db.doc('med_cfg/desc_rh').get()).data() || {}; const segura = SEG.segura || '2026-12-01', liberado = SEG.ok || {};
   const meses = [...new Set([hoje.slice(0, 7), addDia(hoje, -35).slice(0, 7)])];
   for (const mes of meses) for (const doc of (await db.collection('med_mes').where('mes', '==', mes).get()).docs) {
     const o = doc.data();
@@ -46,6 +48,7 @@ if (sa.project_id) {
       const r = x && x.rol; const data = mes + '-' + dd; if (!r || !(+r.desc > 0) || data >= hoje || data < addDia(hoje, -35)) continue;
       if (!PES.has(String(o.pn)) || FORA.has(String(o.pn))) continue;
       const k = `${o.pn}|${data}`; if (E.enviadas[k]) continue;
+      if (data >= segura && liberado[k] !== true) { segurados++; continue; }
       const sai = (r.sai || []).filter(s => +s.desc > 0);
       descontos.push({ k, pn: o.pn, nome: o.nome || '', data, saidas: sai.map(s => `${s.s}–${s.e} (${s.min} min${s.alm ? ', almoço' : ''})`).join('; '), desc: +r.desc });
     }
@@ -71,7 +74,7 @@ aba('Saídas para descontar', ['Funcionário', 'Matrícula', 'Data', 'Saídas da
 const xlsx = Buffer.from(await wb.xlsx.writeBuffer()); const anexo = `Ponto RHiD da semana ${hoje}.xlsx`;
 await salvarRestrito(`previa-rh-semanal-${hoje}.txt`, `Assunto: ${assunto}\n\n${corpo}`, 'text/plain');
 await salvarRestrito(anexo, xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-console.log(`[rh] dias sem ponto ${faltas.length} (acertados ${acertados}${fresco ? '' : ', RHiD não relido'}) · saídas para descontar ${descontos.length}`);
+console.log(`[rh] dias sem ponto ${faltas.length} (acertados ${acertados}${fresco ? '' : ', RHiD não relido'}) · saídas para descontar ${descontos.length} · seguradas até o Gustavo conferir ${segurados}`);
 if (MODO !== 'enviar') process.exit(0);
 
 const U = process.env.SISTEMAS_SMTP_USUARIO, S = process.env.SISTEMAS_SMTP_SENHA;
