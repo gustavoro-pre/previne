@@ -23,7 +23,7 @@ for (const n of (process.env.LOGINS || '1,2,3').split(',')) {
       const buscar = async (h, campo, chave) => {
         await abre(h);
         const pos = await p.evaluate(({ campo, chave }) => { const e = [...document.querySelectorAll(`[id$="multiInput${campo}"]`)].filter(x => x.offsetWidth).pop(), c = e && sap.ui.getCore().byId(e.id); if (!c) return false; const T = sap.ui.require('sap/m/Token'); c.setTokens([new T({ key: chave, text: chave })]); return true; }, { campo, chave });
-        const i0 = rede.length; await p.locator('[id$="filterBar-btnGo"]:visible').last().click({ timeout: 8000 }).catch(() => {}); await p.waitForTimeout(25000);
+        const i0 = rede.length; await p.locator('[id$="filterBar-btnGo"]:visible').last().click({ timeout: 8000 }).catch(() => {}); for (let k = 0; k < 36; k++) { await p.waitForTimeout(5000); if (k > 1 && rede.slice(i0).some(r => /inlinecount/.test(r.corpo))) break; } await p.waitForTimeout(4000);
         const novos = rede.slice(i0), ult = novos.filter(r => /batch/.test(r.url) && /inlinecount/.test(r.corpo)).pop(), d = ult && corpoOData(ult.t);
         const png = await p.screenshot().catch(() => null); if (png) await salvarRestrito(`fiori-recon-${n}-${stamp}-${h}-lista.png`, png, 'image/png');
         telas.push({ h, pos, txt: L(await p.locator('body').innerText().catch(() => '')).slice(0, 30000), corpo: ult && ult.corpo, resp: ult && ult.t.slice(0, 20000) });
@@ -41,7 +41,6 @@ for (const n of (process.env.LOGINS || '1,2,3').split(',')) {
       await abre('ContractorReport-Display'); const u = usuario(); const forn = u && u.Vendors.results[0] && u.Vendors.results[0].Lifnr;
       console.log('  fornecedores:', u && u.Vendors.results.length, '· contratos:', u && u.Contracts.results.length, '· terceiros:', u && u.Contractors.results.length);
       await abre('Shell-home');
-      await buscar('RepContract-Display', 'Lifnr', forn);
       const m = await buscar('ContractorReport-Display', 'Lifnr', forn);
       const pn = JSON.stringify(m || []).match(/"Pernr":"0*([1-9]\d+)"/);
       if (pn) { await buscar('RequiredocContractor-Display', 'Pernr', pn[1]); await buscar('RepContractorDocumentD-Display', 'Pernr', pn[1]); }
