@@ -1,7 +1,7 @@
 // Itens de teste do portal do aluno no cadastro do Gustavo (pedido dele em 29/12/2026). MODO fixo neste arquivo. Repositório público: o log só mostra contagens e sim/não.
 import admin from 'firebase-admin'; import { itens } from './itens-teste.mjs';
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA || '{}')) }); const db = admin.firestore(), TS = admin.firestore.FieldValue.serverTimestamp;
-const MODO = 'criar';
+const MODO = 'ver';
 const nm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 const F = (await db.collection('funcionarios').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(f => nm(f.nome) === 'gustavo rogel de almeida');
 console.log('cadastros com o nome:', F.length, '· ativos:', F.filter(f => f.ativo !== false).length); if (F.length !== 1 || F[0].ativo === false) { console.log('PARA: não é um cadastro único e ativo'); process.exit(1); }
