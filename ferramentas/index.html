@@ -1085,9 +1085,11 @@ function modoEntrega(m) {
 }
 function avisoDist() { const f = S.func.find(x => x.id === E.func), a = f && acessoEpi(f); $('#e-dist-av').innerHTML = !f ? '' : !a ? `<span class="badge b-bad">Sem acesso ao Portal do Aluno</span> Peça o acesso ao RH ou colha a assinatura aqui.` : a.trocarSenha ? 'Ainda não entrou no Portal do Aluno: na primeira vez, a senha são os 5 primeiros números do CPF.' : 'Já usa o Portal do Aluno.'; }
 $('#e-modo').addEventListener('click', e => { const b = e.target.closest('[data-modo]'); if (b) modoEntrega(b.dataset.modo); });
+/* entregas de teste (teste: true) só entram aqui, para experimentar a assinatura: nada de ficha, estoque ou relatório */
+const entAss = () => (S.entT || []).length ? S.ent.concat(S.entT) : S.ent;
 /* quem falta assinar: uma linha por pessoa, com todas as entregas dela, da mais antiga para a mais nova */
 function faltaAssinar() {
-  const M = new Map(); S.ent.forEach(e => { if (e.assinStatus !== 'pendente') return; const g = M.get(e.funcionarioId) || { fid: e.funcionarioId, itens: [] }; g.itens.push(e); M.set(e.funcionarioId, g); });
+  const M = new Map(); entAss().forEach(e => { if (e.assinStatus !== 'pendente') return; const g = M.get(e.funcionarioId) || { fid: e.funcionarioId, itens: [] }; g.itens.push(e); M.set(e.funcionarioId, g); });
   return [...M.values()].map(g => { g.itens.sort((a, b) => str(a.data).localeCompare(str(b.data)) || str(a.epiNome).localeCompare(str(b.epiNome), 'pt')); const e0 = g.itens[0], f = S.func.find(x => x.id === g.fid);
     const max = k => g.itens.reduce((a, e) => str(e[k]) > a ? str(e[k]) : a, ''); const av = max('avisoEm');
     return Object.assign(g, { f, nome: str((f && f.nome) || e0.funcionarioNome), funcao: str((f && f.funcao) || e0.funcao), area: str((f && f.area) || e0.area), desde: str(e0.data), dias: diasDesde(e0.data), lembEm: max('lembEm'), falhaEm: max('avisoFalhaEm'), avisoEm: av, avisoVia: av ? str((g.itens.find(e => str(e.avisoEm) === av) || {}).avisoVia) : '' }); })
@@ -1116,7 +1118,7 @@ function renderAssinar() {
   if ($('#ass-mais')) $('#ass-mais').onclick = () => { assTodos = true; renderAssinar(); };
   $('#ass-exp').onclick = () => saveCSV('epi_sem_assinatura_' + todayStr() + '.csv', [['Funcionário', 'Matrícula', 'Função', 'Área', 'Recebeu em', 'Dias sem assinar', 'EPI', 'CA', 'Qtd', 'Tamanho', 'Último lembrete']].concat(L.flatMap(g => g.itens.map(e => [g.nome, e.matricula, g.funcao, g.area, fmtDT(e.data), diasDesde(e.data), e.epiNome, e.ca, num(e.qtd), e.tamanho, g.lembEm > g.avisoEm ? fmtDT(g.lembEm) : g.avisoEm ? fmtDT(g.avisoEm) : '']))), { titulo: 'EPI entregue sem assinatura', arquivo: 'EPI sem assinatura' });
 }
-function marcarLemb(fid) { const em = new Date().toISOString(); S.ent.filter(e => e.funcionarioId === fid && e.assinStatus === 'pendente').forEach(e => db.doc('entregas/' + e.id).update({ lembEm: em, lembPor: S.uid || '' }).catch(er => console.warn(er))); }
+function marcarLemb(fid) { const em = new Date().toISOString(); entAss().filter(e => e.funcionarioId === fid && e.assinStatus === 'pendente').forEach(e => db.doc('entregas/' + e.id).update({ lembEm: em, lembPor: S.uid || '' }).catch(er => console.warn(er))); }
 document.addEventListener('click', e => { const w = e.target.closest('[data-assw]'); if (w) return marcarLemb(w.dataset.assw); const a = e.target.closest('[data-assa]'); if (a) assinarAqui(a.dataset.assa); });
 /* logo depois da entrega: o link para mandar na hora. Espera a lista receber todos os itens que acabaram de ser gravados */
 function abrirLinkEpi(f, numero, n, vez = 0) {
@@ -1136,7 +1138,7 @@ function assinarAqui(fid) {
   const pad = Pad($('#padA')); requestAnimationFrame(() => pad.resize()); $('#padA-clear').onclick = () => pad.clear();
   $('#aa-go').onclick = async () => { if (pad.isEmpty()) return toast('Falta a assinatura do funcionário.', 'bad'); const b = $('#aa-go'); b.disabled = true; const sig = pad.toData(), em = new Date().toISOString();
     /* se a pessoa assinou pelo celular nesse meio-tempo, a assinatura dela fica */
-    const abertos = ids.filter(id => { const e = S.ent.find(x => x.id === id); return e && e.assinStatus === 'pendente'; });
+    const abertos = ids.filter(id => { const e = entAss().find(x => x.id === id); return e && e.assinStatus === 'pendente'; });
     if (!abertos.length) { closeModal(); return toast('Essa pessoa já assinou pelo celular.', 'ok'); }
     try { for (const id of abertos) await db.doc('entregas/' + id).update({ assinStatus: 'assinada', assinatura: sig, assinadoEm: em, assinReg: { forma: 'balcao', uid: S.uid || '' } }); closeModal(); toast('Assinatura salva.', 'ok'); } catch (er) { b.disabled = false; handleErr(er); } };
 }
@@ -3239,7 +3241,7 @@ show(); renderEpiItens();
   /* coleções grandes pela foto do dia + mudanças de hoje (DB.cached); sem a foto, o fb.js lê a coleção inteira como antes */
   const vivo = i => { if (i.pronto && !(i.fromCache)) { clearTimeout(slow); setConn(S.canWrite === false ? 'Somente leitura' : 'Online', S.canWrite === false ? 'warn' : 'ok'); } };
   [['ferr', 'ferramentas'], ['func', 'funcionarios'], ['epis', 'epis'], ['kits', 'kits'], ['caut', 'cautelas'], ['ent', 'entregas']].forEach(([k, c]) => {
-    db.cached(c, (L, i) => { S[k] = L; S.ready[k] = true; vivo(i); sched(); }, onErr);
+    db.cached(c, (L, i) => { S[k] = L; if (k === 'ent') { S.entT = L.filter(e => e.teste === true); if (S.entT.length) S.ent = L.filter(e => e.teste !== true); } S.ready[k] = true; vivo(i); sched(); }, onErr);
   });
 })();
 

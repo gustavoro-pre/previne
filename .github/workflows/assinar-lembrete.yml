@@ -1,9 +1,11 @@
 name: Falta assinar - lembrete diário
-# ENVIAR fica em 'nao' (só conta) até o Gustavo liberar. Sem os Secrets SISTEMAS_SMTP_USUARIO / SISTEMAS_SMTP_SENHA vai apenas o aviso no celular.
+# Lembrete ligado em 29/12/2026, só para EPI (os itens vêm de FONTES, em tools/assinar-lembrete.mjs). Pelo botão, modo 'contar' não envia nada e 'teste' manda só para quem tem itens de teste. Sem os Secrets SISTEMAS_SMTP_USUARIO / SISTEMAS_SMTP_SENHA vai apenas o aviso no celular.
 on:
   schedule:
     - cron: '12 11-22 * * *'
   workflow_dispatch:
+    inputs:
+      modo: { description: 'contar (não envia), teste ou enviar', required: true, default: contar, type: choice, options: [contar, teste, enviar] }
 permissions:
   contents: read
 concurrency:
@@ -24,7 +26,8 @@ jobs:
           SISTEMAS_SMTP_USUARIO: ${{ secrets.SISTEMAS_SMTP_USUARIO }}
           SISTEMAS_SMTP_SENHA: ${{ secrets.SISTEMAS_SMTP_SENHA }}
           CANAIS: email
-          ENVIAR: 'nao'
+          ENVIAR: ${{ (github.event_name == 'schedule' || inputs.modo != 'contar') && 'sim' || 'nao' }}
+          SO_TESTE: ${{ inputs.modo == 'teste' && 'sim' || 'nao' }}
         run: |
           cd tools
           npm init -y >/dev/null
