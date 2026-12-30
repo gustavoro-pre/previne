@@ -72,14 +72,15 @@ window.API = {
     if (Notification.permission === 'denied') return 'bloqueado';
     return Notification.permission === 'granted' && lsGet('avisoTok') && auth.currentUser && lsGet('avisoUid') === auth.currentUser.uid ? 'ativo' : 'inativo';
   },
-  async ligarAvisos(nome) {
+  /* nome vazio de propósito: tools/push.mjs procura pelo nome quem recebe os avisos da equipe, e este aparelho é do portal do aluno */
+  async ligarAvisos() {
     if (await Notification.requestPermission() !== 'granted') throw { message: 'O celular não deixou ligar os lembretes. Libere as notificações deste site e tente de novo.' };
     const { getMessaging, getToken, isSupported } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js');
     if (!(await isSupported())) throw { message: 'Este navegador não recebe lembretes.' };
     const reg = await navigator.serviceWorker.register(new URL('./sw.js', import.meta.url), { scope: new URL('./', import.meta.url).pathname }); await pronto(reg);
     const tok = await getToken(getMessaging(app), { vapidKey: VAPID_KEY, serviceWorkerRegistration: reg }); if (!tok) throw { message: 'Não foi possível ligar os lembretes agora.' };
     const u = auth.currentUser, id = tok.replace(/[^A-Za-z0-9_-]/g, '').slice(-140);
-    await setDoc(doc(fs, 'push_tokens', id), { token: tok, uid: u.uid, nome: String(nome || ''), papel: 'funcionario', ua: navigator.userAgent.slice(0, 200), em: new Date().toISOString() });
+    await setDoc(doc(fs, 'push_tokens', id), { token: tok, uid: u.uid, nome: '', papel: 'funcionario', ua: navigator.userAgent.slice(0, 200), em: new Date().toISOString() });
     lsSet('avisoTok', id); lsSet('avisoUid', u.uid);
   },
   registrarPadrao: reg => setDoc(doc(collection(fs, 'padrao_reg')), reg),

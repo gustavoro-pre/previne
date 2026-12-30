@@ -164,7 +164,7 @@ function cartaoAvisos() {
   if (s === 'instalar') return '<h3>Lembretes</h3><div class="card"><b>🔔 Receber lembretes no iPhone</b><p class="note" style="margin:4px 0 0">No Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. Abra por esse ícone, entre de novo e ligue os lembretes.</p></div>';
   return s === 'bloqueado' ? '<h3>Lembretes</h3><div class="card"><p class="note" style="margin:0">🔔 As notificações deste site estão bloqueadas neste celular. Para receber lembretes, libere nas configurações do navegador.</p></div>' : '';
 }
-function ligarCartaoAvisos() { const b = $('#av-go'); if (!b) return; b.onclick = async () => { b.disabled = true; b.textContent = 'Ligando…'; try { await API.ligarAvisos(A.f.nome || A.perfil.nome); $('#av').innerHTML = '<b>🔔 Lembretes ligados neste celular</b>'; } catch (e) { b.disabled = false; b.textContent = 'Ligar lembretes'; toast((e && e.message) || 'Não foi possível ligar agora.', 'bad'); } }; }
+function ligarCartaoAvisos() { const b = $('#av-go'); if (!b) return; b.onclick = async () => { b.disabled = true; b.textContent = 'Ligando…'; try { await API.ligarAvisos(); $('#av').innerHTML = '<b>🔔 Lembretes ligados neste celular</b>'; } catch (e) { b.disabled = false; b.textContent = 'Ligar lembretes'; toast((e && e.message) || 'Não foi possível ligar agora.', 'bad'); } }; }
 /* lembrete tocado com o portal já aberto: o endereço só muda no # e a página não recarrega */
 window.addEventListener('hashchange', () => { if (!/^#e=/.test(location.hash)) return; try { history.replaceState(null, '', location.pathname + location.search); sessionStorage.setItem('abrirTrein', 'e:1'); } catch (_) {} if (A.uid && gate.hidden) carregar(); });
 

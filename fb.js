@@ -91,7 +91,12 @@ function write(p) {
   return Promise.race([done, new Promise(r => setTimeout(r, navigator.onLine ? 8000 : 400))]);
 }
 const wDoc = s => ({ id: s.id, exists: s.exists(), data: () => s.data(), metadata: { fromCache: s.metadata.fromCache, hasPendingWrites: s.metadata.hasPendingWrites } });
-const wQuery = s => { const docs = s.docs.map(wDoc); return { docs, size: docs.length, empty: !docs.length, metadata: { fromCache: s.metadata.fromCache, hasPendingWrites: s.metadata.hasPendingWrites }, docChanges: () => [] }; };
+/* registros de teste (teste: true, ou assinatura de um padrão ou curso de código teste_): ficam fora das telas e dos números da equipe; quem testa vê no portal do aluno.
+   Só a lista de quem falta assinar, em Ferramentas & EPI, também mostra: essa página recebe os registros e separa. */
+const COM_TESTE = new Set(['padroes', 'padrao_reg', 'cursos', 'matriculas', 'treinamentos', ...(MOD === 'ferramentas' ? [] : ['entregas', 'cautelas'])]);
+const ehTeste = d => !!d && (d.teste === true || String(d.padraoId || d.cursoId || '').startsWith('teste_'));
+const semTeste = (col, L) => COM_TESTE.has(col) ? L.filter(d => !ehTeste(d)) : L;
+const wQuery = (s, col) => { const docs = (COM_TESTE.has(col) ? s.docs.filter(d => !ehTeste(d.data())) : s.docs).map(wDoc); return { docs, size: docs.length, empty: !docs.length, metadata: { fromCache: s.metadata.fromCache, hasPendingWrites: s.metadata.hasPendingWrites }, docChanges: () => [] }; };
 /* ---------- cache diário (economia de leituras) ----------
    Um robô (GitHub, de madrugada) grava em cache/<coleção>_<n> uma foto compactada de cada coleção grande.
    O app lê a foto uma vez por dia por aparelho e, ao vivo, só o que mudou depois dela (campo _upd, posto aqui em toda gravação)
@@ -146,8 +151,8 @@ function collRef(path, cons) {
     where: (f, op, v) => collRef(path, cons.concat(where(f, op, v))),
     orderBy: (f, d) => collRef(path, cons.concat(orderBy(f, d || 'asc'))),
     limit: n => collRef(path, cons.concat(limit(n))),
-    get: () => getDocs(q()).then(wQuery, e => { throw mapErr(e); }),
-    onSnapshot: (next, err) => onSnapshot(q(), { includeMetadataChanges: true }, s => next(wQuery(s)), e => err && err(mapErr(e))),
+    get: () => getDocs(q()).then(s => wQuery(s, path), e => { throw mapErr(e); }),
+    onSnapshot: (next, err) => onSnapshot(q(), { includeMetadataChanges: true }, s => next(wQuery(s, path)), e => err && err(mapErr(e))),
     doc: id => docRef(id ? path + '/' + id : doc(c).path),
     add: async d => { const r = docRef(doc(c).path); await r.set(d); return r; }
   };
@@ -161,7 +166,8 @@ async function gunzipJson(partes) {
   const st = new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip')); return JSON.parse(await new Response(st).text());
 }
 /* cached(col, next, err): entrega a lista completa (objetos com id) e chama next de novo a cada mudança. Devolve função para parar. */
-function cached(col, next, err, opts) {
+function cached(col, next0, err, opts) {
+  const next = (L, i) => next0(semTeste(col, L), i);
   let parar = [], vivo = true; const fallback = () => { if (!vivo) return; const u = onSnapshot(collection(fs, col), { includeMetadataChanges: true }, s => next(s.docs.map(d => Object.assign({}, d.data(), { id: d.id })), { origem: 'colecao', pronto: true, fromCache: s.metadata.fromCache }), e => err && err(mapErr(e))); parar.push(u); };
   (async () => {
     let meta; try { const m = await getDoc(doc(fs, 'cache/' + col)); if (!m.exists()) return fallback(); meta = m.data(); } catch (e) { return fallback(); }
