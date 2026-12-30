@@ -1,7 +1,7 @@
 // Itens de teste do portal do aluno no cadastro do Gustavo (pedido dele em 29/12/2026). MODO fixo neste arquivo. Repositório público: o log só mostra contagens e sim/não.
 import admin from 'firebase-admin'; import { itens } from './itens-teste.mjs';
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA || '{}')) }); const db = admin.firestore(), TS = admin.firestore.FieldValue.serverTimestamp;
-const MODO = 'ver', AVISAR = false;
+const MODO = 'ver', AVISAR = false, CRIARF = true;
 const nm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 const F = (await db.collection('funcionarios').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(f => nm(f.nome) === 'gustavo rogel de almeida');
 console.log('cadastros com o nome:', F.length, '· ativos:', F.filter(f => f.ativo !== false).length); if (F.length !== 1 || F[0].ativo === false) { console.log('PARA: não é um cadastro único e ativo'); process.exit(1); }
@@ -25,3 +25,9 @@ for (const k of ['p1', 'p2', 'ck']) { const p = 'arquivos/teste_' + k + '/p/0'; 
 // aviso de teste só para os aparelhos da conta do Gustavo no portal do aluno (ele tocou em Ligar lembretes e pediu o teste)
 { const L = (await db.collection('push_tokens').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(t => U.some(u => u.id === t.uid)); console.log('AVISO aparelhos:', L.length, '· nome vazio:', L.map(t => !t.nome).join(), '· Android:', L.map(t => /Android/.test(t.ua || '')).join(), '· registrado em:', L.map(t => t.em).join());
   if (AVISAR) for (const t of L) { try { await admin.messaging().send({ token: t.token, webpush: { headers: { Urgency: 'high', TTL: '43200' }, data: { title: 'Aviso de teste da PREVINE', body: 'Os lembretes estão funcionando neste celular. Toque para abrir o app.', url: '/aluno/', tag: 'assinar' } } }); console.log('AVISO aceito pelo Google'); } catch (e) { console.log('AVISO falhou:', (e.errorInfo && e.errorInfo.code) || e.code || ''); } } }
+
+// ferramenta de teste: cautela sem ligação com nenhuma ferramenta de verdade
+{ const r = db.doc('cautelas/teste_caut1'), tem = (await r.get()).exists;
+  if (CRIARF && !tem) { await r.create({ teste: true, numero: 'TESTE', status: 'aberta', funcionarioId: f.id, funcionarioNome: String(f.nome || ''), matricula: String(f.matricula || ''), funcao: String(f.funcao || ''), area: String(f.area || ''), retiradaEm: new Date().toISOString(), previsaoDevolucao: '2026-12-31', os: 'Teste', obs: '', assinaturaRetirada: '', assinModo: 'distancia', assinStatus: 'pendente', assinadoEm: '', responsavelRetirada: '', ferramentaIds: [],
+    itens: [{ ferramentaId: '', codigo: 'TESTE-01', descricao: 'TESTE - Furadeira', devolvido: false }, { ferramentaId: '', codigo: 'TESTE-02', descricao: 'TESTE - Alicate amperímetro', devolvido: false }], _upd: TS() }); }
+  const s = await r.get(); console.log('FERRAMENTA de teste:', s.exists ? s.data().assinStatus : 'não existe', '· ferramentas de verdade emprestadas:', (await db.collection('ferramentas').where('status', '==', 'emprestada').get()).size); }
