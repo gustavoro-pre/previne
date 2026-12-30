@@ -83,6 +83,30 @@ service cloud.firestore {
     match /funcionarios/{id} {
       allow read: if equipe() || (aluno() && meuFunc() == id);
       allow create, update: if tem(['admin', 'gerente', 'gestao', 'almox', 'tst', 'rh']) || trein(['gestor', 'tst', 'rh']) || admi(['rh']); allow delete: if (tem(['admin', 'gerente', 'gestao', 'almox', 'tst', 'rh']) || trein(['gestor', 'tst', 'rh']) || admi(['rh'])) && naLixeira('funcionarios', id);
+      // o funcionário confirma ou corrige, no portal do aluno, só o próprio e-mail e o próprio celular; a data de cada confirmação é a do servidor
+      function contatoOk() { let d = request.resource.data; let a = resource.data; let c = d.contato; let b = a.get('contato', {});
+        let mail = c.get('emailEm', null) == request.time; let tel = c.get('telEm', null) == request.time;
+        return c.keys().hasOnly(['emailEm', 'telEm']) && (mail || tel) && d._upd == request.time
+          && (mail ? (d.email is string && d.email.size() <= 120 && d.email.matches('[a-z0-9._%+\'-]+@([a-z0-9-]+[.])+[a-z]{2,}')) : (d.get('email', null) == a.get('email', null) && c.get('emailEm', null) == b.get('emailEm', null)))
+          && (tel ? (d.telefone is string && d.telefone.matches('[(][1-9][1-9][)] 9[0-9]{4}-[0-9]{4}')) : (d.get('telefone', null) == a.get('telefone', null) && c.get('telEm', null) == b.get('telEm', null))); }
+      allow update: if aluno() && meuFunc() == id && resource.data.get('ativo', true) != false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email', 'telefone', 'contato', '_upd']) && contatoOk();
+    }
+    // o que a empresa já sabia do funcionário (e-mail e celular de outros cadastros, data do termo assinado na contratação), para preencher a tela dele. Só o robô grava
+    match /entrada_info/{id} { allow get: if aluno() && meuFunc() == id; allow read: if admi(['rh']) || tem(['admin', 'gestao', 'gerente', 'rh']); allow write: if false; }
+    // termo de proteção de dados: cada um assina o seu, uma vez por versão, com a hora do servidor; ninguém altera nem apaga.
+    // Funcionário: {funcionário}_v{versão}. Equipe do portal: u_{usuário}_v{versão}. Lê o próprio, ou RH, gestão e gerente
+    match /termos_lgpd/{id} {
+      function meuTermo() { return (aluno() && id.split('_v')[0] == meuFunc()) || (equipe() && id.split('_v')[0] == 'u_' + request.auth.uid); }
+      function termoOk() { let d = request.resource.data; return d.keys().hasOnly(['versao', 'nome', 'texto', 'hash', 'img', 'em', 'ua', 'tz', 'tela', 'funcionarioId', 'uid', 'portal', 'ts'])
+        && d.versao is int && id == (aluno() ? d.funcionarioId : 'u_' + d.uid) + '_v' + string(d.versao) && d.uid == request.auth.uid && d.ts == request.time && d.portal == (aluno() ? 'aluno' : 'equipe')
+        && (aluno() ? d.funcionarioId == meuFunc() : d.funcionarioId == '') && d.nome is string && d.nome.size() <= 160 && d.texto is string && d.texto.size() > 200 && d.texto.size() < 20000
+        && d.hash.matches('[0-9a-f]{64}') && d.em is string && d.em.size() < 40 && d.ua is string && d.ua.size() <= 200 && d.tz is string && d.tz.size() < 80 && d.tela is string && d.tela.size() < 20
+        && d.img is string && d.img.size() < 200000 && d.img.matches('data:image/png;base64,[A-Za-z0-9+/]+=*'); }
+      allow get: if meuTermo() || admi(['rh']) || tem(['admin', 'gestao', 'gerente', 'rh']);
+      allow list: if admi(['rh']) || tem(['admin', 'gestao', 'gerente', 'rh']);
+      allow create: if meuTermo() && termoOk();
+      allow update, delete: if false;
     }
     match /trein_tipos/{id}  { allow read: if equipe(); allow create, update: if tem(['admin', 'gerente', 'gestao', 'tst', 'rh']) || trein(['gestor', 'tst', 'rh']); allow delete: if (tem(['admin', 'gerente', 'gestao', 'tst', 'rh']) || trein(['gestor', 'tst', 'rh'])) && naLixeira('trein_tipos', id); }
     match /treinamentos/{id} {

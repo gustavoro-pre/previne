@@ -194,6 +194,7 @@ a.mod:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(20,33,61,.12)}
 <main>
   <div class="hello" id="p-hello"></div>
   <div id="p-ass" class="assbox" hidden></div>
+  <div id="p-termo" class="pushbox" hidden></div>
   <div id="p-push" class="pushbox" hidden></div>
   <div id="p-gtop" hidden><button class="btn ghost sm" id="p-voltar" type="button">← Voltar</button> <b id="p-gnome" style="font-size:18px;margin-left:6px"></b></div>
   <p class="note" id="p-nota" style="margin:0">Escolha a área. Você vê apenas o que está liberado para o seu usuário.</p>
@@ -206,6 +207,7 @@ a.mod:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(20,33,61,.12)}
 <div id="gate"></div>
 <div id="toast"></div>
 <script src="logo.js"></script>
+<script src="termo.js?v=1"></script>
 <script>
 window.__FBMODE = true; window.__MODULO = 'portal';
 window.claude = { use: n => new Promise(r => { const go = () => window.__fbUse ? r(window.__fbUse(n)) : setTimeout(go, 50); go(); }) };
@@ -238,7 +240,7 @@ const MODS = [
   { id: 'propostas', icone: '📄', nome: 'Propostas', desc: 'Orçamentos: proposta técnica e comercial no modelo Previne, HH ou preço global, custos internos, anexos do cliente e cotações recebidas.', href: 'propostas/', pronto: true }
 ];
 const GRUPOS = [
-  { id: 'rh', icone: '👥', nome: 'RH', desc: 'Admissão, vagas fixas, desligamento, avaliação de desempenho e indicadores de pessoas (folha, salários, horas, contracheques, turnover).', hrefs: ['admissao/', 'pasta/', 'vagas/', 'desligamento/', 'avaliacao/', 'indicadores/', 'ranking/'] },
+  { id: 'rh', icone: '👥', nome: 'RH', desc: 'Admissão, vagas fixas, desligamento, avaliação de desempenho e indicadores de pessoas (folha, salários, horas, contracheques, turnover).', hrefs: ['admissao/', 'pasta/', 'vagas/', 'desligamento/', 'avaliacao/', 'indicadores/', 'ranking/', 'cadastro/'] },
   { id: 'sst', icone: '🦺', nome: 'Segurança do Trabalho', desc: 'Ferramentas e EPI, treinamentos, matriz por função, DDS e inspeções, apadrinhamento, ocorrências, carteirinhas e compra de EPI.', hrefs: ['ferramentas/', 'treinamentos/', 'pasta/', 'matriz/', 'campo/', 'apadrinhamento/', 'ocorrencias/', 'carteirinhas/', 'compras/'] },
   { id: 'op', icone: '🗓️', nome: 'Operações', desc: 'Alocação em OM e medição × roleta × ponto do contrato de HH.', hrefs: ['alocacao/'] },
   { id: 'fin', icone: '💰', nome: 'Financeiro', desc: 'Resumo financeiro diário (Conta Azul) e aprovações, pedidos do cliente, boletins de medição, BRO, NF e saldo a medir, frota e combustível.', hrefs: ['financeiro/', 'pedidos/', 'frota/'] },
@@ -254,6 +256,7 @@ const EXTRA = [
   { cond: d => ['admin', 'gestao', 'gerente', 'rh'].includes(d.papel), icone: '📋', nome: 'Avaliação de desempenho', desc: 'Fim da experiência (45 e 90 dias) e avaliação anual por competência, com lista de quem falta avaliar.', href: 'avaliacao/' },
   { cond: d => ['admin', 'gerente', 'gestao'].includes(d.papel), icone: '🗂️', nome: 'Arquivos do Drive', desc: 'Andamento da leitura das pastas antigas: lidos, OCR, identificados, copiados e prontos para excluir. Roletas importadas para a Medição.', href: 'inventario/' },
   { cond: d => d.verRanking === true, icone: '📉', nome: 'Ranking de faltas, atrasos e atestados', desc: 'Quem mais falta, quem mais se atrasa e quem mais dá atestado, por funcionário. Acesso restrito, dado pelo nome.', href: 'ranking/' },
+  { cond: d => ['admin', 'gestao', 'gerente', 'rh'].includes(d.papel) || papelMod(d, 'admissao') === 'rh', icone: '📇', nome: 'E-mail, celular e termo', desc: 'Quem já confirmou o e-mail e o celular e assinou o termo de proteção de dados (LGPD), quem falta e a via assinada.', href: 'cadastro/' },
   { cond: d => d.papel === 'admin', icone: '🔐', nome: 'Registro de acessos', desc: 'Quem viu salários, contracheques, carta-convite e salário de admissão (LGPD). Só o Administrador vê.', href: 'acessos/' },
   { cond: d => temModulo(d, 'treinamentos'), icone: '👷', nome: 'Portal do aluno', desc: 'Onde o funcionário entra com a matrícula para fazer os cursos on-line e assinar os padrões. Envie este link para a equipe.', href: 'aluno/', blank: true }
 ];
@@ -349,6 +352,26 @@ document.addEventListener('click', e => {
   if (e.target.id === 'p-voltar') { GRP = ''; history.pushState(null, '', location.pathname); renderMods(); }
 });
 window.addEventListener('popstate', () => { GRP = (location.hash.match(/^#g=(\w+)/) || [])[1] || ''; renderMods(); renderUsers(); });
+/* termo de proteção de dados de quem usa o portal da equipe: pede uma vez por dia e fica no cartão até assinar. Não bloqueia nada */
+async function pedirTermo(db) {
+  const F = window.__FB || {}, el = $('#p-termo'), id = 'termos_lgpd/u_' + F.uid + '_v' + TERMO.V; let s; try { s = await db.doc(id).get(); } catch (e) { return; } if (s.exists) return;
+  el.hidden = false; el.innerHTML = '<span>📝</span><div class="m">Falta assinar o termo sobre o uso dos seus dados pessoais (LGPD).</div><button class="btn primary sm" id="p-termogo" type="button">Ler e assinar</button>';
+  const abrir = async () => {
+    let cpf = ''; try { const q = await db.collection('funcionarios').where('nome', '==', F.nome).limit(2).get(); if (q.docs.length === 1) cpf = str(q.docs[0].data().cpf); } catch (e) {}
+    const m = document.createElement('div'); m.className = 'modal'; document.body.appendChild(m); const fechar = () => m.remove();
+    const p = () => ({ nome: F.nome, cpf: ($('#te-c') || {}).value || cpf });
+    m.innerHTML = `<div class="sheet"><h2 style="margin:0 0 4px">Como a empresa usa os seus dados</h2><p class="note" style="margin:0 0 8px">Leia e assine. É o termo da lei de proteção de dados (LGPD).</p>
+      ${cpf ? '' : '<label for="te-c">Seu CPF</label><input id="te-c" inputmode="numeric" maxlength="14" autocomplete="off" style="width:100%;margin-bottom:8px">'}
+      <div id="te-t" tabindex="0" style="max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:12px;background:#fafbfc"></div>
+      <label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0;color:var(--ink)"><input type="checkbox" id="te-k" style="width:20px;height:20px;flex:none"> <span>Li e entendi este termo.</span></label>
+      <p class="note" style="margin:0 0 4px">Assine com o dedo ou com o mouse:</p><div id="te-p"></div>
+      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn primary" id="te-g" type="button">Assinar</button><button class="btn ghost" id="te-d" type="button">Fazer depois</button></div></div>`;
+    const ver = () => { $('#te-t').innerHTML = TERMO.html(TERMO.texto(p())); }; ver(); if ($('#te-c')) $('#te-c').oninput = ver; const pd = TERMO.quadro($('#te-p')); $('#te-d').onclick = fechar;
+    $('#te-g').onclick = async () => { if (p().cpf.replace(/\D/g, '').length !== 11) return toast('Digite o seu CPF.', 'bad'); if (!$('#te-k').checked) return toast('Marque que leu e entendeu o termo.', 'bad'); if (pd.vazio()) return toast('Faça a sua assinatura no quadro.', 'bad'); const b = $('#te-g'); b.disabled = true;
+      try { if (!navigator.onLine) throw 0; await db.doc(id).set(Object.assign(await TERMO.registro(p(), pd.img()), { funcionarioId: '', uid: F.uid, portal: 'equipe', ts: db.agora() })); el.hidden = true; fechar(); toast('Termo assinado. Obrigado!', 'ok'); } catch (e) { b.disabled = false; toast('Não foi possível salvar. Verifique a internet e tente de novo.', 'bad'); } };
+  };
+  $('#p-termogo').onclick = abrir; const k = 'termoPedido_' + F.uid, hj = new Date().toDateString(); try { if (localStorage.getItem(k) === hj) return; localStorage.setItem(k, hj); } catch (e) {} abrir();
+}
 function renderPush() {
   const F = window.__FB || {}, el = $('#p-push'); if (!el || !F.pushStatus) return; const st = F.pushStatus();
   if (st === 'sem-suporte') { el.hidden = true; return; } el.hidden = false;
@@ -409,7 +432,7 @@ function renderUsers() {
     if (/^data:image\/(png|jpeg);base64,/.test(str(e.logo))) { const l = $('header .logo'); l.classList.add('img'); l.innerHTML = `<img src="${e.logo}" alt="Logo">`; } }, () => {});
   db.collection('funcionarios').limit(1).get().then(() => { const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; }, () => {});
   db.collection('areas').onSnapshot(q => { AREAS = q.docs.map(x => Object.assign({ id: x.id }, x.data())).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')); renderUsers(); }, () => {});
-  renderMods(); renderUsers(); renderPush();
+  renderMods(); renderUsers(); renderPush(); pedirTermo(db);
   window.addEventListener('fb-users', renderUsers);
   /* aviso de de acordo pendente: certificados em que o usuário é instrutor, RT ou TST e ainda não deu o de acordo */
   const F = window.__FB || {};
