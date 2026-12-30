@@ -3,7 +3,7 @@ import { FIREBASE_CONFIG, VAPID_KEY } from '../firebase-config.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, updatePassword, setPersistence, browserLocalPersistence, EmailAuthProvider, reauthenticateWithCredential } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 let SENHA_ATUAL = '';
-import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, where, increment, writeBatch, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, getDocsFromServer, where, increment, writeBatch, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const app = initializeApp(FIREBASE_CONFIG, 'aluno');
 const auth = getAuth(app);
@@ -21,6 +21,8 @@ const inicial = (cpf, s) => { const c = String(cpf || '').replace(/\D/g, ''), d 
 const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (_) { return ''; } }, lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} }, lsDel = k => { try { localStorage.removeItem(k); } catch (_) {} };
 /* espera o service worker desta pasta ficar ativo (o "ready" do navegador pode devolver o do portal) */
 const pronto = reg => new Promise(ok => { if (reg.active) return ok(); const w = reg.installing || reg.waiting; if (!w) return ok(); w.addEventListener('statechange', () => { if (w.state === 'activated') ok(); }); setTimeout(ok, 8000); });
+/* só grava e confere com a própria pessoa logada */
+const doDono = uid => { if (!auth.currentUser || auth.currentUser.uid !== uid) throw { code: 'unauthenticated' }; };
 const chaveDe = m => String(m || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
 
 window.API = {
@@ -71,7 +73,10 @@ window.API = {
   somarTempo: (id, seg) => updateDoc(doc(fs, 'matriculas/' + id), { tempo: increment(seg) }),
   /* EPI entregue (col 'entregas') e ferramenta retirada (col 'cautelas') para assinar a distância: só os da própria pessoa. A assinatura vale para todos os itens mostrados, numa gravação só; a hora que vale é a do servidor (assinadoTs) */
   paraAssinar: async (col, fid) => (await lista(query(collection(fs, col), where('funcionarioId', '==', fid), where('assinModo', '==', 'distancia')))).filter(e => e.assinStatus === 'pendente'),
-  assinarItens: (col, ids, img, uid) => { const b = writeBatch(fs), em = new Date().toISOString();
+  /* como está cada item agora, direto do banco (nunca da memória do aparelho): { id: registro ou nada } */
+  situacaoItens: async (col, fid, ids, uid) => { doDono(uid); const o = {}; (await getDocsFromServer(query(collection(fs, col), where('funcionarioId', '==', fid), where('assinModo', '==', 'distancia')))).docs.forEach(d => { if (ids.includes(d.id)) o[d.id] = d.data(); }); return o; },
+  /* quando = hora em que a pessoa assinou, no relógio do aparelho (pode ser bem antes de chegar aqui, se ela estava sem internet) */
+  assinarItens: async (col, ids, img, uid, quando) => { doDono(uid); const b = writeBatch(fs), em = quando || new Date().toISOString();
     ids.forEach(id => b.update(doc(fs, col + '/' + id), { assinStatus: 'assinada', [col === 'cautelas' ? 'assinaturaRetirada' : 'assinatura']: img, assinadoEm: em, assinadoTs: serverTimestamp(), assinReg: { forma: 'celular', uid, ua: navigator.userAgent.slice(0, 200) }, _upd: serverTimestamp() })); return b.commit(); },
   /* lembretes neste aparelho: 'ativo' · 'inativo' (dá para ligar) · 'bloqueado' · 'instalar' (iPhone fora da tela de início) · 'sem' */
   avisos() {

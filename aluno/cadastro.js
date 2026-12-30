@@ -52,7 +52,7 @@ async function trilha(primeira) {
 }
 const passo = o => o && o.passo ? `<p class="note" style="margin:8px 0 0">${o.passo}</p>` : '';
 /* no obrigatório, em vez de "Fazer depois" fica o "Sair" (celular emprestado ou de outra pessoa) */
-const btDepois = (id, o) => `<button class="link" id="${id}" type="button">${o.obr ? 'Sair do app' : 'Fazer depois'}</button>`, ligaDepois = (id, o, fim) => { $('#' + id).onclick = o.obr ? () => API.sair() : fim; };
+const btDepois = (id, o) => `<button class="link" id="${id}" type="button">${o.obr ? 'Sair do app' : 'Fazer depois'}</button>`, ligaDepois = (id, o, fim) => { $('#' + id).onclick = o.obr ? () => sairApp() : fim; };
 /* gravação com limite de tempo: sem internet o Firebase espera para sempre */
 const comLimite = p => Promise.race([p, new Promise((_, j) => setTimeout(() => j(new Error('tempo')), 25000))]);
 /* não salvou: avisa e, na segunda vez, deixa entrar agora; o app pede de novo na próxima vez que abrir */

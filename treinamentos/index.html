@@ -376,6 +376,8 @@ const ymd = d => d.getFullYear() + '-' + z2(d.getMonth() + 1) + '-' + z2(d.getDa
 const todayStr = () => ymd(new Date());
 const addDays = (n, base) => { const d = base ? new Date(base + 'T12:00:00') : new Date(); d.setDate(d.getDate() + n); return ymd(d); };
 const daysBetween = (a, b) => Math.round((new Date(str(b).slice(0, 10) + 'T12:00:00') - new Date(str(a).slice(0, 10) + 'T12:00:00')) / 86400000);
+/* assinatura feita sem internet: quando chegou ao banco, só se foi bem depois de a pessoa assinar */
+const chegouEm = x => { const t = x && x.assinadoTs, ms = !t ? 0 : typeof t.toMillis === 'function' ? t.toMillis() : t.seconds ? t.seconds * 1000 : Date.parse(t) || 0; return ms && x.assinadoEm && (x.assinReg || {}).forma === 'celular' && ms - Date.parse(x.assinadoEm) > 10 * 60e3 ? fmtDT(new Date(ms).toISOString()) : ''; };
 const fmtDT = iso => { if (!iso) return '—'; const d = new Date(iso); if (isNaN(d)) return '—'; return z2(d.getDate()) + '/' + z2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + z2(d.getHours()) + ':' + z2(d.getMinutes()); };
 const fmtD = s => { if (!s || typeof s !== 'string') return '—'; const p = s.slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : '—'; };
 const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
@@ -821,7 +823,7 @@ function cauInfo(c) {
     ${c.area ? `<dt>Área</dt><dd>${esc(c.area)}</dd>` : ''}<dt>Retirada</dt><dd>${fmtDT(c.retiradaEm)}</dd><dt>Previsão</dt><dd>${fmtD(c.previsaoDevolucao)}</dd>
     ${c.os ? `<dt>OS / local</dt><dd>${esc(c.os)}</dd>` : ''}${c.obs ? `<dt>Obs.</dt><dd>${esc(c.obs)}</dd>` : ''}${c.encerradaEm ? `<dt>Encerrada</dt><dd>${fmtDT(c.encerradaEm)}</dd>` : ''}
     <dt>Registrado por</dt><dd><span data-uname="${esc(c.responsavelRetirada)}">${c.demo ? 'Simulação' : '—'}</span></dd></dl>
-    ${c.assinStatus === 'pendente' ? '<p class="note" style="margin-bottom:0"><span class="badge b-warn">Falta assinar a retirada</span> Vai assinar pelo celular.</p>' : c.assinStatus === 'dispensada' ? '<p class="note" style="margin-bottom:0">Devolvida antes de assinar a retirada.</p>' : ''}${safeImg(c.assinaturaRetirada) ? `<label>Assinatura na retirada${c.assinModo === 'distancia' && c.assinadoEm ? ` · ${(c.assinReg || {}).forma === 'celular' ? 'pelo celular' : 'no balcão'} em ${fmtDT(c.assinadoEm)}` : ''}</label><img class="sigimg" alt="Assinatura" src="${safeImg(c.assinaturaRetirada)}">` : ''}</div>`;
+    ${c.assinStatus === 'pendente' ? '<p class="note" style="margin-bottom:0"><span class="badge b-warn">Falta assinar a retirada</span> Vai assinar pelo celular.</p>' : c.assinStatus === 'dispensada' ? '<p class="note" style="margin-bottom:0">Devolvida antes de assinar a retirada.</p>' : ''}${safeImg(c.assinaturaRetirada) ? `<label>Assinatura na retirada${c.assinModo === 'distancia' && c.assinadoEm ? ` · ${(c.assinReg || {}).forma === 'celular' ? 'pelo celular' : 'no balcão'} em ${fmtDT(c.assinadoEm)}${chegouEm(c) ? ' (sem internet; chegou em ' + chegouEm(c) + ')' : ''}` : ''}</label><img class="sigimg" alt="Assinatura" src="${safeImg(c.assinaturaRetirada)}">` : ''}</div>`;
 }
 async function fillNames() {
   const els = $$('#sheet [data-uname]'); const ids = [...new Set(els.map(e => e.dataset.uname).filter(Boolean))];
@@ -1641,7 +1643,7 @@ function openFunc(id) {
   const ue = $('#uf-etq'); if (ue) ue.onclick = () => gerarEtiquetas('fun', [f], 'cracha_' + norm(f.nome).replace(/[^a-z0-9]+/g, '_') + '.pdf');
   const del = $('#uf-del'); if (del) armDelete(del, () => db.doc('funcionarios/' + f.id).delete());
   const csv = $('#uf-csv'); if (csv) csv.onclick = () => saveCSV('ficha_epi_' + norm(f.nome).replace(/[^a-z0-9]+/g, '_') + '.csv',
-    [['Funcionário', 'Matrícula', 'Função', 'Data', 'EPI', 'CA', 'Validade CA', 'Qtd', 'Tamanho', 'Motivo', 'Próxima troca', 'Custo unit.', 'Assinou em']].concat(ficha.map(e => [e.funcionarioNome, e.matricula, e.funcao, fmtDT(e.data), e.epiNome, e.ca, fmtD(e.validadeCA), num(e.qtd), e.tamanho, MOT[e.motivo] || e.motivo, fmtD(e.proximaTroca), String(num(e.custo)).replace('.', ','), e.assinStatus === 'pendente' ? 'Falta assinar' : e.assinadoEm ? fmtDT(e.assinadoEm) : ''])));
+    [['Funcionário', 'Matrícula', 'Função', 'Data', 'EPI', 'CA', 'Validade CA', 'Qtd', 'Tamanho', 'Motivo', 'Próxima troca', 'Custo unit.', 'Assinou em', 'Chegou ao app em']].concat(ficha.map(e => [e.funcionarioNome, e.matricula, e.funcao, fmtDT(e.data), e.epiNome, e.ca, fmtD(e.validadeCA), num(e.qtd), e.tamanho, MOT[e.motivo] || e.motivo, fmtD(e.proximaTroca), String(num(e.custo)).replace('.', ','), e.assinStatus === 'pendente' ? 'Falta assinar' : e.assinadoEm ? fmtDT(e.assinadoEm) : '', chegouEm(e)])));
 }
 async function saveFunc(f) {
   if (!guardWrite()) return;
