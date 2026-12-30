@@ -74,6 +74,8 @@ if (window.API) iniciar(); else window.addEventListener('api-pronta', iniciar, {
 
 /* ---------- dados ---------- */
 async function carregar(depois) {
+  /* logo depois de uma publicação, a página guardada no celular pode ainda não trazer o cadastro.js: abre de novo uma vez */
+  if (typeof lerCadastro !== 'function') { let ja = ''; try { ja = sessionStorage.getItem('reabriu'); sessionStorage.setItem('reabriu', '1'); } catch (_) { ja = '1'; } if (!ja) return location.reload(); }
   app.innerHTML = '<div class="empty">Carregando…</div>';
   try {
     const fid = A.perfil.funcionarioId;
@@ -82,10 +84,8 @@ async function carregar(depois) {
     for (const m of mats) if (!A.cursos[m.cursoId]) A.cursos[m.cursoId] = await API.curso(m.cursoId);
     if (A.emp.nome) $('#emp').textContent = A.emp.nome;
     if (/^data:image\/(png|jpeg);base64,/.test(str(A.emp.logo))) { const l = $('#logo'); l.classList.add('img'); l.innerHTML = `<img src="${A.emp.logo}" alt="Logo">`; }
-    /* pede a foto a todos os ativos, também a quem já tem uma antiga (quem está em admissão já manda a selfie no link da contratação).
-       Quem criou a senha antes vê o pedido uma vez neste aparelho; depois fica só o aviso no início. */
-    if (A.semFoto === undefined) { A.semFoto = A.f.ativo !== false && A.f.id ? await API.pedeFoto(fid) || '' : ''; const nova = A.pedirFoto, k = 'fotoPedida_' + A.uid; let ja = false; try { ja = !!localStorage.getItem(k); localStorage.setItem(k, '1'); } catch (_) {}
-      if (A.semFoto && (nova || !ja)) return telaFoto(nova); }
+    /* o que falta no cadastro (cadastro.js). A foto é pedida a todos os ativos, também a quem já tem uma antiga (quem está em admissão já manda a selfie no link da contratação) */
+    if (A.semFoto === undefined) { const ft = A.f.ativo !== false && A.f.id ? API.pedeFoto(fid) : ''; await lerCadastro(fid); A.semFoto = await ft || ''; const nova = A.pedirFoto; A.pedirFoto = false; if (!depois) return trilha(nova); }
     (depois || home)();
   } catch (e) { app.innerHTML = `<div class="card"><p>Não foi possível carregar: ${esc(API.errPt ? API.errPt(e) : e.message)}</p><button class="btn primary" onclick="location.reload()">Tentar de novo</button></div>`; }
 }
@@ -109,15 +109,16 @@ function home() {
   const val = r => !r.validade ? '<span class="badge b-mut">Sem validade</span>' : r.validade < hoje() ? `<span class="badge b-bad">Vencido ${fmtD(r.validade)}</span>` : `<span class="badge b-ok">Válido até ${fmtD(r.validade)}</span>`;
   const tAss = treinosParaAssinar();
   app.innerHTML = `<h1>Olá, ${esc(str(A.f.nome || A.perfil.nome).split(' ')[0])}</h1><p class="note" style="margin:0">${esc([A.f.matricula, A.f.funcao].filter(Boolean).join(' · '))}</p>
-    ${A.semFoto ? '<div class="card" style="border-color:var(--warn,#f2a900)"><b>📷 ' + (A.semFoto === 'outra' ? 'Tire outra foto' : 'Falta a sua foto') + '</b><p class="note" style="margin:4px 0 8px">' + (A.semFoto === 'outra' ? 'A que você mandou não serviu. ' : '') + 'Ela vai para o seu cadastro e para a sua etiqueta de bloqueio e, depois, vai servir para o ponto por foto.</p><button class="btn primary" style="margin:4px 0" id="h-foto" type="button">Tirar a foto</button></div>' : ''}
+    ${FALTA.foto() ? '<div class="card" style="border-color:var(--warn,#f2a900)"><b>📷 ' + (A.semFoto === 'outra' ? 'Tire outra foto' : 'Falta a sua foto') + '</b><p class="note" style="margin:4px 0 8px">' + (A.semFoto === 'outra' ? 'A que você mandou não serviu. ' : '') + 'Ela vai para o seu cadastro e para a sua etiqueta de bloqueio e, depois, vai servir para o ponto por foto.</p><button class="btn primary" style="margin:4px 0" id="h-foto" type="button">Tirar a foto</button></div>' : ''}
     ${cartaoAss('e')}${cartaoAss('f')}
+    ${cartaoCadastro()}
     ${tAss.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>✍️ Treinamento para assinar</b><p class="note" style="margin:4px 0 8px">Leia o conteúdo e assine a lista de presença e o certificado.</p>${tAss.map(r => `<button class="btn primary" style="margin:4px 0" data-tr="${esc(r.id)}">${esc(r.norma || r.tipoNome)} · ${fmtD(r.termino)}</button>`).join('')}</div>` : ''}
     ${(() => { const pa = cursos.filter(precisaAssinar); return pa.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>✍️ Certificado para assinar</b><p class="note" style="margin:4px 0 8px">Você concluiu ${pa.length > 1 ? pa.length + ' cursos' : 'um curso'} e falta assinar o certificado.</p>${pa.map(m => `<button class="btn primary" style="margin:4px 0" data-ac="${esc(m.id)}">Assinar · ${esc(cursoInfo(m).c.nome)}</button>`).join('')}</div>` : ''; })()}<h3>Cursos</h3>${cursos.length ? cursos.map(m => { const { c, n, ok } = cursoInfo(m); const st = m.concluidoEm ? (c.pratica && !m.praticaOk ? '<span class="badge b-info">Falta a prática presencial</span>' : !m.assinCert ? '<span class="badge b-warn">Falta assinar o certificado</span>' : '<span class="badge b-ok">Concluído</span>') : m.prazo && m.prazo < hoje() ? `<span class="badge b-bad">Prazo vencido ${fmtD(m.prazo)}</span>` : m.prazo ? `<span class="badge b-warn">Até ${fmtD(m.prazo)}</span>` : '';
       return `<button class="item" data-c="${esc(m.id)}"><div class="ico">🎓</div><div class="main"><div class="t1">${esc(c.nome)}</div><div class="t2">${ok} de ${n} módulo(s) ${st}</div><div class="bar"><i style="width:${n ? Math.round(ok / n * 100) : 0}%"></i></div></div></button>`; }).join('') : '<div class="empty">Nenhum curso liberado para você.</div>'}
     <h3>Padrões e checklists para assinar (${pend.length})</h3>${pend.length ? pend.map(x => `<button class="item" data-p="${esc(x.p.id)}"><div class="ico">${x.p.tipo === 'checklist' ? '✅' : '📄'}</div><div class="main"><div class="t1">${esc(x.p.codigo)} · ${esc(x.p.titulo)}</div><div class="t2">${x.p.tipo === 'checklist' ? 'Checklist · ' : ''}Revisão ${esc(x.p.rev)} ${x.st === 'rev' ? '<span class="badge b-warn">Revisão nova</span>' : x.st === 'recicl' ? '<span class="badge b-warn">Reciclagem</span>' : '<span class="badge b-bad">Pendente</span>'}</div></div></button>`).join('') : '<div class="empty">Nada pendente. 👍</div>'}
     ${P.filter(x => x.st === 'ok').length ? `<h3>Padrões e checklists assinados</h3>${P.filter(x => x.st === 'ok').map(x => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(x.p.codigo)} · ${esc(x.p.titulo)}</div><div class="t2">Revisão ${esc(x.p.rev)} · assinado em ${fmtD(x.r.data)}</div></div><span class="badge b-ok">OK</span></div>`).join('')}` : ''}
-    <h3>Meus treinamentos</h3>${Object.values(ult).length || A.ext.length ? Object.values(ult).map(r => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(r.norma || r.tipoNome)}</div><div class="t2">${esc(r.tipoNome)} · ${fmtD(r.termino)}</div></div>${val(r)}</div>`).join('') + A.ext.map(r => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(r.tipo)}</div><div class="t2">${esc(r.entidade || '')} · ${fmtD(r.termino)}</div></div>${val(r)}</div>`).join('') : '<div class="empty">Nenhum treinamento registrado.</div>'}${cartaoAvisos()}`;
-  ligarCartaoAvisos();
+    <h3>Meus treinamentos</h3>${Object.values(ult).length || A.ext.length ? Object.values(ult).map(r => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(r.norma || r.tipoNome)}</div><div class="t2">${esc(r.tipoNome)} · ${fmtD(r.termino)}</div></div>${val(r)}</div>`).join('') + A.ext.map(r => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(r.tipo)}</div><div class="t2">${esc(r.entidade || '')} · ${fmtD(r.termino)}</div></div>${val(r)}</div>`).join('') : '<div class="empty">Nenhum treinamento registrado.</div>'}${meusDados()}`;
+  ligarCadastro();
   $$('#app [data-ass]').forEach(b => b.onclick = () => abrirAss(b.dataset.ass));
   if ($('#h-foto')) $('#h-foto').onclick = () => telaFoto(false);
   $$('#app [data-c]').forEach(b => b.onclick = () => abrirCurso(b.dataset.c));
@@ -169,34 +170,27 @@ function abrirAss(k) {
 }
 function telaAssOk(k, n) {
   window.scrollTo(0, 0); const T = ASSINA[k], mais = Object.keys(ASSINA).find(x => pendAss(x).length);
-  app.innerHTML = `<div class="card" style="text-align:center;border-color:var(--ok)"><div style="font-size:40px">✅</div><h2 style="margin:4px 0">${T.ok}</h2><p class="note" style="margin:0">${T.qtd(n)} ${k === 'f' ? (n === 1 ? 'assinada' : 'assinadas') : (n === 1 ? 'assinado' : 'assinados')}. Obrigado!</p></div>${mais ? `<button class="btn accent" id="ep-mais" type="button">Falta assinar: ${mais === 'f' ? 'ferramenta' : 'EPI'}</button>` : ''}<button class="btn primary" id="bk" type="button">Ir para o início</button>${cartaoAvisos()}`;
-  $('#bk').onclick = home; if (mais) $('#ep-mais').onclick = () => abrirAss(mais); ligarCartaoAvisos();
+  app.innerHTML = `<div class="card" style="text-align:center;border-color:var(--ok)"><div style="font-size:40px">✅</div><h2 style="margin:4px 0">${T.ok}</h2><p class="note" style="margin:0">${T.qtd(n)} ${k === 'f' ? (n === 1 ? 'assinada' : 'assinadas') : (n === 1 ? 'assinado' : 'assinados')}. Obrigado!</p></div>${mais ? `<button class="btn accent" id="ep-mais" type="button">Falta assinar: ${mais === 'f' ? 'ferramenta' : 'EPI'}</button>` : ''}<button class="btn primary" id="bk" type="button">Ir para o início</button>${cartaoCadastro()}`;
+  $('#bk').onclick = home; if (mais) $('#ep-mais').onclick = () => abrirAss(mais); ligarCadastro();
 }
-/* lembretes no celular: a pessoa liga uma vez; sem isso, o lembrete depende do WhatsApp */
-function cartaoAvisos() {
-  const s = API.avisos ? API.avisos() : 'sem'; if (s === 'inativo') return '<h3>Lembretes</h3><div class="card" id="av"><b>🔔 Receber lembretes neste celular</b><p class="note" style="margin:4px 0 8px">O celular avisa quando tiver EPI ou ferramenta para você assinar.</p><button class="btn ghost" id="av-go" style="margin:0" type="button">Ligar lembretes</button></div>';
-  if (s === 'instalar') return '<h3>Lembretes</h3><div class="card"><b>🔔 Receber lembretes no iPhone</b><p class="note" style="margin:4px 0 0">No Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. Abra por esse ícone, entre de novo e ligue os lembretes.</p></div>';
-  return s === 'bloqueado' ? '<h3>Lembretes</h3><div class="card"><p class="note" style="margin:0">🔔 As notificações deste site estão bloqueadas neste celular. Para receber lembretes, libere nas configurações do navegador.</p></div>' : '';
-}
-function ligarCartaoAvisos() { const b = $('#av-go'); if (!b) return; b.onclick = async () => { b.disabled = true; b.textContent = 'Ligando…'; try { await API.ligarAvisos(); $('#av').innerHTML = '<b>🔔 Lembretes ligados neste celular</b>'; } catch (e) { b.disabled = false; b.textContent = 'Ligar lembretes'; toast((e && e.message) || 'Não foi possível ligar agora.', 'bad'); } }; }
 /* lembrete tocado com o portal já aberto: o endereço só muda no # e a página não recarrega */
 window.addEventListener('hashchange', () => { const m = /^#([ef])=/.exec(location.hash); if (!m) return; try { history.replaceState(null, '', location.pathname + location.search); sessionStorage.setItem('abrirTrein', m[1] + ':1'); } catch (_) {} if (A.uid && gate.hidden) carregar(); });
 
 /* ---------- foto da pessoa: serve para o cadastro, a etiqueta e, depois, o ponto por foto. Câmera da frente; o app escolhe o quadro mais nítido, confere (rosto.js) e recusa foto escura,
-   tremida, sem rosto, de lado, cortada ou com mais gente. Depois de 3 recusas dá para enviar assim mesmo (quem revisa decide). Se a câmera falhar ou a pessoa deixar para depois, segue para os cursos. ---------- */
+   tremida, sem rosto, de lado, cortada ou com mais gente. Depois de 3 recusas dá para enviar assim mesmo (quem revisa decide). Obrigatória para usar o portal (cadastro.js); se a câmera falhar, a tela explica e o RH pode liberar a pessoa. ---------- */
 const RUIM = { escura: 'A foto ficou escura. Vá para um lugar mais claro, com a luz de frente para você.', clara: 'A foto ficou clara demais. Saia do sol forte ou da frente da lâmpada.', tremida: 'A foto ficou tremida ou embaçada. Limpe a lente, segure firme e tire outra.',
   sem: 'Não encontrei o seu rosto. Fique de frente, sem capacete, boné, óculos escuros ou máscara.', outros: 'Apareceu mais de uma pessoa. Tire a foto sozinho.', cortado: 'O seu rosto saiu cortado. Afaste um pouco e deixe o rosto inteiro dentro do desenho.', longe: 'O rosto ficou longe. Chegue mais perto.', lado: 'O rosto ficou virado. Olhe de frente para a câmera, com a cabeça reta.' };
-function telaFoto(primeira) {
+function telaFoto(primeira, fim, o = {}) {
   let st = null, foto = '', ruins = 0, vez = 0; const parar = () => { if (st) st.getTracks().forEach(t => t.stop()); st = null; };
-  const sair = () => { vez++; parar(); document.removeEventListener('visibilitychange', volta); gate.hidden = true; home(); };
+  const fechar = () => { vez++; parar(); document.removeEventListener('visibilitychange', volta); }, sair = () => { fechar(); gate.hidden = true; (fim || home)(); };
   const volta = () => { if (document.visibilityState === 'hidden') parar(); else if (!foto && !gate.hidden) camera(); };
-  showGate(`<h1>${primeira ? 'Agora, a sua foto' : 'A sua foto'}</h1><p class="gsub">${A.semFoto === 'outra' ? 'A foto que você mandou não serviu. Tire outra, por favor. ' : ''}Ela vai para o seu cadastro e para a sua etiqueta de bloqueio e, depois, vai servir para o <b>ponto por foto</b>. Capriche!</p>
+  showGate(`${passo(o)}<h1>${primeira ? 'Agora, a sua foto' : 'A sua foto'}</h1><p class="gsub">${A.semFoto === 'outra' ? 'A foto que você mandou não serviu. Tire outra, por favor. ' : ''}Ela vai para o seu cadastro e para a sua etiqueta de bloqueio e, depois, vai servir para o <b>ponto por foto</b>. Capriche!</p>
     <div class="fbox" id="fq"><video id="fv" playsinline muted autoplay></video><img id="fi" alt="Sua foto" hidden><i class="foval" id="fo"></i></div>
     <p class="note" id="fd" style="margin:8px 0 0">Encha o desenho com o rosto, de frente, em lugar claro, sem capacete, boné, óculos escuros ou máscara.</p>
     <p class="msg"></p><button class="btn primary" id="fb" type="button" disabled>Tirar foto</button>
     <label class="btn ghost" id="fl" hidden>Abrir a câmera do celular<input id="fa" type="file" accept="image/*" capture="user" hidden></label>
     <button class="btn accent" id="fu" type="button" hidden>Usar esta foto</button><button class="btn ghost" id="fr" type="button" hidden>Tirar outra</button>
-    <button class="link" id="fp" type="button">Fazer depois</button>`);
+    ${o.obr ? '<button class="link" id="fx" type="button">Não consigo tirar a foto</button><br>' : ''}${btDepois('fp', o)}`);
   const v = $('#fv'); const ver = (id, on) => { $(id).hidden = !on; }; if (window.ROSTO) ROSTO.carregar();
   const modo = (tem, ruim) => { ver('#fv', !tem); ver('#fo', !tem); ver('#fi', tem); ver('#fu', tem && (!ruim || ruins >= 3)); $('#fu').textContent = ruim ? 'Enviar assim mesmo' : 'Usar esta foto'; $('#fu').className = 'btn ' + (ruim ? 'ghost' : 'accent'); ver('#fr', tem); $('#fr').className = 'btn ' + (ruim ? 'primary' : 'ghost'); ver('#fb', !tem && !!st); ver('#fl', !tem && !st); ver('#fd', !tem); };
   async function camera() {
@@ -204,7 +198,7 @@ function telaFoto(primeira) {
       const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1440 }, height: { ideal: 1440 } }, audio: false });
       if (gate.hidden || !v.isConnected) { s.getTracks().forEach(t => t.stop()); return; }
       st = s; v.srcObject = st; await v.play().catch(() => {}); ver('#fq', true); modo(false); $('#fb').disabled = false; gmsg('');
-    } catch (e) { parar(); ver('#fq', false); modo(false); gmsg('A câmera não abriu aqui. Toque em “Abrir a câmera do celular” ou deixe para depois.', true); }
+    } catch (e) { parar(); ver('#fq', false); modo(false); gmsg('A câmera não abriu aqui. Toque em “Abrir a câmera do celular”' + (o.obr ? '. Se não der, toque em “Não consigo tirar a foto”.' : ' ou deixe para depois.'), true); }
   }
   const quadro = (o, w, h) => { const k = Math.min(1, 1600 / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(o, 0, 0, c.width, c.height); return c; };
   /* corta em volta do rosto (o rosto ocupa quase metade da largura), no formato 4x5 da etiqueta; até 720x900 e menos de 200 mil caracteres, que é o limite do banco */
@@ -225,8 +219,9 @@ function telaFoto(primeira) {
     try { const i = await new Promise((ok, er) => { const m = new Image(); m.onload = () => ok(m); m.onerror = er; m.src = u; }); await conferir(quadro(i, i.naturalWidth, i.naturalHeight)); } catch (_) { foto = ''; modo(false); gmsg('Não consegui abrir esta imagem. Tente tirar outra.', true); } finally { URL.revokeObjectURL(u); if ($('#fa')) $('#fa').value = ''; } };
   $('#fr').onclick = () => { foto = ''; camera(); };
   $('#fu').onclick = async () => { const b = $('#fu'); b.disabled = true; gmsg('Enviando…'); const lim = new Promise((_, j) => setTimeout(() => j(0), 40000));
-    try { await Promise.race([API.salvarFoto(A.f.id, foto), lim]); A.semFoto = ''; sair(); toast('Foto enviada. Obrigado!', 'ok'); } catch (_) { b.disabled = false; gmsg('Não foi possível enviar agora. Tente de novo ou deixe para depois.', true); } };
-  $('#fp').onclick = sair; document.addEventListener('visibilitychange', volta); camera();
+    try { await Promise.race([API.salvarFoto(A.f.id, foto), lim]); A.semFoto = ''; sair(); toast('Foto enviada. Obrigado!', 'ok'); } catch (_) { b.disabled = false; naoSalvou('foto', o, sair); } };
+  if ($('#fx')) $('#fx').onclick = () => { fechar(); telaAjuda('foto', () => telaFoto(primeira, fim, o), fim); };
+  $('#fp').onclick = o.obr ? () => { fechar(); API.sair(); } : sair; document.addEventListener('visibilitychange', volta); camera();
 }
 
 /* ---------- tempo de estudo (conta só com a tela aberta e visível) ---------- */

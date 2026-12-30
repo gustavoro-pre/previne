@@ -51,6 +51,13 @@ window.API = {
      'falta' = ainda não tirou · 'outra' = pediram outra · '' = já mandou · null = não deu para saber (sem internet ou sem permissão): o portal segue sem pedir */
   async pedeFoto(fid) { try { const c = await um('cart_nova/' + fid); return !c ? 'falta' : c.situacao === 'recusada' ? 'outra' : ''; } catch (e) { return null; } },
   salvarFoto: (fid, foto) => setDoc(doc(fs, 'cart_nova/' + fid), { foto, situacao: 'nova', em: new Date().toISOString() }),
+  /* cadastro do próprio funcionário. entradaInfo: o que a empresa já sabia (só para preencher a tela). null = não deu para saber (sem internet ou regras antigas): o portal segue sem pedir */
+  entradaInfo: fid => um('entrada_info/' + fid).then(x => x || {}, () => null),
+  termoMeu: (fid, v) => um('termos_lgpd/' + fid + '_v' + v).then(x => x || {}, () => null),
+  /* itens que o RH liberou para quem não tem e-mail, celular ou câmera */
+  liberado: fid => um('cad_libera/' + fid).then(x => x || {}, () => null),
+  assinarTermo: (fid, uid, r) => setDoc(doc(fs, 'termos_lgpd/' + fid + '_v' + r.versao), Object.assign({}, r, { funcionarioId: fid, uid, portal: 'aluno', ts: serverTimestamp() })),
+  salvarContato: (fid, email, telefone) => updateDoc(doc(fs, 'funcionarios/' + fid), Object.assign(email ? { email, 'contato.emailEm': serverTimestamp() } : {}, telefone ? { telefone, 'contato.telEm': serverTimestamp() } : {}, { _upd: serverTimestamp() })),
   empresa: () => um('config/empresa').catch(() => null),
   matriculas: fid => lista(query(collection(fs, 'matriculas'), where('funcionarioId', '==', fid))),
   curso: id => um('cursos/' + id),
@@ -72,7 +79,7 @@ window.API = {
     if (Notification.permission === 'denied') return 'bloqueado';
     return Notification.permission === 'granted' && lsGet('avisoTok') && auth.currentUser && lsGet('avisoUid') === auth.currentUser.uid ? 'ativo' : 'inativo';
   },
-  /* nome vazio de propósito: tools/push.mjs procura pelo nome quem recebe os avisos da equipe, e este aparelho é do portal do aluno */
+  /* sem o nome: push.mjs acha quem dá de acordo pelo nome, e esse aviso é só do portal da equipe */
   async ligarAvisos() {
     if (await Notification.requestPermission() !== 'granted') throw { message: 'O celular não deixou ligar os lembretes. Libere as notificações deste site e tente de novo.' };
     const { getMessaging, getToken, isSupported } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js');
