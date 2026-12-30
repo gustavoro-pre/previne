@@ -189,6 +189,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
   <div class="kpis" id="kpis"></div>
   <div id="p-tr-wrap"><h3>Treinamentos vencidos ou vencendo (60 dias)</h3><div id="p-tr" class="list"></div></div>
   <div id="p-sep-wrap" class="hidden"><h3>Separar EPI · funcionários em mobilização</h3><p class="note" style="margin-top:0">Lista gerada pela Admissão com o kit de cada função. Marque o que já separou e o que está faltando. Quem tem ASO apto (liberado) aparece primeiro.</p><div id="p-sep-res" class="note" style="margin:0 0 6px"></div><div class="actions" style="margin:0 0 8px;justify-content:flex-start"><button class="btn sm ghost" id="sep-lista" type="button">Lista para o almoxarifado separar</button><button class="btn sm ghost" id="sep-resumo" type="button">Resumo por EPI e tamanho</button><button class="btn sm primary" id="sep-compra" type="button">Lista para comprar o que falta</button></div><div class="actions" style="margin:0 0 8px;justify-content:flex-start;align-items:center"><label for="sep-f" style="margin:0">Funcionário</label><select id="sep-f" style="max-width:340px"><option value="">Todos</option></select><button class="btn sm ghost" id="sep-um" type="button" disabled>Baixar lista do funcionário</button></div><div id="p-sep" class="list"></div></div>
+  <div id="p-ass-wrap" class="hidden"><div class="head" style="margin:22px 0 8px"><h3 style="margin:0;margin-right:auto">EPI entregue sem assinatura</h3><button class="btn sm ghost" id="ass-exp" type="button">Exportar lista</button></div><p class="note" style="margin-top:0" id="p-ass-res"></p><div id="p-ass" class="list"></div></div>
   <div id="p-aut-wrap"><h3>Autorizações de EPI pendentes</h3><div id="p-aut" class="list"></div></div>
   <h3>Cautelas de ferramentas em atraso</h3>
   <div id="p-atraso" class="list"></div>
@@ -261,8 +262,10 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
   </div>
   <div class="card">
     <span class="lbl">3. Assinatura do funcionário</span>
-    <p class="termo" id="e-termo"></p>
-    <div class="padwrap"><canvas id="padE"></canvas><span class="padhint">Assine aqui com o dedo</span><button class="link" id="padE-clear" type="button">Limpar</button></div>
+    <div class="seg" id="e-modo" role="group" aria-label="Como o funcionário vai assinar"><button type="button" data-modo="aqui" class="on" aria-pressed="true">Assina aqui agora</button><button type="button" data-modo="distancia" aria-pressed="false">Assina pelo celular dele</button></div>
+    <div id="e-aqui"><p class="termo" id="e-termo"></p>
+    <div class="padwrap"><canvas id="padE"></canvas><span class="padhint">Assine aqui com o dedo</span><button class="link" id="padE-clear" type="button">Limpar</button></div></div>
+    <div id="e-dist" hidden><p class="termo" style="margin-bottom:0">A entrega fica registrada agora, com baixa no estoque e a próxima troca contada a partir de hoje. O funcionário confere os itens e assina no Portal do Aluno. Até lá, o nome dele fica em <b>EPI entregue sem assinatura</b>, no Painel.</p><p class="note" id="e-dist-av" style="margin-bottom:0"></p></div>
   </div>
   <button class="btn primary big" id="e-submit" type="button">Registrar entrega de EPI</button>
 </section>
@@ -428,7 +431,7 @@ const S = { sep: [], areas: [], est: [], transf: [], ferr: [], func: [], epis: [
 const abertas = () => S.caut.filter(c => c.status === 'aberta');
 let db = null, user = null;
 const R = { func: null, itens: [] };
-const E = { func: null, itens: [], est: null };
+const E = { func: null, itens: [], est: null, modo: 'aqui' };
 let fFilter = 'todas', uFilter = 'ativos', sub = 'ferramentas';
 const allReady = () => Object.values(S.ready).every(Boolean);
 
@@ -633,7 +636,7 @@ function renderSep() {
   });
 }
 function renderPainel() {
-  renderSep();
+  renderSep(); renderAssinar();
   const F = S.ferr.filter(f => f.status !== 'baixada');
   const valor = F.filter(f => f.status !== 'extraviada').reduce((a, f) => a + num(f.valor), 0);
   const late = abertas().filter(isLate).sort((a, b) => str(a.previsaoDevolucao).localeCompare(str(b.previsaoDevolucao)));
@@ -989,7 +992,7 @@ function renderEpiTop() {
   const q = norm($('#e-q').value);
   $('#e-res').innerHTML = !q ? '' : (S.epis.filter(p => !E.itens.some(i => i.epiId === p.id) && norm([p.nome, p.ca, p.categoria].join(' ')).includes(q)).slice(0, 8).map(p =>
     `<button class="res" data-adde="${esc(p.id)}"><span><b>${esc(p.nome)}</b> <span class="note">${p.semCA ? 'Sem CA' : 'CA ' + esc(p.ca || '—')} · ${esc(estNome(E.est))}: ${saldo(p, E.est)}</span></span>${caState(p) === 'vencido' ? '<span class="badge b-bad">CA vencido</span>' : epiBloqueio(p, f) ? '<span class="badge b-warn">Fora da lista · exige autorização +</span>' : exigeAut(p) ? '<span class="badge b-warn">Exige autorização +</span>' : '<span class="badge b-ok">Adicionar +</span>'}</button>`).join('') || `<div class="note">Nenhum EPI encontrado.</div>`);
-  $('#e-termo').textContent = `Declaro que recebi ${f ? '(' + (f.nome || '') + ') ' : ''}gratuitamente os EPIs listados acima, em perfeito estado, e que fui orientado sobre seu uso correto, guarda, conservação e higienização, conforme a NR-6. Comprometo-me a usá-los apenas para a finalidade a que se destinam e a comunicar qualquer alteração que os torne impróprios para uso.`;
+  $('#e-termo').textContent = TERMO_EPI(f && f.nome); avisoDist();
   $('#e-submit').disabled = S.canWrite === false;
 }
 function renderEpiItens() {
@@ -1049,22 +1052,94 @@ $('#e-submit').onclick = async () => {
       else { const a = autDisponivel(f.id, p.id); if (!a) return toast(`${p.nome} exige autorização da gerência${fora ? ' (fora da lista da função)' : ''}. Toque em "Solicitar autorização".`, 'bad'); auts[p.id] = { autorizacaoId: a.id, autorizadoPor: (decisaoDe(a.id) || {}).por || '', autorizacaoTipo: 'solicitacao', excecaoFuncao: fora }; }
     }
   }
-  if (padE.isEmpty()) return toast('Falta a assinatura do funcionário.', 'bad');
+  const dist = E.modo === 'distancia';
+  if (dist && !acessoEpi(f)) return toast(`${str(f.nome).split(' ')[0]} ainda não tem acesso ao Portal do Aluno. Colha a assinatura aqui ou peça o acesso ao RH.`, 'bad');
+  if (!dist && padE.isEmpty()) return toast('Falta a assinatura do funcionário.', 'bad');
   const btn = $('#e-submit'); btn.disabled = true; btn.textContent = 'Registrando…';
   try {
-    const now = new Date().toISOString(); const sig = padE.toData(); const numero = genNum('E');
+    const now = new Date().toISOString(); const nItens = E.itens.length; const sig = dist ? '' : padE.toData(); const numero = genNum('E');
     for (const it of E.itens) {
       const p = S.epis.find(x => x.id === it.epiId);
       await db.collection('entregas').doc().set({ numero, data: now, funcionarioId: f.id, funcionarioNome: str(f.nome), matricula: str(f.matricula), funcao: str(f.funcao), area: str(f.area),
         epiId: p.id, epiNome: str(p.nome), ca: str(p.ca), validadeCA: str(p.validadeCA), categoria: str(p.categoria), qtd: num(it.qtd), tamanho: str(it.tam).trim(), motivo: it.motivo,
-        custo: num(p.custo), proximaTroca: num(p.vidaUtilDias) ? addDays(num(p.vidaUtilDias)) : '', assinatura: sig, responsavel: S.uid || '', estoqueId: E.est || '', estoqueNome: estNome(E.est), ...(auts[p.id] || {}) });
+        custo: num(p.custo), proximaTroca: num(p.vidaUtilDias) ? addDays(num(p.vidaUtilDias)) : '', assinatura: sig, assinModo: dist ? 'distancia' : 'presencial', assinStatus: dist ? 'pendente' : 'assinada', assinadoEm: dist ? '' : now, responsavel: S.uid || '', estoqueId: E.est || '', estoqueNome: estNome(E.est), ...(auts[p.id] || {}) });
       try { await db.doc('epis/' + p.id).update(E.est ? { saldos: Object.assign({}, p.saldos || {}, { [E.est]: Math.max(0, saldo(p, E.est) - num(it.qtd)) }) } : { estoque: Math.max(0, num(p.estoque) - num(it.qtd)) }); } catch (e) { console.warn(e); }
     }
-    toast(`Entrega registrada (${E.itens.length} item(ns)).`, 'ok');
-    E.func = null; E.itens = []; $('#e-func-q').value = ''; padE.clear(); renderEpiTop(); renderEpiItens();
+    toast(`Entrega registrada (${E.itens.length} item(ns)).${dist ? ' Falta a assinatura.' : ''}`, 'ok');
+    E.func = null; E.itens = []; $('#e-func-q').value = ''; padE.clear(); modoEntrega('aqui'); renderEpiTop(); renderEpiItens();
+    if (dist) abrirLinkEpi(f, numero, nItens);
   } catch (e) { handleErr(e); }
-  finally { btn.disabled = S.canWrite === false; btn.textContent = 'Registrar entrega de EPI'; }
+  finally { btn.disabled = S.canWrite === false; btn.textContent = txtEntrega(); }
 };
+
+/* ================= assinatura de EPI a distância =================
+   A entrega nasce com assinStatus 'pendente' (o EPI já saiu: estoque e próxima troca contam da entrega). A pessoa assina no Portal do Aluno (#e=1) ou, se aparecer no balcão, aqui.
+   data = quando recebeu · assinadoEm = quando assinou. As regras do Firestore deixam a pessoa gravar só a própria assinatura, uma vez, e depois disso ninguém altera o registro.
+   O lembrete diário (e-mail e aviso no celular) sai de tools/assinar-lembrete.mjs (avisoEm, avisoVia); o botão WhatsApp daqui marca lembEm. */
+const txtEntrega = () => E.modo === 'distancia' ? 'Registrar e mandar para assinar' : 'Registrar entrega de EPI';
+const acessoEpi = f => !window.__FB || !window.__FB.users ? { trocarSenha: false } : alunoDoFunc(f.id);
+function modoEntrega(m) {
+  E.modo = m; $$('#e-modo button').forEach(b => { b.classList.toggle('on', b.dataset.modo === m); b.setAttribute('aria-pressed', String(b.dataset.modo === m)); });
+  $('#e-aqui').hidden = m !== 'aqui'; $('#e-dist').hidden = m === 'aqui'; $('#e-submit').textContent = txtEntrega(); avisoDist();
+  if (m === 'aqui' && padE.isEmpty()) requestAnimationFrame(() => padE.resize());
+}
+function avisoDist() { const f = S.func.find(x => x.id === E.func), a = f && acessoEpi(f); $('#e-dist-av').innerHTML = !f ? '' : !a ? `<span class="badge b-bad">Sem acesso ao Portal do Aluno</span> Peça o acesso ao RH ou colha a assinatura aqui.` : a.trocarSenha ? 'Ainda não entrou no Portal do Aluno: na primeira vez, a senha são os 5 primeiros números do CPF.' : 'Já usa o Portal do Aluno.'; }
+$('#e-modo').addEventListener('click', e => { const b = e.target.closest('[data-modo]'); if (b) modoEntrega(b.dataset.modo); });
+/* quem falta assinar: uma linha por pessoa, com todas as entregas dela, da mais antiga para a mais nova */
+function faltaAssinar() {
+  const M = new Map(); S.ent.forEach(e => { if (e.assinStatus !== 'pendente') return; const g = M.get(e.funcionarioId) || { fid: e.funcionarioId, itens: [] }; g.itens.push(e); M.set(e.funcionarioId, g); });
+  return [...M.values()].map(g => { g.itens.sort((a, b) => str(a.data).localeCompare(str(b.data)) || str(a.epiNome).localeCompare(str(b.epiNome), 'pt')); const e0 = g.itens[0], f = S.func.find(x => x.id === g.fid);
+    const max = k => g.itens.reduce((a, e) => str(e[k]) > a ? str(e[k]) : a, ''); const av = max('avisoEm');
+    return Object.assign(g, { f, nome: str((f && f.nome) || e0.funcionarioNome), funcao: str((f && f.funcao) || e0.funcao), area: str((f && f.area) || e0.area), desde: str(e0.data), dias: diasDesde(e0.data), lembEm: max('lembEm'), falhaEm: max('avisoFalhaEm'), avisoEm: av, avisoVia: av ? str((g.itens.find(e => str(e.avisoEm) === av) || {}).avisoVia) : '' }); })
+    .sort((a, b) => a.desde.localeCompare(b.desde) || a.nome.localeCompare(b.nome, 'pt'));
+}
+const diaLocal = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.getFullYear() + '-' + z2(d.getMonth() + 1) + '-' + z2(d.getDate()); };
+const diaEnt = v => str(v).length > 10 ? diaLocal(v) : str(v); /* data da ficha no dia de Brasília: entrega depois das 21h saía com o dia seguinte */
+const diasDesde = iso => { const a = diaLocal(iso); return a ? Math.max(0, Math.round((new Date(todayStr() + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5)) : 0; };
+const haDias = n => n === 0 ? 'hoje' : n === 1 ? 'ontem' : 'há ' + n + ' dias';
+const VIA = { email: 'e-mail', celular: 'aviso no celular', whatsapp: 'WhatsApp' }; const viaTxt = v => str(v).split('+').map(x => VIA[x]).filter(Boolean).join(' e ') || 'aviso no celular';
+const lembTxt = g => { const u = [[g.avisoEm, 'automático, por ' + viaTxt(g.avisoVia)], [g.lembEm, 'mandado por alguém da equipe']].filter(x => x[0]).sort((a, b) => b[0].localeCompare(a[0]))[0]; return u ? `Último lembrete ${haDias(diasDesde(u[0]))} (${u[1]})` : 'Nenhum lembrete ainda'; };
+function msgEpi(g) {
+  const a = g.f && acessoEpi(g.f), n = g.itens.length, ds = [...new Set(g.itens.map(e => fmtD(diaLocal(e.data))))];
+  return `Olá, ${g.nome.split(' ')[0]}! Aqui é da PREVINE. Você recebeu ${n === 1 ? '1 item' : n + ' itens'} de EPI (${ds.length > 2 ? ds[0] + ' a ' + ds[ds.length - 1] : ds.join(' e ')}) e falta a sua assinatura.\nAbra o link, confira e assine:\n${ALUNO_LINK}#e=1\n` + (a && a.trocarSenha ? 'Entre com o seu CPF. Na primeira vez, a senha são os 5 primeiros números do CPF.' : 'Entre com o seu CPF e a sua senha. Esqueceu? Fale com o RH.');
+}
+const linhaAss = g => `<div class="item" style="cursor:default;flex-wrap:wrap"><div class="main"><div class="t1">${esc(g.nome)} <span class="t2">· ${esc([g.funcao, g.area].filter(Boolean).join(' · '))}</span></div>
+  <div class="t2">${g.itens.slice(0, 3).map(e => esc(e.epiNome) + (num(e.qtd) > 1 ? ' (' + num(e.qtd) + ')' : '')).join(', ')}${g.itens.length > 3 ? ` +${g.itens.length - 3}` : ''}</div>
+  <div class="t2">Recebeu em ${fmtD(diaLocal(g.desde))} · ${esc(lembTxt(g))}</div>${g.f && g.f.ativo === false ? '<span class="badge b-mut">Desligado</span>' : g.f && !acessoEpi(g.f) ? '<span class="badge b-bad">Sem acesso ao Portal do Aluno</span>' : ''}${g.falhaEm > g.avisoEm ? ' <span class="badge b-warn">O e-mail do cadastro foi recusado</span>' : ''}</div>
+  <div class="side"><span class="badge ${g.dias >= 3 ? 'b-bad' : 'b-warn'}">${g.dias ? 'Falta ' + haDias(g.dias).replace('ontem', 'desde ontem') : 'Entregue hoje'}</span></div>
+  ${S.canWrite === false ? '' : `<div style="display:flex;gap:6px;flex-wrap:wrap;width:100%">${g.f && g.f.ativo !== false ? `<a class="btn sm accent" style="text-decoration:none" target="_blank" rel="noopener" data-assw="${esc(g.fid)}" href="https://wa.me/${telWa(g.f)}?text=${encodeURIComponent(msgEpi(g))}">Mandar no WhatsApp</a>` : ''}<button class="btn sm ghost" type="button" data-assa="${esc(g.fid)}">Assinar aqui</button></div>`}</div>`;
+let assTodos = false;
+function renderAssinar() {
+  const w = $('#p-ass-wrap'); if (!w) return; const L = MODO === 'ferramentas' && podeSep() ? faltaAssinar() : []; w.classList.toggle('hidden', !L.length); if (!L.length) return;
+  $('#p-ass-res').textContent = `${L.length === 1 ? '1 pessoa recebeu' : L.length + ' pessoas receberam'} EPI e ${L.length === 1 ? 'ainda não assinou' : 'ainda não assinaram'}. O nome sai daqui assim que a pessoa assina.`;
+  $('#p-ass').innerHTML = (assTodos ? L : L.slice(0, 8)).map(linhaAss).join('') + (L.length > 8 && !assTodos ? `<button class="btn ghost" id="ass-mais" type="button">Ver todos (${L.length})</button>` : '');
+  if ($('#ass-mais')) $('#ass-mais').onclick = () => { assTodos = true; renderAssinar(); };
+  $('#ass-exp').onclick = () => saveCSV('epi_sem_assinatura_' + todayStr() + '.csv', [['Funcionário', 'Matrícula', 'Função', 'Área', 'Recebeu em', 'Dias sem assinar', 'EPI', 'CA', 'Qtd', 'Tamanho', 'Último lembrete']].concat(L.flatMap(g => g.itens.map(e => [g.nome, e.matricula, g.funcao, g.area, fmtDT(e.data), diasDesde(e.data), e.epiNome, e.ca, num(e.qtd), e.tamanho, g.lembEm > g.avisoEm ? fmtDT(g.lembEm) : g.avisoEm ? fmtDT(g.avisoEm) : '']))), { titulo: 'EPI entregue sem assinatura', arquivo: 'EPI sem assinatura' });
+}
+function marcarLemb(fid) { const em = new Date().toISOString(); S.ent.filter(e => e.funcionarioId === fid && e.assinStatus === 'pendente').forEach(e => db.doc('entregas/' + e.id).update({ lembEm: em, lembPor: S.uid || '' }).catch(er => console.warn(er))); }
+document.addEventListener('click', e => { const w = e.target.closest('[data-assw]'); if (w) return marcarLemb(w.dataset.assw); const a = e.target.closest('[data-assa]'); if (a) assinarAqui(a.dataset.assa); });
+/* logo depois da entrega: o link para mandar na hora. Espera a lista receber todos os itens que acabaram de ser gravados */
+function abrirLinkEpi(f, numero, n, vez = 0) {
+  if (S.ent.filter(e => e.numero === numero).length < n && vez < 20) return setTimeout(() => abrirLinkEpi(f, numero, n, vez + 1), 300);
+  const g = faltaAssinar().find(x => x.fid === f.id); if (!g) return;
+  const msg = msgEpi(g);
+  openModal(mtop('Mandar para assinar') + `<div class="card"><p style="margin:0"><b>${esc(g.nome)}</b> tem ${g.itens.length === 1 ? '1 item' : g.itens.length + ' itens'} de EPI para assinar.</p><p class="termo" style="white-space:pre-wrap;margin:10px 0 0">${esc(msg)}</p>${telWa(f) ? '' : '<p class="note" style="margin-bottom:0">Sem celular no cadastro: o WhatsApp abre para você escolher o contato.</p>'}</div>
+    <div class="actions"><button class="btn ghost" id="le-cp" type="button">Copiar</button><a class="btn accent" style="text-decoration:none" target="_blank" rel="noopener" data-assw="${esc(f.id)}" href="https://wa.me/${telWa(f)}?text=${encodeURIComponent(msg)}">Mandar no WhatsApp</a></div><div class="actions"><button class="btn primary" data-close>Concluído</button></div>`);
+  $('#le-cp').onclick = () => navigator.clipboard.writeText(msg).then(() => { marcarLemb(f.id); toast('Mensagem copiada.', 'ok'); }, () => toast('Não foi possível copiar.', 'bad'));
+}
+const TERMO_EPI = nome => `Declaro que recebi ${nome ? '(' + nome + ') ' : ''}gratuitamente os EPIs listados acima, em perfeito estado, e que fui orientado sobre seu uso correto, guarda, conservação e higienização, conforme a NR-6. Comprometo-me a usá-los apenas para a finalidade a que se destinam e a comunicar qualquer alteração que os torne impróprios para uso.`;
+function assinarAqui(fid) {
+  const g = faltaAssinar().find(x => x.fid === fid); if (!g || !guardWrite()) return; const ids = g.itens.map(e => e.id);
+  openModal(mtop('Assinar EPI') + `<div class="card"><b>${esc(g.nome)}</b><div class="tbwrap" style="margin:8px 0 0"><table class="tb"><thead><tr><th>Recebeu em</th><th>EPI</th><th>CA</th><th class="n">Qtd</th></tr></thead><tbody>${g.itens.map(e => `<tr><td>${fmtD(diaLocal(e.data))}</td><td>${esc(e.epiNome)}${e.tamanho ? ' · ' + esc(e.tamanho) : ''}</td><td>${esc(e.ca)}</td><td class="n">${num(e.qtd)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="termo" style="margin-top:12px">${esc(TERMO_EPI(g.nome))}</p><div class="padwrap"><canvas id="padA"></canvas><span class="padhint">Assine aqui com o dedo</span><button class="link" id="padA-clear" type="button">Limpar</button></div></div>
+    <div class="actions"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="aa-go" type="button">Salvar assinatura</button></div>`);
+  const pad = Pad($('#padA')); requestAnimationFrame(() => pad.resize()); $('#padA-clear').onclick = () => pad.clear();
+  $('#aa-go').onclick = async () => { if (pad.isEmpty()) return toast('Falta a assinatura do funcionário.', 'bad'); const b = $('#aa-go'); b.disabled = true; const sig = pad.toData(), em = new Date().toISOString();
+    /* se a pessoa assinou pelo celular nesse meio-tempo, a assinatura dela fica */
+    const abertos = ids.filter(id => { const e = S.ent.find(x => x.id === id); return e && e.assinStatus === 'pendente'; });
+    if (!abertos.length) { closeModal(); return toast('Essa pessoa já assinou pelo celular.', 'ok'); }
+    try { for (const id of abertos) await db.doc('entregas/' + id).update({ assinStatus: 'assinada', assinatura: sig, assinadoEm: em, assinReg: { forma: 'balcao', uid: S.uid || '' } }); closeModal(); toast('Assinatura salva.', 'ok'); } catch (er) { b.disabled = false; handleErr(er); } };
+}
 
 /* ================= cadastros ================= */
 function renderCad() { renderFerr(); renderEpis(); renderFunc(); renderKits(); renderEmp(); renderTrein(); renderEstoques(); if (sub === 'regras') renderRegras(); if (sub === 'usuarios') renderUsuarios(); }
@@ -1474,7 +1549,7 @@ function openFunc(id) {
   const gasto = ficha.reduce((a, e) => a + num(e.custo) * num(e.qtd), 0);
   openModal(mtop(f ? esc(f.nome) : 'Novo funcionário') + `<div class="card">
     <label for="uf-nome">Nome completo *</label><input id="uf-nome" value="${v('nome')}">
-    <div class="grid3"><div><label for="uf-cpf">CPF</label><input id="uf-cpf" inputmode="numeric" value="${esc(fmtCpfF(v('cpf')))}" placeholder="000.000.000-00"></div></div>
+    <div class="grid3"><div><label for="uf-cpf">CPF</label><input id="uf-cpf" inputmode="numeric" value="${esc(fmtCpfF(v('cpf')))}" placeholder="000.000.000-00"></div><div><label for="uf-tel">Celular (WhatsApp)</label><input id="uf-tel" inputmode="tel" value="${v('telefone')}" placeholder="(24) 90000-0000"></div><div><label for="uf-em">E-mail</label><input id="uf-em" type="email" value="${v('email')}" placeholder="Recebe o link para assinar"></div></div>
     <div class="grid3"><div><label for="uf-mat">Matrícula</label><input id="uf-mat" value="${v('matricula')}"></div><div><label for="uf-ped">Cadastro / pedido (Fiori)</label><input id="uf-ped" list="uf-pedl" value="${v('pedidoCad')}" placeholder="Pedido em que está alocado"><datalist id="uf-pedl">${[...new Set(S.func.map(x => str(x.pedidoCad).trim()).filter(Boolean))].sort().map(x => `<option value="${esc(x)}">`).join('')}</datalist></div><div><label for="uf-mc">Matrícula cliente (ArcelorMittal)</label><input id="uf-mc" inputmode="numeric" value="${v('matCliente')}" placeholder="Ex.: 70071061"></div><div><label for="uf-fun">Função</label><input id="uf-fun" list="funs" value="${v('funcao')}" placeholder="Ex.: Eletricista II"></div><div><label for="uf-cg">Cargo (grupo)</label><input id="uf-cg" list="cargos" value="${v('cargo')}" placeholder="Ex.: Eletricista"></div></div>
     <div class="grid3"><div><label for="uf-area">Área</label>${S.areas.length ? `<select id="uf-area"><option value="">—</option>${S.areas.slice().sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')).map(a => `<option value="${esc(a.id)}" ${f && (f.areaId === a.id || (!f.areaId && norm(f.area) === norm(a.nome))) ? 'selected' : ''}>${esc(a.nome)}</option>`).join('')}</select>` : `<input id="uf-area" list="areas" value="${v('area')}">`}</div>
       <div><label for="uf-sub">Sub-área</label><select id="uf-sub"></select></div><div><label for="uf-un">Unidade</label><input id="uf-un" list="unids" value="${v('unidade')}" placeholder="Resende, Barra Mansa…"></div></div>
@@ -1507,7 +1582,7 @@ function openFunc(id) {
     ${f ? `${MODO === 'treinamentos' ? '' : `<h3>Ferramentas em posse (${posse.length})</h3><div class="list">${posse.length ? posse.map(p => `<button class="item ${isLate(p.c) ? 'late' : ''}" data-opdev="${esc(p.c.id)}"><div class="main"><span class="code">${esc(p.codigo)}</span> ${esc(p.descricao)}<div class="t2">Desde ${fmtDT(p.c.retiradaEm)} · cautela ${esc(p.c.numero)}</div></div>${isLate(p.c) ? '<span class="badge b-bad">Atrasada</span>' : ''}</button>`).join('') : '<div class="empty">Nenhuma ferramenta em posse.</div>'}</div>
     <div class="head" style="margin:22px 0 8px"><h3 style="margin:0;margin-right:auto">Ficha de EPI · ${ficha.length} entregas · ${brl(gasto)}</h3><button class="btn sm ghost" id="uf-csv">Exportar ficha</button></div>
     <div class="card" style="padding:6px 10px"><div class="tbwrap" style="margin:0"><table class="tb"><thead><tr><th>Data</th><th>EPI</th><th>CA</th><th class="n">Qtd</th><th>Motivo</th></tr></thead><tbody>
-    ${ficha.length ? ficha.map(e => `<tr><td>${fmtD(e.data)}</td><td>${esc(e.epiNome)}${e.tamanho ? ' · ' + esc(e.tamanho) : ''}</td><td>${esc(e.ca)}${e.validadeCA && e.validadeCA < str(e.data).slice(0, 10) ? ' <span class="badge b-bad">vencido</span>' : ''}</td><td class="n">${num(e.qtd)}</td><td>${MOTGRP(e.motivo) === 'evit' ? `<span class="badge b-bad">${esc(MOT[e.motivo])}</span>` : esc(MOT[e.motivo] || e.motivo)}</td></tr>`).join('') : '<tr><td colspan="5" class="note">Nenhuma entrega registrada.</td></tr>'}
+    ${ficha.length ? ficha.map(e => `<tr><td>${fmtD(diaEnt(e.data))}</td><td>${esc(e.epiNome)}${e.tamanho ? ' · ' + esc(e.tamanho) : ''}${e.assinStatus === 'pendente' ? ' <span class="badge b-warn">Falta assinar</span>' : ''}</td><td>${esc(e.ca)}${e.validadeCA && e.validadeCA < str(e.data).slice(0, 10) ? ' <span class="badge b-bad">vencido</span>' : ''}</td><td class="n">${num(e.qtd)}</td><td>${MOTGRP(e.motivo) === 'evit' ? `<span class="badge b-bad">${esc(MOT[e.motivo])}</span>` : esc(MOT[e.motivo] || e.motivo)}</td></tr>`).join('') : '<tr><td colspan="5" class="note">Nenhuma entrega registrada.</td></tr>'}
     </tbody></table></div></div>`}
     ${MODO === 'treinamentos' ? '' : '<h3>Documentos pessoais (Drive do RH)</h3><div class="card" id="uf-rhd"><div class="note">Carregando…</div></div>'}
     <h3>Documentos</h3><div class="card" id="uf-docs">${(() => { const L = S.tr.filter(r => r.funcionarioId === f.id).sort((a, b) => str(a.inicio).localeCompare(str(b.inicio)));
@@ -1536,7 +1611,7 @@ function openFunc(id) {
   const ue = $('#uf-etq'); if (ue) ue.onclick = () => gerarEtiquetas('fun', [f], 'cracha_' + norm(f.nome).replace(/[^a-z0-9]+/g, '_') + '.pdf');
   const del = $('#uf-del'); if (del) armDelete(del, () => db.doc('funcionarios/' + f.id).delete());
   const csv = $('#uf-csv'); if (csv) csv.onclick = () => saveCSV('ficha_epi_' + norm(f.nome).replace(/[^a-z0-9]+/g, '_') + '.csv',
-    [['Funcionário', 'Matrícula', 'Função', 'Data', 'EPI', 'CA', 'Validade CA', 'Qtd', 'Tamanho', 'Motivo', 'Próxima troca', 'Custo unit.']].concat(ficha.map(e => [e.funcionarioNome, e.matricula, e.funcao, fmtDT(e.data), e.epiNome, e.ca, fmtD(e.validadeCA), num(e.qtd), e.tamanho, MOT[e.motivo] || e.motivo, fmtD(e.proximaTroca), String(num(e.custo)).replace('.', ',')])));
+    [['Funcionário', 'Matrícula', 'Função', 'Data', 'EPI', 'CA', 'Validade CA', 'Qtd', 'Tamanho', 'Motivo', 'Próxima troca', 'Custo unit.', 'Assinou em']].concat(ficha.map(e => [e.funcionarioNome, e.matricula, e.funcao, fmtDT(e.data), e.epiNome, e.ca, fmtD(e.validadeCA), num(e.qtd), e.tamanho, MOT[e.motivo] || e.motivo, fmtD(e.proximaTroca), String(num(e.custo)).replace('.', ','), e.assinStatus === 'pendente' ? 'Falta assinar' : e.assinadoEm ? fmtDT(e.assinadoEm) : ''])));
 }
 async function saveFunc(f) {
   if (!guardWrite()) return;
@@ -1546,9 +1621,11 @@ async function saveFunc(f) {
   if (cpf && S.func.some(x => soDig(x.cpf) === cpf && (!f || x.id !== f.id))) return toast('Já existe funcionário com esse CPF.', 'bad');
   if (matricula && S.func.some(x => norm(x.matricula) === norm(matricula) && (!f || x.id !== f.id))) return toast('Já existe funcionário com essa matrícula.', 'bad');
   { const mc = $('#uf-mc') ? $('#uf-mc').value.replace(/\D/g, '') : ''; if (mc && S.func.some(x => soDig(x.matCliente) === mc && (!f || x.id !== f.id))) return toast('Já existe funcionário com essa matrícula do cliente.', 'bad'); }
+  const tel = $('#uf-tel').value.trim(), telAnt = str(f && f.telefone).trim(); if (tel && tel !== telAnt && !/^(55)?[1-9]\d9\d{8}$/.test(soDig(tel))) return toast('Celular com DDD, 11 números. Ex.: (24) 90000-0000.', 'bad');
+  const email = $('#uf-em').value.trim(); if (email && email !== str(f && f.email).trim() && !/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[A-Za-z]{2,}$/.test(email)) return toast('E-mail inválido.', 'bad');
   const ae = $('#uf-area'); const ar = ae.tagName === 'SELECT' ? S.areas.find(z => z.id === ae.value) : null; const subId = ar ? $('#uf-sub').value : '';
   const subsAnt = Array.isArray(f && f.subareas) ? f.subareas.filter(z => z !== (f.subareaId || '')) : [];
-  const data = { nome, matricula, pedidoCad: ($('#uf-ped') ? $('#uf-ped').value.trim() : str(f && f.pedidoCad)), matCliente: ($('#uf-mc') ? $('#uf-mc').value.replace(/\D/g, '') : str(f && f.matCliente)), cpf: cpf ? fmtCpfF(cpf) : '', funcao: $('#uf-fun').value.trim(), cargo: $('#uf-cg').value.trim(), area: ar ? str(ar.nome) : (ae.tagName === 'SELECT' ? '' : ae.value.trim()), areaId: ar ? ar.id : '', subareaId: subId,
+  const data = { nome, matricula, telefone: tel, email, pedidoCad: ($('#uf-ped') ? $('#uf-ped').value.trim() : str(f && f.pedidoCad)), matCliente: ($('#uf-mc') ? $('#uf-mc').value.replace(/\D/g, '') : str(f && f.matCliente)), cpf: cpf ? fmtCpfF(cpf) : '', funcao: $('#uf-fun').value.trim(), cargo: $('#uf-cg').value.trim(), area: ar ? str(ar.nome) : (ae.tagName === 'SELECT' ? '' : ae.value.trim()), areaId: ar ? ar.id : '', subareaId: subId,
     subarea: subId ? str(((ar.subs || []).find(z => z.id === subId) || {}).nome) : '', subareas: subId ? [...new Set([subId].concat(subsAnt))] : subsAnt,
     unidade: $('#uf-un').value.trim(), admissao: $('#uf-adm').value, nascimento: $('#uf-nas').value, sexo: $('#uf-sx').value, situacao: $('#uf-sit').value, vinculo: $('#uf-vin').value, horario: $('#uf-hor').value, horarioLetra: HOR_LETRAS[$('#uf-hor').value] ? $('#uf-letra').value : '',
     tamCamisa: $('#uf-tr').value, tamRoupa: $('#uf-tr').value, tamCalca: $('#uf-tca').value, tamCalcado: $('#uf-tc').value, altura: $('#uf-alt').checked, quente: !!($('#uf-que') && $('#uf-que').checked), ativo: $('#uf-at').checked };
@@ -2314,12 +2391,15 @@ function fichaInto(P, f, entregador) {
       const h = 10.5;
       if (P.need(h)) th();
       if (i % 2) { doc.setFillColor(247, 248, 250); doc.rect(P.L, P.y, P.W, h, 'F'); }
-      let x = P.L; const vals = [fmtD(e.data), str(e.epiNome), str(e.ca), String(num(e.qtd)), str(e.tamanho), MOT[e.motivo] || str(e.motivo)];
+      let x = P.L; const vals = [fmtD(diaEnt(e.data)), str(e.epiNome), str(e.ca), String(num(e.qtd)), str(e.tamanho), MOT[e.motivo] || str(e.motivo)];
       vals.forEach((v, j) => { P.font(7.8, false, j === 5 && MOTGRP(e.motivo) === 'evit' ? [179, 38, 30] : [30, 33, 40]); const ls = doc.splitTextToSize(v, cols[j][1] - 2.5).slice(0, 2); doc.text(ls, x + 1.5, P.y + 4.2); x += cols[j][1]; });
       if (e.validadeCA && e.validadeCA < str(e.data).slice(0, 10)) { P.font(6, true, [179, 38, 30]); doc.text('CA VENCIDO', P.L + 20 + 58 + 1.5, P.y + 8.6); }
       const sig = safeImg(e.assinatura);
       if (sig) { try { doc.addImage(sig, 'PNG', x + 2, P.y + 0.6, 30, 9.2); } catch (_) {} }
       else { doc.setDrawColor(170); doc.setLineWidth(0.2); doc.line(x + 2, P.y + 8, x + cols[6][1] - 2, P.y + 8); }
+      /* a data da assinatura só aparece quando é outra que não a da entrega */
+      const nota = e.assinStatus === 'pendente' ? 'falta assinar no app' : e.assinadoEm && diaLocal(e.assinadoEm) !== diaLocal(e.data) ? 'assinou em ' + fmtD(diaLocal(e.assinadoEm)) : '';
+      if (nota) { P.font(5.6, false, e.assinStatus === 'pendente' ? [179, 38, 30] : [90, 96, 108]); doc.text(nota, x + cols[6][1] - 1.5, P.y + 10, { align: 'right' }); }
       doc.setDrawColor(225); doc.setLineWidth(0.1); doc.line(P.L, P.y + h, P.R, P.y + h); P.y += h;
     });
     const cpfL = c => 'CPF ' + (c ? fmtCpfF(c) : '_____._____._____-____'), ent = f.__modelo ? '' : entregador || (S.emp && S.emp.responsavel) || '';
