@@ -1,0 +1,22 @@
+name: "Carteirinhas: base dos ativos (só leitura)"
+# Só roda no ramo fiori-crc. Lê o cadastro e grava um arquivo na pasta restrita do Drive. O log mostra só contagens.
+on:
+  push:
+    branches: [fiori-crc]
+    paths: ['tools/crc-base.mjs']
+permissions:
+  contents: read
+jobs:
+  base:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: |
+          cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null
+          node crc-base.mjs
