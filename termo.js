@@ -2,7 +2,7 @@
    Mudou o texto? Aumente V: quem assinou a versão anterior é chamado a assinar a nova, e a antiga continua guardada com o texto da época.
    O candidato em admissão assina outro texto (LGPD_PADRAO, em admissao/comum.js). */
 (() => {
-  const V = 1;
+  const V = 1, LIGADO = true; /* LIGADO = false: ninguém é chamado a assinar */
   const EMP = { nome: 'PREVINE INSTALAÇÃO E MANUTENÇÃO ELÉTRICA LTDA', cnpj: '03.052.261/0001-43', end: 'Av. Homero Leite, 198, Saudade, Barra Mansa - RJ', contato: 'rh@previneeletrica.com.br' };
   const TITULO = 'Termo de ciência sobre o uso dos meus dados pessoais';
   const TXT = `TERMO DE CIÊNCIA SOBRE O USO DOS MEUS DADOS PESSOAIS (Lei nº 13.709/2018 – LGPD)
@@ -46,5 +46,5 @@ Li e entendi este termo.`;
     box.querySelector('button').onclick = () => { x.clearRect(0, 0, cv.width, cv.height); pts = 0; };
     return { vazio: () => pts < 12, img: () => { const o = document.createElement('canvas'), k = Math.min(1, 600 / cv.width); o.width = Math.round(cv.width * k); o.height = Math.round(cv.height * k); o.getContext('2d').drawImage(cv, 0, 0, o.width, o.height); return o.toDataURL('image/png'); } };
   };
-  window.TERMO = { V, quadro, TITULO, texto, hash, html, registro, folha, imprimir };
+  window.TERMO = { V, LIGADO, quadro, TITULO, texto, hash, html, registro, folha, imprimir };
 })();

@@ -354,6 +354,7 @@ document.addEventListener('click', e => {
 window.addEventListener('popstate', () => { GRP = (location.hash.match(/^#g=(\w+)/) || [])[1] || ''; renderMods(); renderUsers(); });
 /* termo de proteção de dados de quem usa o portal da equipe: pede uma vez por dia e fica no cartão até assinar. Não bloqueia nada */
 async function pedirTermo(db) {
+  if (!TERMO.LIGADO) return;
   const F = window.__FB || {}, el = $('#p-termo'), id = 'termos_lgpd/u_' + F.uid + '_v' + TERMO.V; let s; try { s = await db.doc(id).get(); } catch (e) { return; } if (s.exists) return;
   el.hidden = false; el.innerHTML = '<span>📝</span><div class="m">Falta assinar o termo sobre o uso dos seus dados pessoais (LGPD).</div><button class="btn primary sm" id="p-termogo" type="button">Ler e assinar</button>';
   const abrir = async () => {

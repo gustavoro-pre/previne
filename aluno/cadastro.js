@@ -33,7 +33,7 @@ const FALTA = {
 async function lerCadastro(fid) {
   if (A.f.ativo === false || !A.f.id || !API.entradaInfo) { A.termo = ''; A.pedeContato = false; return; }
   const [i, t] = await Promise.all([API.entradaInfo(fid), API.termoMeu(fid, TERMO.V)]);
-  A.pedeContato = i !== null; A.info = i || {}; A.termoReg = t && t.em ? t : null; A.termo = t === null || i === null ? '' : t.em || (A.info.termoEm && TERMO.V === 1) ? 'ok' : 'falta';
+  A.pedeContato = i !== null; A.info = i || {}; A.termoReg = t && t.em ? t : null; A.termo = !TERMO.LIGADO || t === null || i === null ? '' : t.em || (A.info.termoEm && TERMO.V === 1) ? 'ok' : 'falta';
 }
 async function trilha(primeira) {
   let alvo = ''; try { alvo = sessionStorage.getItem('abrirTrein') || ''; } catch (_) {}
@@ -106,7 +106,7 @@ const TELAS = {
       ios: () => cx('1. Coloque o app na Tela de Início', li(`Toque em Compartilhar ${compart}. Se não aparecer, toque antes nos três pontinhos <b>•••</b>.`, 'Toque em <b>Adicionar à Tela de Início</b>.', 'Se aparecer <b>Abrir como app web</b>, deixe ligado. Toque em <b>Adicionar</b>.')) + cx('2. Abra pelo ícone novo', li('Feche esta página e toque no ícone <b>PREVINE Aluno</b>.', 'Entre com o CPF e <b>a senha que você criou</b>.', 'Toque em <b>Ligar as notificações</b>.')),
       iosVelho: () => cx('Atualize o iPhone', '<p style="margin:6px 0 0">Para receber avisos, o iPhone precisa do iOS 16.4 ou mais novo. Abra <b>Ajustes › Geral › Atualização de Software</b>. Depois, volte aqui.</p>'),
       dentro: () => cx('Abra no navegador do celular', `<p style="margin:6px 0 0">Você está dentro de outro aplicativo, e por aqui não dá para instalar. Toque no menu (<b>⋮</b> ou <b>•••</b>) e escolha <b>${APAR.ios ? 'Abrir no Safari' : 'Abrir no Chrome'}</b>.</p>`),
-      instalar: () => cx('1. Instale o app', APAR.convite ? '<p class="note" style="margin:4px 0 8px">Ele fica com um ícone na tela do celular, sem loja e sem ocupar espaço.</p><button class="btn primary" id="ai" style="margin:0" type="button">Instalar o app</button>' : li('Toque no menu do navegador: <b>⋮</b> no Chrome, <b>☰</b> no Samsung Internet.', 'Toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.', 'Confirme em <b>Instalar</b> ou <b>Adicionar</b>.')) + (API.avisos() === 'inativo' ? cx('2. Ligue as notificações', ligar) : ''),
+      instalar: () => cx('1. Instale o app', APAR.convite ? '<p class="note" style="margin:4px 0 8px">Ele fica com um ícone na tela do celular, sem precisar de loja de aplicativos.</p><button class="btn primary" id="ai" style="margin:0" type="button">Instalar o app</button>' : li('Toque no menu do navegador: <b>⋮</b> no Chrome, <b>☰</b> no Samsung Internet.', 'Toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.', 'Confirme em <b>Instalar</b> ou <b>Adicionar</b>.')) + (API.avisos() === 'inativo' ? cx('2. Ligue as notificações', ligar) : ''),
       avisos: () => cx('Ligue as notificações', ligar),
       bloqueado: () => cx('Libere as notificações', '<p class="note" style="margin:4px 0 0">Elas foram bloqueadas neste celular. Para liberar:</p>' + (APAR.ios ? li('Abra <b>Ajustes › Notificações</b>.', 'Toque em <b>PREVINE Aluno</b>.', 'Ligue <b>Permitir Notificações</b>.') : li('Segure o dedo no ícone do app e toque em <b>Informações do app</b>, ou, no navegador, toque no ícone ao lado do endereço e em <b>Permissões</b>.', 'Toque em <b>Notificações</b> e em <b>Permitir</b>.', 'Volte e abra o app de novo.')))
     }[est];
