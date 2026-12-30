@@ -1,5 +1,5 @@
 // PREVINE · Fiori: primeiro acesso, SÓ LEITURA, com cada login. Lista os aplicativos do painel de entrada.
-// Nomes, telas e respostas vão só para a pasta restrita do Drive. No log: motivo, contagens e nomes dos aplicativos.
+// Nomes de pessoas, telas e respostas vão só para a pasta restrita do Drive. No log: motivo, contagens e nomes dos aplicativos.
 import { chromium } from 'playwright';
 import { credencial, limpador, travaLeitura, entrar, sair } from './fiori-comum.mjs';
 import { salvarRestrito, novoContexto } from './rdo-comum.mjs';

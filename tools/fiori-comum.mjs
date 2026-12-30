@@ -25,6 +25,9 @@ export async function entrar(p, c, cont) {
   if (!seguro(p.url())) return 'site desviou do domínio';
   const f = p.locator('form#LOGIN_FORM'); if (!(await f.count()) || !seguro(await f.evaluate(x => x.action))) return 'tela de entrada diferente';
   const iu = p.locator('#USERNAME_FIELD-inner'), is = p.locator('#PASSWORD_FIELD-inner');
+  // aviso só de cookies estritamente necessários ("Ok, Entendi."): os campos ficam travados até ele ser fechado
+  const ck = p.locator('#zMsgCookieLGPDBtnId'); if (await ck.isVisible().catch(() => false)) { if (!/somente cookies estritamente necess[aá]rios/i.test(await p.locator('#zMsgCookieLGPDId').innerText())) return 'aviso de cookies diferente'; await ck.click(); await p.waitForTimeout(1500); }
+  if (await iu.isDisabled()) return 'campos travados; nada foi enviado';
   await iu.fill(c.u); await is.fill(c.s);
   if ((await iu.inputValue()).toUpperCase() !== c.u.toUpperCase() || (await is.inputValue()) !== c.s) return 'campo não aceitou o valor; nada foi enviado';
   cont.login = 1; await is.press('Enter').catch(() => {}); await p.waitForTimeout(3000);
