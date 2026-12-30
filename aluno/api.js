@@ -1,9 +1,9 @@
 /* Portal do aluno: acesso ao Firebase. Usa uma instância própria ("aluno"), separada do login da equipe. */
-import { FIREBASE_CONFIG } from '../firebase-config.js';
+import { FIREBASE_CONFIG, VAPID_KEY } from '../firebase-config.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, updatePassword, setPersistence, browserLocalPersistence, EmailAuthProvider, reauthenticateWithCredential } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 let SENHA_ATUAL = '';
-import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, collection, query, where, increment } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, where, increment, writeBatch, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const app = initializeApp(FIREBASE_CONFIG, 'aluno');
 const auth = getAuth(app);
@@ -18,6 +18,9 @@ const um = async p => { const s = await getDoc(doc(fs, p)); return s.exists() ? 
 const NAO = 'CPF ou senha incorretos. Na primeira vez, a senha são os 5 primeiros números do seu CPF. Se você já criou a sua, use a que criou. Esqueceu? Fale com o RH.';
 /* senha inicial: a pessoa digita os 5 primeiros números do CPF. O Firebase exige 6 ou mais, então a conta guarda o CPF inteiro como senha provisória e a troca é feita aqui */
 const inicial = (cpf, s) => { const c = String(cpf || '').replace(/\D/g, ''), d = String(s || '').trim(); return c.length === 11 && /^\d{5}$/.test(d) && c.startsWith(d) ? c : s; };
+const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (_) { return ''; } }, lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} }, lsDel = k => { try { localStorage.removeItem(k); } catch (_) {} };
+/* espera o service worker desta pasta ficar ativo (o "ready" do navegador pode devolver o do portal) */
+const pronto = reg => new Promise(ok => { if (reg.active) return ok(); const w = reg.installing || reg.waiting; if (!w) return ok(); w.addEventListener('statechange', () => { if (w.state === 'activated') ok(); }); setTimeout(ok, 8000); });
 const chaveDe = m => String(m || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
 
 window.API = {
@@ -39,7 +42,8 @@ window.API = {
   temSenhaAtual: () => !!SENHA_ATUAL,
   /* a senha nova não pode ser a provisória nem um pedaço do CPF (com ou sem pontos e traço) */
   senhaRepetida: (nova, prov) => { const at = SENHA_ATUAL || prov || '', d = /^[\d.\-\s]+$/.test(nova) ? nova.replace(/\D/g, '') : ''; return !!at && (nova === at || (d.length > 4 && String(at).includes(d))); },
-  sair: () => signOut(auth),
+  /* ao sair, este aparelho deixa de receber os lembretes da pessoa */
+  sair: async () => { const id = lsGet('avisoTok'); if (id) { await Promise.race([deleteDoc(doc(fs, 'push_tokens/' + id)).catch(() => {}), new Promise(r => setTimeout(r, 3000))]); lsDel('avisoTok'); lsDel('avisoUid'); } return signOut(auth); },
   /* o Firebase exige login recente para trocar a senha: reautentica com a senha provisória (guardada só na memória desta aba) */
   async trocarSenha(nova, uid, atual, fid) { try { const u = auth.currentUser; let sa = SENHA_ATUAL || atual; if (!SENHA_ATUAL && /^\d{5}$/.test(String(atual || '').trim())) { const f = await um('funcionarios/' + fid).catch(() => null); sa = inicial(f && f.cpf, atual); if (nova.replace(/\D/g, '') === sa) throw { message: 'Não use o CPF. Escolha uma senha só sua.' }; } if (sa) await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, sa)); await updatePassword(u, nova); SENHA_ATUAL = ''; await updateDoc(doc(fs, 'usuarios/' + uid), { trocarSenha: false, senhaTrocadaEm: new Date().toISOString() }); } catch (e) { throw { message: errPt(e) }; } },
   funcionario: id => um('funcionarios/' + id),
@@ -58,6 +62,26 @@ window.API = {
   assinarTreino: (id, reg) => updateDoc(doc(fs, 'treinamentos/' + id), { assinAluno: reg }),
   salvarModulo: (id, modId, obj) => updateDoc(doc(fs, 'matriculas/' + id), { ['prog.' + modId]: obj }),
   somarTempo: (id, seg) => updateDoc(doc(fs, 'matriculas/' + id), { tempo: increment(seg) }),
+  /* EPI entregue para assinar a distância: só os da própria pessoa. A assinatura vale para todos os itens mostrados, numa gravação só; a hora que vale é a do servidor (assinadoTs) */
+  episParaAssinar: async fid => (await lista(query(collection(fs, 'entregas'), where('funcionarioId', '==', fid), where('assinModo', '==', 'distancia')))).filter(e => e.assinStatus === 'pendente'),
+  assinarEpis: (ids, img, uid) => { const b = writeBatch(fs), em = new Date().toISOString();
+    ids.forEach(id => b.update(doc(fs, 'entregas/' + id), { assinStatus: 'assinada', assinatura: img, assinadoEm: em, assinadoTs: serverTimestamp(), assinReg: { forma: 'celular', uid, ua: navigator.userAgent.slice(0, 200) }, _upd: serverTimestamp() })); return b.commit(); },
+  /* lembretes neste aparelho: 'ativo' · 'inativo' (dá para ligar) · 'bloqueado' · 'instalar' (iPhone fora da tela de início) · 'sem' */
+  avisos() {
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) return /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone ? 'instalar' : 'sem';
+    if (Notification.permission === 'denied') return 'bloqueado';
+    return Notification.permission === 'granted' && lsGet('avisoTok') && auth.currentUser && lsGet('avisoUid') === auth.currentUser.uid ? 'ativo' : 'inativo';
+  },
+  async ligarAvisos(nome) {
+    if (await Notification.requestPermission() !== 'granted') throw { message: 'O celular não deixou ligar os lembretes. Libere as notificações deste site e tente de novo.' };
+    const { getMessaging, getToken, isSupported } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js');
+    if (!(await isSupported())) throw { message: 'Este navegador não recebe lembretes.' };
+    const reg = await navigator.serviceWorker.register(new URL('./sw.js', import.meta.url), { scope: new URL('./', import.meta.url).pathname }); await pronto(reg);
+    const tok = await getToken(getMessaging(app), { vapidKey: VAPID_KEY, serviceWorkerRegistration: reg }); if (!tok) throw { message: 'Não foi possível ligar os lembretes agora.' };
+    const u = auth.currentUser, id = tok.replace(/[^A-Za-z0-9_-]/g, '').slice(-140);
+    await setDoc(doc(fs, 'push_tokens', id), { token: tok, uid: u.uid, nome: String(nome || ''), papel: 'funcionario', ua: navigator.userAgent.slice(0, 200), em: new Date().toISOString() });
+    lsSet('avisoTok', id); lsSet('avisoUid', u.uid);
+  },
   registrarPadrao: reg => setDoc(doc(collection(fs, 'padrao_reg')), reg),
   async arquivo(id) {
     const m = await um('arquivos/' + id); if (!m) throw { message: 'Arquivo não encontrado.' };
