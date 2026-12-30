@@ -1,6 +1,6 @@
 import { lembrar, mensagem, FONTES } from '../assinar-lembrete.mjs'; import { canalEmail, emailOk } from '../envio.mjs'; import assert from 'node:assert';
 const mk = D => { const ref=(c,id)=>({id,get:async()=>({exists:!!D[c][id],data:()=>D[c][id]}),set:async d=>{D[c][id]=d},update:async d=>Object.assign(D[c][id],d)});
-  const col=(c,f=()=>true)=>({where:(k,o,v)=>col(c,x=>f(x)&&x[k]===v),get:async()=>({docs:Object.entries(D[c]).filter(([,x])=>f(x)).map(([id,x])=>({id,ref:ref(c,id),data:()=>x}))})});
+  const col=(c,f=()=>true)=>({where:(k,o,v)=>col(c,x=>f(x)&&x[k]===v),get:async()=>({docs:Object.entries(D[c]||{}).filter(([,x])=>f(x)).map(([id,x])=>({id,ref:ref(c,id),data:()=>x}))})});
   return {collection:col,doc:p=>ref(...p.split('/'))}; };
 const T = s => Date.parse(s); const e=(f,data,x={})=>({funcionarioId:f,data,epiNome:'Luva',qtd:1,assinStatus:'pendente',...x});
 const D = { push_estado:{}, funcionarios:{a:{nome:'ANA TESTE',email:'ana@exemplo.com'},b:{nome:'Beto Teste',email:'beto@exemplo.com'},c:{nome:'Caio Teste'},d:{nome:'Davi',ativo:false,email:'d@exemplo.com'},e:{nome:'Edu',email:'ruim@exemplo.com'}},
@@ -28,4 +28,10 @@ for (const [a,x] of [['A@B.com ','a@b.com'],['a@b',''],['a@b.com, c@d.com',''],[
 const D2={push_estado:{},funcionarios:{a:{nome:'Ana'},b:{nome:'Beto'}},usuarios:{ua:{papel:'funcionario',funcionarioId:'a'},ub:{papel:'funcionario',funcionarioId:'b'},x:{papel:'almox'}},push_tokens:{t1:{uid:'ua',token:'A'},t2:{uid:'ub',token:'B'},t3:{uid:'x',token:'X'}},entregas:{1:e('a','2026-12-28T13:00:00Z',{teste:true}),2:e('b','2026-12-28T13:00:00Z')}};
 let z=ps.length; await lembrar({db:mk(D2),...o,soTeste:true,agora:T('2026-12-30T04:00:00Z')}); assert.deepEqual(ps.slice(z).map(p=>p[0]),['A']); assert.deepEqual(D2.push_estado,{});
 z=ps.length; await lembrar({db:mk(D2),...o,agora:T('2026-12-31T14:00:00Z')}); assert.deepEqual(ps.slice(z).map(p=>p[0]),['A','B','X']); assert.match(ps[ps.length-1][1].body,/^1 pessoa/);
+// ferramenta: uma mensagem só com EPI e ferramenta; o aviso da equipe diz o que falta
+const c0=(f,q,n,x={})=>({funcionarioId:f,retiradaEm:q,itens:Array.from({length:n},()=>({codigo:'F'})),assinStatus:'pendente',...x});
+const D3={push_estado:{},funcionarios:{a:{nome:'Ana',email:'ana@exemplo.com'},b:{nome:'Beto',email:'beto@exemplo.com'}},usuarios:{x:{papel:'almox'}},push_tokens:{t3:{uid:'x',token:'X'}},entregas:{1:e('a','2026-12-28T13:00:00Z')},cautelas:{1:c0('a','2026-12-28T13:00:00Z',2),2:c0('b','2026-12-28T13:00:00Z',1),3:c0('b','2026-12-28T13:00:00Z',1,{assinStatus:'dispensada'})}};
+q=ms.length; z=ps.length; await lembrar({db:mk(D3),...o,agora:T('2026-12-30T14:00:00Z')}); const m3=ms.slice(q); assert.equal(m3.length,2); const ma=m3.find(m=>m.para[0]==='a'), mb=m3.find(m=>m.para[0]==='b');
+assert.match(ma.texto,/1 item de EPI, recebido em 28\/12[\s\S]*2 ferramentas, retiradas em 28\/12/); assert.doesNotMatch(ma.texto,/#[ef]=1/); assert.match(mb.assunto,/1 ferramenta$/); assert.match(mb.texto,/#f=1/); assert.equal(ps[ps.length-1][1].title,'Falta assinar'); assert.match(ps[ps.length-1][1].body,/^2 pessoas ainda não assinaram o que receberam: EPI ou ferramenta\./); assert.ok(D3.cautelas[2].avisoEm); assert.equal(D3.cautelas[3].avisoEm,undefined);
+D3.entregas={}; D3.cautelas[1].assinStatus='assinada'; await lembrar({db:mk(D3),...o,agora:T('2026-12-31T14:00:00Z')}); assert.match(ps[ps.length-1][1].body,/^1 pessoa ainda não assinou a ferramenta que retirou\./);
 console.log('robô: tudo certo');

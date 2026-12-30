@@ -96,7 +96,24 @@ service cloud.firestore {
     match /kits/{id}         { allow read: if equipe(); allow create, update: if tem(['admin', 'gerente', 'gestao', 'tst']); allow delete: if (tem(['admin', 'gerente', 'gestao', 'tst'])) && naLixeira('kits', id); }
 
     match /ferramentas/{id}  { allow read: if equipe(); allow create, update: if tem(['admin', 'gerente', 'gestao', 'almox']); allow delete: if (tem(['admin', 'gerente', 'gestao', 'almox'])) && naLixeira('ferramentas', id); }
-    match /cautelas/{id}     { allow read: if equipe(); allow create, update: if tem(['admin', 'gerente', 'gestao', 'almox']); }
+    // cautela de ferramenta: a retirada pode ser assinada a distância, como a entrega de EPI (assinModo, assinStatus). A pessoa só lê as dela que são a distância e só assina uma vez.
+    // Depois que ela assinou pelo celular, a equipe ainda registra a devolução, mas não troca a assinatura, a pessoa, a data nem a lista de ferramentas.
+    match /cautelas/{id} {
+      function forma(d) { return d.get('assinReg', {}).get('forma', ''); }
+      function muda() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      allow read: if equipe() || (aluno() && resource.data.assinModo == 'distancia' && resource.data.funcionarioId == meuFunc());
+      allow create: if tem(['admin', 'gerente', 'gestao', 'almox']) && forma(request.resource.data) != 'celular';
+      allow update: if tem(['admin', 'gerente', 'gestao', 'almox']) && (forma(resource.data) != 'celular' ? forma(request.resource.data) != 'celular'
+        : !muda().hasAny(['assinStatus', 'assinaturaRetirada', 'assinadoEm', 'assinadoTs', 'assinReg', 'assinModo', 'funcionarioId', 'funcionarioNome', 'retiradaEm', 'numero', 'ferramentaIds']) && request.resource.data.itens.size() == resource.data.itens.size());
+      allow update: if tem(['tst']) && muda().hasOnly(['lembEm', 'lembPor', '_upd']);
+      allow update: if aluno() && resource.data.funcionarioId == meuFunc() && resource.data.get('assinModo', '') == 'distancia' && resource.data.get('assinStatus', '') == 'pendente'
+        && muda().hasOnly(['assinStatus', 'assinaturaRetirada', 'assinadoEm', 'assinadoTs', 'assinReg', '_upd'])
+        && request.resource.data.assinStatus == 'assinada' && request.resource.data.assinadoTs == request.time && request.resource.data._upd == request.time
+        && request.resource.data.assinadoEm is string && request.resource.data.assinadoEm.size() < 40
+        && request.resource.data.assinaturaRetirada is string && request.resource.data.assinaturaRetirada.size() < 150000 && request.resource.data.assinaturaRetirada.matches('data:image/png;base64,[A-Za-z0-9+/]+=*')
+        && request.resource.data.assinReg.keys().hasOnly(['forma', 'uid', 'ua']) && request.resource.data.assinReg.forma == 'celular' && request.resource.data.assinReg.uid == request.auth.uid
+        && request.resource.data.assinReg.ua is string && request.resource.data.assinReg.ua.size() <= 200;
+    }
     match /epis/{id}         { allow read: if equipe(); allow create, update: if tem(['admin', 'gerente', 'gestao', 'almox', 'tst']); allow delete: if (tem(['admin', 'gerente', 'gestao', 'almox', 'tst'])) && naLixeira('epis', id); }
     // entrega de EPI. Assinatura presencial: a equipe grava tudo junto. A distância (assinModo 'distancia'): a entrega nasce com assinStatus 'pendente' e o funcionário
     // assina no portal do aluno. Ele só lê as dele que são a distância, só grava os campos da assinatura e só uma vez, com a hora do servidor (assinadoTs).

@@ -62,10 +62,10 @@ window.API = {
   assinarTreino: (id, reg) => updateDoc(doc(fs, 'treinamentos/' + id), { assinAluno: reg }),
   salvarModulo: (id, modId, obj) => updateDoc(doc(fs, 'matriculas/' + id), { ['prog.' + modId]: obj }),
   somarTempo: (id, seg) => updateDoc(doc(fs, 'matriculas/' + id), { tempo: increment(seg) }),
-  /* EPI entregue para assinar a distância: só os da própria pessoa. A assinatura vale para todos os itens mostrados, numa gravação só; a hora que vale é a do servidor (assinadoTs) */
-  episParaAssinar: async fid => (await lista(query(collection(fs, 'entregas'), where('funcionarioId', '==', fid), where('assinModo', '==', 'distancia')))).filter(e => e.assinStatus === 'pendente'),
-  assinarEpis: (ids, img, uid) => { const b = writeBatch(fs), em = new Date().toISOString();
-    ids.forEach(id => b.update(doc(fs, 'entregas/' + id), { assinStatus: 'assinada', assinatura: img, assinadoEm: em, assinadoTs: serverTimestamp(), assinReg: { forma: 'celular', uid, ua: navigator.userAgent.slice(0, 200) }, _upd: serverTimestamp() })); return b.commit(); },
+  /* EPI entregue (col 'entregas') e ferramenta retirada (col 'cautelas') para assinar a distância: só os da própria pessoa. A assinatura vale para todos os itens mostrados, numa gravação só; a hora que vale é a do servidor (assinadoTs) */
+  paraAssinar: async (col, fid) => (await lista(query(collection(fs, col), where('funcionarioId', '==', fid), where('assinModo', '==', 'distancia')))).filter(e => e.assinStatus === 'pendente'),
+  assinarItens: (col, ids, img, uid) => { const b = writeBatch(fs), em = new Date().toISOString();
+    ids.forEach(id => b.update(doc(fs, col + '/' + id), { assinStatus: 'assinada', [col === 'cautelas' ? 'assinaturaRetirada' : 'assinatura']: img, assinadoEm: em, assinadoTs: serverTimestamp(), assinReg: { forma: 'celular', uid, ua: navigator.userAgent.slice(0, 200) }, _upd: serverTimestamp() })); return b.commit(); },
   /* lembretes neste aparelho: 'ativo' · 'inativo' (dá para ligar) · 'bloqueado' · 'instalar' (iPhone fora da tela de início) · 'sem' */
   avisos() {
     if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) return /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone ? 'instalar' : 'sem';

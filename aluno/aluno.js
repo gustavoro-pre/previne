@@ -13,7 +13,7 @@ const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { c
 const ytId = u => { const m = str(u).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/); return m ? m[1] : ''; };
 const LS = {}; const lib = (src, ok) => { if (ok()) return Promise.resolve(); if (!LS[src]) LS[src] = new Promise((r, j) => { const s = document.createElement('script'); s.src = src; s.onload = r; s.onerror = () => { delete LS[src]; j(new Error('lib')); }; document.head.appendChild(s); }); return LS[src]; };
 
-const A = { uid: null, perfil: null, f: null, emp: {}, mats: [], cursos: {}, pads: [], regs: [], trs: [], ext: [], epis: [] };
+const A = { uid: null, perfil: null, f: null, emp: {}, mats: [], cursos: {}, pads: [], regs: [], trs: [], ext: [], ass: { e: [], f: [] } };
 const gate = $('#gate'), app = $('#app');
 const showGate = html => { gate.innerHTML = `<div class="gbox"><div class="glogo">${$('#logo').innerHTML}</div>${html}</div>`; gate.hidden = false; };
 const gmsg = (t, bad) => { const m = gate.querySelector('.msg'); if (m) { m.textContent = t; m.className = 'msg' + (bad ? ' bad' : ''); } };
@@ -22,10 +22,10 @@ const gmsg = (t, bad) => { const m = gate.querySelector('.msg'); if (m) { m.text
 /* entrada direta pelo link da admissão: o candidato não digita CPF nem senha */
 /* link da turma enviado pelo RH/TST: #t=<treinamento> (entra com a própria senha) ou #c=<login + senha provisória + treinamento> (entra direto) */
 /* padrão operacional: #p=<padrão> (ou p dentro de #c=) abre o padrão direto para ler e assinar */
-const LINK = (() => { const h = new URLSearchParams(location.hash.slice(1)); const o = { t: h.get('t') || '', m: h.get('m') || '', p: h.get('p') || '', e: h.get('e') || '', c: null };
+const LINK = (() => { const h = new URLSearchParams(location.hash.slice(1)); const o = { t: h.get('t') || '', m: h.get('m') || '', p: h.get('p') || '', e: h.get('e') ? 'e' : h.get('f') ? 'f' : '', c: null };
   if (h.get('c')) { try { const b = h.get('c').replace(/-/g, '+').replace(/_/g, '/'); o.c = JSON.parse(decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4))))); if (o.c && o.c.t) o.t = o.c.t; if (o.c && o.c.m) o.m = o.c.m; if (o.c && o.c.p) o.p = o.c.p; } catch (_) { o.c = null; } }
   if (location.hash) try { history.replaceState(null, '', location.pathname + location.search); } catch (_) {}
-  if (o.t || o.m || o.p || o.e) try { sessionStorage.setItem('abrirTrein', o.e ? 'e:1' : o.m ? 'm:' + o.m : o.p ? 'p:' + o.p : 't:' + o.t); } catch (_) {}
+  if (o.t || o.m || o.p || o.e) try { sessionStorage.setItem('abrirTrein', o.e ? o.e + ':1' : o.m ? 'm:' + o.m : o.p ? 'p:' + o.p : 't:' + o.t); } catch (_) {}
   return o; })();
 function autoLogin() { let a = null; try { a = JSON.parse(localStorage.getItem('alunoAuto') || 'null'); localStorage.removeItem('alunoAuto'); } catch (_) {}
   if (LINK.c && LINK.c.l && LINK.c.s) { const c = LINK.c; LINK.c = null; showGate('<h1>Abrindo o seu treinamento…</h1><p class="msg"></p>');
@@ -77,8 +77,8 @@ async function carregar(depois) {
   app.innerHTML = '<div class="empty">Carregando…</div>';
   try {
     const fid = A.perfil.funcionarioId;
-    const [f, emp, mats, pads, regs, trs, ext, epis] = await Promise.all([API.funcionario(fid), API.empresa(), API.matriculas(fid), API.padroes(), API.regsPadrao(fid), API.treinamentos(fid), API.externos(fid).catch(() => []), API.episParaAssinar(fid).catch(() => [])]);
-    Object.assign(A, { f: f || {}, emp: emp || {}, mats, pads, regs, trs, ext, epis: epis.sort((a, b) => str(a.data).localeCompare(str(b.data)) || str(a.epiNome).localeCompare(str(b.epiNome), 'pt')) });
+    const [f, emp, mats, pads, regs, trs, ext, epis, ferr] = await Promise.all([API.funcionario(fid), API.empresa(), API.matriculas(fid), API.padroes(), API.regsPadrao(fid), API.treinamentos(fid), API.externos(fid).catch(() => []), API.paraAssinar('entregas', fid).catch(() => []), API.paraAssinar('cautelas', fid).catch(() => [])]);
+    Object.assign(A, { f: f || {}, emp: emp || {}, mats, pads, regs, trs, ext, ass: { e: ordAss('e', epis), f: ordAss('f', ferr) } });
     for (const m of mats) if (!A.cursos[m.cursoId]) A.cursos[m.cursoId] = await API.curso(m.cursoId);
     if (A.emp.nome) $('#emp').textContent = A.emp.nome;
     if (/^data:image\/(png|jpeg);base64,/.test(str(A.emp.logo))) { const l = $('#logo'); l.classList.add('img'); l.innerHTML = `<img src="${A.emp.logo}" alt="Logo">`; }
@@ -110,7 +110,7 @@ function home() {
   const tAss = treinosParaAssinar();
   app.innerHTML = `<h1>Olá, ${esc(str(A.f.nome || A.perfil.nome).split(' ')[0])}</h1><p class="note" style="margin:0">${esc([A.f.matricula, A.f.funcao].filter(Boolean).join(' · '))}</p>
     ${A.semFoto ? '<div class="card" style="border-color:var(--warn,#f2a900)"><b>📷 ' + (A.semFoto === 'outra' ? 'Tire outra foto' : 'Falta a sua foto') + '</b><p class="note" style="margin:4px 0 8px">' + (A.semFoto === 'outra' ? 'A que você mandou não serviu. ' : '') + 'Ela vai para o seu cadastro e para a sua etiqueta de bloqueio e, depois, vai servir para o ponto por foto.</p><button class="btn primary" style="margin:4px 0" id="h-foto" type="button">Tirar a foto</button></div>' : ''}
-    ${A.epis.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>🦺 EPI para assinar</b><p class="note" style="margin:4px 0 8px">Você recebeu ${A.epis.length === 1 ? '1 item' : A.epis.length + ' itens'} de EPI. Confira e assine.</p><button class="btn primary" style="margin:4px 0" id="h-epi" type="button">Conferir e assinar</button></div>` : ''}
+    ${cartaoAss('e')}${cartaoAss('f')}
     ${tAss.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>✍️ Treinamento para assinar</b><p class="note" style="margin:4px 0 8px">Leia o conteúdo e assine a lista de presença e o certificado.</p>${tAss.map(r => `<button class="btn primary" style="margin:4px 0" data-tr="${esc(r.id)}">${esc(r.norma || r.tipoNome)} · ${fmtD(r.termino)}</button>`).join('')}</div>` : ''}
     ${(() => { const pa = cursos.filter(precisaAssinar); return pa.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>✍️ Certificado para assinar</b><p class="note" style="margin:4px 0 8px">Você concluiu ${pa.length > 1 ? pa.length + ' cursos' : 'um curso'} e falta assinar o certificado.</p>${pa.map(m => `<button class="btn primary" style="margin:4px 0" data-ac="${esc(m.id)}">Assinar · ${esc(cursoInfo(m).c.nome)}</button>`).join('')}</div>` : ''; })()}<h3>Cursos</h3>${cursos.length ? cursos.map(m => { const { c, n, ok } = cursoInfo(m); const st = m.concluidoEm ? (c.pratica && !m.praticaOk ? '<span class="badge b-info">Falta a prática presencial</span>' : !m.assinCert ? '<span class="badge b-warn">Falta assinar o certificado</span>' : '<span class="badge b-ok">Concluído</span>') : m.prazo && m.prazo < hoje() ? `<span class="badge b-bad">Prazo vencido ${fmtD(m.prazo)}</span>` : m.prazo ? `<span class="badge b-warn">Até ${fmtD(m.prazo)}</span>` : '';
       return `<button class="item" data-c="${esc(m.id)}"><div class="ico">🎓</div><div class="main"><div class="t1">${esc(c.nome)}</div><div class="t2">${ok} de ${n} módulo(s) ${st}</div><div class="bar"><i style="width:${n ? Math.round(ok / n * 100) : 0}%"></i></div></div></button>`; }).join('') : '<div class="empty">Nenhum curso liberado para você.</div>'}
@@ -118,55 +118,69 @@ function home() {
     ${P.filter(x => x.st === 'ok').length ? `<h3>Padrões e checklists assinados</h3>${P.filter(x => x.st === 'ok').map(x => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(x.p.codigo)} · ${esc(x.p.titulo)}</div><div class="t2">Revisão ${esc(x.p.rev)} · assinado em ${fmtD(x.r.data)}</div></div><span class="badge b-ok">OK</span></div>`).join('')}` : ''}
     <h3>Meus treinamentos</h3>${Object.values(ult).length || A.ext.length ? Object.values(ult).map(r => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(r.norma || r.tipoNome)}</div><div class="t2">${esc(r.tipoNome)} · ${fmtD(r.termino)}</div></div>${val(r)}</div>`).join('') + A.ext.map(r => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(r.tipo)}</div><div class="t2">${esc(r.entidade || '')} · ${fmtD(r.termino)}</div></div>${val(r)}</div>`).join('') : '<div class="empty">Nenhum treinamento registrado.</div>'}${cartaoAvisos()}`;
   ligarCartaoAvisos();
-  if ($('#h-epi')) $('#h-epi').onclick = abrirEpi;
+  $$('#app [data-ass]').forEach(b => b.onclick = () => abrirAss(b.dataset.ass));
   if ($('#h-foto')) $('#h-foto').onclick = () => telaFoto(false);
   $$('#app [data-c]').forEach(b => b.onclick = () => abrirCurso(b.dataset.c));
   $$('#app [data-ac]').forEach(b => b.onclick = () => assinarCert(b.dataset.ac));
   $$('#app [data-tr]').forEach(b => b.onclick = () => abrirTreino(b.dataset.tr));
   const alvo = (() => { try { const t = sessionStorage.getItem('abrirTrein'); sessionStorage.removeItem('abrirTrein'); return t; } catch (_) { return ''; } })();
   if (alvo) { const [k, id] = alvo.includes(':') ? [alvo.slice(0, 1), alvo.slice(2)] : ['t', alvo];
-    if (k === 'e') { if (A.epis.length) return abrirEpi(); toast('Você não tem EPI para assinar. Obrigado!', 'ok'); }
+    if (ASSINA[k]) { if (pendAss(k).length) return abrirAss(k); toast(ASSINA[k].nada, 'ok'); }
     if (k === 'm' && A.mats.some(m => m.id === id && A.cursos[m.cursoId])) return abrirCurso(id);
     if (k === 't' && A.trs.some(r => r.id === id)) return abrirTreino(id);
     if (k === 'p') { const x = P.find(y => y.p.id === id); if (x && x.st !== 'ok') return abrirPadrao(id); if (x) toast('Você já assinou este padrão. Obrigado!', 'ok'); else toast('Este padrão não está liberado para você. Fale com o RH.', 'bad'); }
-    else if (k !== 'e') toast('Este treinamento não está no seu cadastro. Fale com o RH.', 'bad'); }
+    else if (!ASSINA[k]) toast('Este treinamento não está no seu cadastro. Fale com o RH.', 'bad'); }
   $$('#app [data-p]').forEach(b => b.onclick = () => abrirPadrao(b.dataset.p));
 }
 
-/* ---------- EPI recebido: confere os itens e assina uma vez (NR-06). A entrega já está registrada; aqui entra só a assinatura e a data dela ---------- */
+/* ---------- EPI recebido (NR-06) e ferramenta retirada: confere os itens e assina uma vez. A entrega já está registrada; aqui entra só a assinatura e a data dela ---------- */
 const diaDe = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.getFullYear() + '-' + z2(d.getMonth() + 1) + '-' + z2(d.getDate()); };
-function abrirEpi() {
-  if (!A.epis.length) return home(); pararTimer(); window.scrollTo(0, 0); const L = A.epis.slice(), dias = [...new Set(L.map(e => diaDe(e.data)))];
-  app.innerHTML = `<button class="back" id="bk">‹ Início</button><h2>EPI para assinar</h2><p class="note" style="margin-top:-6px">Confira o que você recebeu e assine no fim.</p>
-    ${dias.map(d => `<div class="card"><b>Recebido em ${fmtD(d)}</b>${L.filter(e => diaDe(e.data) === d).map(e => `<div style="display:flex;gap:10px;align-items:flex-start;border-top:1px solid var(--line);padding-top:10px;margin-top:10px"><div style="flex:1;min-width:0"><div class="t1">${esc(e.epiNome)}</div><div class="t2">${[e.ca ? 'CA ' + esc(e.ca) : '', e.tamanho ? 'Tamanho ' + esc(e.tamanho) : ''].filter(Boolean).join(' · ')}</div></div><span class="badge b-mut">${num(e.qtd) || 1} un.</span></div>`).join('')}</div>`).join('')}
-    <p class="note">Faltou algum item ou tem algo errado? Não assine e fale com o almoxarifado ou com o técnico de segurança.</p>
-    <div class="card"><b>Assinar</b><label style="display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-size:15px;color:var(--ink)"><input type="checkbox" id="ep-li" style="width:22px;height:22px;flex:none;margin:1px 0 0"> <span>Eu, <b>${esc(A.f.nome)}</b>, declaro que recebi gratuitamente os EPIs listados acima, em perfeito estado, e que fui orientado sobre seu uso correto, guarda, conservação e higienização, conforme a NR-6. Comprometo-me a usá-los apenas para a finalidade a que se destinam e a comunicar qualquer alteração que os torne impróprios para uso.</span></label>
+/* o que se assina a distância: e = EPI recebido, f = ferramenta retirada. A mesma tela serve aos dois */
+const ASSINA = {
+  e: { col: 'entregas', ic: '🦺', tit: 'EPI para assinar', ok: 'EPI assinado', ja: 'Este EPI já estava assinado. Obrigado!', nada: 'Você não tem EPI para assinar. Obrigado!', marque: 'Marque a declaração de que recebeu os EPIs.', erro: 'Faltou algum item ou tem algo errado? Não assine e fale com o almoxarifado ou com o técnico de segurança.',
+    n: L => L.length, qtd: n => n === 1 ? '1 item' : n + ' itens', frase: n => `Você recebeu ${n === 1 ? '1 item' : n + ' itens'} de EPI. Confira e assine.`, quando: e => e.data,
+    termo: 'declaro que recebi gratuitamente os EPIs listados acima, em perfeito estado, e que fui orientado sobre seu uso correto, guarda, conservação e higienização, conforme a NR-6. Comprometo-me a usá-los apenas para a finalidade a que se destinam e a comunicar qualquer alteração que os torne impróprios para uso.',
+    cartoes: L => [...new Set(L.map(e => diaDe(e.data)))].map(d => [`Recebido em ${fmtD(d)}`, L.filter(e => diaDe(e.data) === d).map(e => [e.epiNome, [e.ca ? 'CA ' + e.ca : '', e.tamanho ? 'Tamanho ' + e.tamanho : ''], (num(e.qtd) || 1) + ' un.'])]) },
+  f: { col: 'cautelas', ic: '🔧', tit: 'Ferramenta para assinar', ok: 'Ferramenta assinada', ja: 'Esta ferramenta já estava assinada. Obrigado!', nada: 'Você não tem ferramenta para assinar. Obrigado!', marque: 'Marque a declaração de que recebeu as ferramentas.', erro: 'Faltou alguma ferramenta ou tem algo errado? Não assine e fale com o almoxarifado.',
+    n: L => L.reduce((a, c) => a + (c.itens || []).length, 0), qtd: n => n === 1 ? '1 ferramenta' : n + ' ferramentas', frase: n => `Você retirou ${n === 1 ? '1 ferramenta' : n + ' ferramentas'}. Confira e assine.`, quando: c => c.retiradaEm,
+    termo: 'declaro que recebi as ferramentas listadas acima em perfeito estado de conservação e funcionamento, comprometendo-me a utilizá-las somente para o serviço, zelar pela sua guarda e devolvê-las ao almoxarifado no prazo combinado ou quando solicitado. Estou ciente de que perda ou dano por mau uso deverá ser comunicado imediatamente.',
+    cartoes: L => L.map(c => [`Retirada em ${fmtD(diaDe(c.retiradaEm))}${c.previsaoDevolucao ? ' · devolver até ' + fmtD(c.previsaoDevolucao) : ''}`, (c.itens || []).map(i => [i.descricao, ['Código ' + str(i.codigo), c.os ? 'OS / local: ' + c.os : ''], i.devolvido ? 'Já devolvida' : 'Com você'])]) }
+};
+const pendAss = k => A.ass[k] || [];
+const ordAss = (k, L) => L.sort((a, b) => str(ASSINA[k].quando(a)).localeCompare(str(ASSINA[k].quando(b))) || str(a.epiNome || a.numero).localeCompare(str(b.epiNome || b.numero), 'pt'));
+const cartaoAss = k => { const T = ASSINA[k], L = pendAss(k); return L.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>${T.ic} ${T.tit}</b><p class="note" style="margin:4px 0 8px">${T.frase(T.n(L))}</p><button class="btn primary" style="margin:4px 0" data-ass="${k}" type="button">Conferir e assinar</button></div>` : ''; };
+function abrirAss(k) {
+  const T = ASSINA[k]; if (!pendAss(k).length) return home(); pararTimer(); window.scrollTo(0, 0); const L = pendAss(k).slice();
+  app.innerHTML = `<button class="back" id="bk">‹ Início</button><h2>${T.tit}</h2><p class="note" style="margin-top:-6px">Confira o que você ${k === 'f' ? 'retirou' : 'recebeu'} e assine no fim.</p>
+    ${T.cartoes(L).map(([tit, I]) => `<div class="card"><b>${esc(tit)}</b>${I.map(([nome, det, un]) => `<div style="display:flex;gap:10px;align-items:flex-start;border-top:1px solid var(--line);padding-top:10px;margin-top:10px"><div style="flex:1;min-width:0"><div class="t1">${esc(nome)}</div><div class="t2">${det.filter(Boolean).map(esc).join(' · ')}</div></div><span class="badge b-mut">${esc(un)}</span></div>`).join('')}</div>`).join('')}
+    <p class="note">${T.erro}</p>
+    <div class="card"><b>Assinar</b><label style="display:flex;gap:10px;align-items:flex-start;margin:10px 0;font-size:15px;color:var(--ink)"><input type="checkbox" id="ep-li" style="width:22px;height:22px;flex:none;margin:1px 0 0"> <span>Eu, <b>${esc(A.f.nome)}</b>, ${T.termo}</span></label>
       <p class="note" style="margin-bottom:4px">Assine com o dedo no quadro:</p><div id="ep-pad"></div><button class="btn primary" id="ep-go" type="button">Assinar</button></div>`;
   $('#bk').onclick = home; const pd = padAss($('#ep-pad'));
   $('#ep-go').onclick = async () => {
-    if (!$('#ep-li').checked) return toast('Marque a declaração de que recebeu os EPIs.', 'bad'); if (pd.vazio()) return toast('Faça a sua assinatura no quadro.', 'bad');
+    if (!$('#ep-li').checked) return toast(T.marque, 'bad'); if (pd.vazio()) return toast('Faça a sua assinatura no quadro.', 'bad');
     const b = $('#ep-go'); b.disabled = true; b.textContent = 'Salvando…';
-    try { await API.assinarEpis(L.map(e => e.id), pd.img(), A.uid); A.epis = A.epis.filter(e => !L.includes(e)); telaEpiOk(L.length); }
-    catch (e) { /* pode já ter sido assinado no balcão: relê antes de reclamar */ const r = await API.episParaAssinar(A.f.id).catch(() => null);
-      if (r && !r.some(x => L.some(y => y.id === x.id))) { A.epis = r; toast('Este EPI já estava assinado. Obrigado!', 'ok'); return home(); }
-      if (r && r.length !== L.length) { A.epis = r; toast('A lista mudou. Confira e assine de novo.', 'bad'); return abrirEpi(); }
+    try { await API.assinarItens(T.col, L.map(e => e.id), pd.img(), A.uid); A.ass[k] = pendAss(k).filter(e => !L.includes(e)); telaAssOk(k, T.n(L)); }
+    catch (e) { /* pode já ter sido assinado no balcão: relê antes de reclamar */ const r = await API.paraAssinar(T.col, A.f.id).catch(() => null); if (r) ordAss(k, r);
+      if (r && !r.some(x => L.some(y => y.id === x.id))) { A.ass[k] = r; toast(T.ja, 'ok'); return home(); }
+      if (r && r.length !== L.length) { A.ass[k] = r; toast('A lista mudou. Confira e assine de novo.', 'bad'); return abrirAss(k); }
       b.disabled = false; b.textContent = 'Assinar'; toast('Não foi possível salvar. Verifique a internet e tente de novo.', 'bad'); }
   };
 }
-function telaEpiOk(n) {
-  window.scrollTo(0, 0);
-  app.innerHTML = `<div class="card" style="text-align:center;border-color:var(--ok)"><div style="font-size:40px">✅</div><h2 style="margin:4px 0">EPI assinado</h2><p class="note" style="margin:0">${n === 1 ? '1 item assinado' : n + ' itens assinados'}. Obrigado!</p></div>${A.epis.length ? '<button class="btn accent" id="ep-mais" type="button">Falta assinar mais EPI</button>' : ''}<button class="btn primary" id="bk" type="button">Ir para o início</button>${cartaoAvisos()}`;
-  $('#bk').onclick = home; if ($('#ep-mais')) $('#ep-mais').onclick = abrirEpi; ligarCartaoAvisos();
+function telaAssOk(k, n) {
+  window.scrollTo(0, 0); const T = ASSINA[k], mais = Object.keys(ASSINA).find(x => pendAss(x).length);
+  app.innerHTML = `<div class="card" style="text-align:center;border-color:var(--ok)"><div style="font-size:40px">✅</div><h2 style="margin:4px 0">${T.ok}</h2><p class="note" style="margin:0">${T.qtd(n)} ${k === 'f' ? (n === 1 ? 'assinada' : 'assinadas') : (n === 1 ? 'assinado' : 'assinados')}. Obrigado!</p></div>${mais ? `<button class="btn accent" id="ep-mais" type="button">Falta assinar: ${mais === 'f' ? 'ferramenta' : 'EPI'}</button>` : ''}<button class="btn primary" id="bk" type="button">Ir para o início</button>${cartaoAvisos()}`;
+  $('#bk').onclick = home; if (mais) $('#ep-mais').onclick = () => abrirAss(mais); ligarCartaoAvisos();
 }
 /* lembretes no celular: a pessoa liga uma vez; sem isso, o lembrete depende do WhatsApp */
 function cartaoAvisos() {
-  const s = API.avisos ? API.avisos() : 'sem'; if (s === 'inativo') return '<h3>Lembretes</h3><div class="card" id="av"><b>🔔 Receber lembretes neste celular</b><p class="note" style="margin:4px 0 8px">O celular avisa quando tiver EPI para você assinar.</p><button class="btn ghost" id="av-go" style="margin:0" type="button">Ligar lembretes</button></div>';
+  const s = API.avisos ? API.avisos() : 'sem'; if (s === 'inativo') return '<h3>Lembretes</h3><div class="card" id="av"><b>🔔 Receber lembretes neste celular</b><p class="note" style="margin:4px 0 8px">O celular avisa quando tiver EPI ou ferramenta para você assinar.</p><button class="btn ghost" id="av-go" style="margin:0" type="button">Ligar lembretes</button></div>';
   if (s === 'instalar') return '<h3>Lembretes</h3><div class="card"><b>🔔 Receber lembretes no iPhone</b><p class="note" style="margin:4px 0 0">No Safari, toque em Compartilhar e em “Adicionar à Tela de Início”. Abra por esse ícone, entre de novo e ligue os lembretes.</p></div>';
   return s === 'bloqueado' ? '<h3>Lembretes</h3><div class="card"><p class="note" style="margin:0">🔔 As notificações deste site estão bloqueadas neste celular. Para receber lembretes, libere nas configurações do navegador.</p></div>' : '';
 }
 function ligarCartaoAvisos() { const b = $('#av-go'); if (!b) return; b.onclick = async () => { b.disabled = true; b.textContent = 'Ligando…'; try { await API.ligarAvisos(); $('#av').innerHTML = '<b>🔔 Lembretes ligados neste celular</b>'; } catch (e) { b.disabled = false; b.textContent = 'Ligar lembretes'; toast((e && e.message) || 'Não foi possível ligar agora.', 'bad'); } }; }
 /* lembrete tocado com o portal já aberto: o endereço só muda no # e a página não recarrega */
-window.addEventListener('hashchange', () => { if (!/^#e=/.test(location.hash)) return; try { history.replaceState(null, '', location.pathname + location.search); sessionStorage.setItem('abrirTrein', 'e:1'); } catch (_) {} if (A.uid && gate.hidden) carregar(); });
+window.addEventListener('hashchange', () => { const m = /^#([ef])=/.exec(location.hash); if (!m) return; try { history.replaceState(null, '', location.pathname + location.search); sessionStorage.setItem('abrirTrein', m[1] + ':1'); } catch (_) {} if (A.uid && gate.hidden) carregar(); });
 
 /* ---------- foto da pessoa: serve para o cadastro, a etiqueta e, depois, o ponto por foto. Câmera da frente; o app escolhe o quadro mais nítido, confere (rosto.js) e recusa foto escura,
    tremida, sem rosto, de lado, cortada ou com mais gente. Depois de 3 recusas dá para enviar assim mesmo (quem revisa decide). Se a câmera falhar ou a pessoa deixar para depois, segue para os cursos. ---------- */

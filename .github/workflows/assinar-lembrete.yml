@@ -1,5 +1,5 @@
 name: Falta assinar - lembrete diário
-# Lembrete ligado em 29/12/2026, só para EPI (os itens vêm de FONTES, em tools/assinar-lembrete.mjs). Pelo botão, modo 'contar' não envia nada e 'teste' manda só para quem tem itens de teste. Sem os Secrets SISTEMAS_SMTP_USUARIO / SISTEMAS_SMTP_SENHA vai apenas o aviso no celular.
+# Lembrete ligado em 29/12/2026, para EPI e ferramenta (os itens vêm de FONTES, em tools/assinar-lembrete.mjs). Pelo botão, modo 'contar' não envia nada e 'teste' manda só para quem tem itens de teste. Sem os Secrets SISTEMAS_SMTP_USUARIO / SISTEMAS_SMTP_SENHA vai apenas o aviso no celular.
 on:
   schedule:
     - cron: '12 11-22 * * *'

@@ -1,7 +1,7 @@
 // PREVINE · Lembrete diário de quem tem coisa para assinar no Portal do Aluno.
 // Para o funcionário: no máximo um lembrete por dia, por e-mail (tools/envio.mjs, se houver e-mail no cadastro) e por aviso no celular (se ele ligou no Portal do Aluno).
 // Para almoxarifado, TST e gestão: um aviso por dia com quantos faltam. A lista de EPI fica em Ferramentas & EPI > Painel.
-// O que lembrar vem de FONTES. Hoje só EPI; documentos e treinamentos entram com outra função que devolva as mesmas informações, e a pessoa continua recebendo uma mensagem só.
+// O que lembrar vem de FONTES. Hoje EPI e ferramenta retirada (cautela); documentos e treinamentos entram com outra função que devolva as mesmas informações, e a pessoa continua recebendo uma mensagem só.
 // Entregas de teste (teste: true) não entram no aviso da equipe. SO_TESTE=sim manda só para quem tem apenas itens de teste, a qualquer hora.
 // ENVIAR=sim manda de verdade; qualquer outra coisa só conta. Pode rodar quantas vezes for: não repete no mesmo dia. Repositório público: o log só mostra contagens.
 import { CANAIS } from './envio.mjs';
@@ -9,13 +9,19 @@ export const PORTAL = 'https://app.previneeletrica.com.br/aluno/';
 const dia = v => { const t = typeof v === 'number' ? v : Date.parse(v || ''); return isNaN(t) ? '' : new Date(t - 3 * 36e5).toISOString().slice(0, 10); }; // dia em Brasília
 const br = d => d.slice(8, 10) + '/' + d.slice(5, 7);
 const nomeCurto = n => { const p = String(n || '').trim().split(/\s+/)[0] || ''; return p ? p[0].toUpperCase() + p.slice(1).toLowerCase() : ''; };
-/* cada fonte devolve uma linha por pessoa: { fid, desde, dias: [AAAA-MM-DD], resumo, curto, hash, avisos: [datas já avisadas], falhou: [datas], gravar(dados) } */
+const quandoTxt = dias => dias.length > 2 ? br(dias[0]) + ' a ' + br(dias[dias.length - 1]) : dias.map(br).join(' e ');
+/* cada fonte devolve uma linha por pessoa: { tipo, fid, desde, dias: [AAAA-MM-DD], resumo, curto, hash, avisos: [datas já avisadas], falhou: [datas], gravar(dados) } */
+const porPessoa = async (db, col) => { const G = new Map(); (await db.collection(col).where('assinStatus', '==', 'pendente').get()).docs.forEach(d => { const e = Object.assign({ ref: d.ref }, d.data()); if (e.funcionarioId) G.set(e.funcionarioId, (G.get(e.funcionarioId) || []).concat(e)); }); return [...G]; };
+const comum = L => ({ teste: L.every(e => e.teste === true), avisos: L.flatMap(e => [e.avisoEm, e.lembEm]), falhou: L.map(e => e.avisoFalhaEm), gravar: async x => { for (const e of L) await e.ref.update(x); } });
 export const FONTES = {
   async epi(db) {
-    const G = new Map(); (await db.collection('entregas').where('assinStatus', '==', 'pendente').get()).docs.forEach(d => { const e = Object.assign({ ref: d.ref }, d.data()); if (e.funcionarioId) G.set(e.funcionarioId, (G.get(e.funcionarioId) || []).concat(e)); });
-    return [...G].map(([fid, L]) => { const n = L.length, dias = [...new Set(L.map(e => dia(e.data)))].sort(), t = (n === 1 ? '1 item' : n + ' itens') + ' de EPI';
-      return { fid, teste: L.every(e => e.teste === true), desde: dias[0], dias, curto: t, resumo: `${t}, ${n === 1 ? 'recebido' : 'recebidos'} em ${dias.length > 2 ? br(dias[0]) + ' a ' + br(dias[dias.length - 1]) : dias.map(br).join(' e ')}`, hash: '#e=1',
-        avisos: L.flatMap(e => [e.avisoEm, e.lembEm]), falhou: L.map(e => e.avisoFalhaEm), gravar: async x => { for (const e of L) await e.ref.update(x); } }; });
+    return (await porPessoa(db, 'entregas')).map(([fid, L]) => { const n = L.length, dias = [...new Set(L.map(e => dia(e.data)))].sort(), t = (n === 1 ? '1 item' : n + ' itens') + ' de EPI';
+      return { tipo: 'epi', fid, desde: dias[0], dias, curto: t, resumo: `${t}, ${n === 1 ? 'recebido' : 'recebidos'} em ${quandoTxt(dias)}`, hash: '#e=1', ...comum(L) }; });
+  },
+  /* ferramenta: conta a retirada (a devolução não pede assinatura do funcionário) */
+  async ferramenta(db) {
+    return (await porPessoa(db, 'cautelas')).map(([fid, L]) => { const n = L.reduce((a, c) => a + (c.itens || []).length, 0) || L.length, dias = [...new Set(L.map(c => dia(c.retiradaEm)))].sort(), t = n === 1 ? '1 ferramenta' : n + ' ferramentas';
+      return { tipo: 'ferramenta', fid, desde: dias[0], dias, curto: t, resumo: `${t}, ${n === 1 ? 'retirada' : 'retiradas'} em ${quandoTxt(dias)}`, hash: '#f=1', ...comum(L) }; });
   }
 };
 export function mensagem(nome, itens, hoje, primeira) {
@@ -34,10 +40,10 @@ export async function lembrar({ db, push, canais = [], fontes = Object.values(FO
   const usuarios = (await db.collection('usuarios').get()).docs.map(d => Object.assign({ id: d.id }, d.data())).filter(u => u.ativo !== false);
   const toks = (await db.collection('push_tokens').get()).docs.map(d => Object.assign({ id: d.id }, d.data()));
   const vivos = new Set(); for (const c of canais) if (c.ligado) { if (await c.pronto()) vivos.add(c); else R.fora.push(c.nome); }
-  let atrasadas = 0, semAviso = 0; const desde = L => L.map(x => x.desde).sort()[0];
+  let atrasadas = 0, semAviso = 0; const tipos = new Set(); const desde = L => L.map(x => x.desde).sort()[0];
   for (const [fid, L] of [...G].sort((a, b) => desde(a[1]).localeCompare(desde(b[1])))) {
     const s = await db.doc('funcionarios/' + fid).get(), f = s.exists ? s.data() : null; if (!f || f.ativo === false) { R.desligadas++; continue; }
-    const velha = desde(L) < hoje && !L.every(x => x.teste); if (velha) atrasadas++;
+    const velha = desde(L) < hoje && !L.every(x => x.teste); if (velha) { atrasadas++; L.filter(x => x.desde < hoje).forEach(x => tipos.add(x.tipo)); }
     if (!soTeste && L.some(x => x.avisos.some(d => dia(d) === hoje))) { R.jaAvisadas++; continue; }
     const us = usuarios.filter(u => u.papel === 'funcionario' && u.funcionarioId === fid), via = [], em = new Date(agora).toISOString();
     for (const t of toks.filter(t => us.some(u => u.id === t.uid))) if ((!enviar || await push(t, { title: 'Falta a sua assinatura', body: L.map(x => x.curto).join(', ') + '. Toque para conferir e assinar.', url: '/aluno/' + (L.length === 1 ? L[0].hash : ''), tag: 'assinar' })) && !via.includes('celular')) { via.push('celular'); R.celular++; }
@@ -53,8 +59,9 @@ export async function lembrar({ db, push, canais = [], fontes = Object.values(FO
   const est = db.doc('push_estado/assinar'), ja = ((await est.get()).data() || {}).dia === hoje;
   if (atrasadas && !ja && !soTeste) {
     const ids = usuarios.filter(u => ['almox', 'tst', 'gestao'].includes(u.papel)).map(u => u.id);
-    const body = (atrasadas === 1 ? '1 pessoa ainda não assinou o EPI que recebeu.' : atrasadas + ' pessoas ainda não assinaram o EPI que receberam.') + (semAviso ? ` ${semAviso} sem lembrete automático: use o botão do WhatsApp.` : '');
-    for (const t of toks.filter(t => ids.includes(t.uid))) if (!enviar || await push(t, { title: 'EPI sem assinatura', body, url: '/ferramentas/#painel', tag: 'assequipe' })) R.equipe++;
+    const so = tipos.size === 1 ? [...tipos][0] : '', um = atrasadas === 1, oque = so === 'epi' ? (um ? 'o EPI que recebeu' : 'o EPI que receberam') : so === 'ferramenta' ? (um ? 'a ferramenta que retirou' : 'a ferramenta que retiraram') : 'o que receberam: EPI ou ferramenta';
+    const body = (um ? '1 pessoa ainda não assinou ' + oque.replace('receberam:', 'recebeu:') : atrasadas + ' pessoas ainda não assinaram ' + oque) + '.' + (semAviso ? ` ${semAviso} sem lembrete automático: use o botão do WhatsApp.` : '');
+    for (const t of toks.filter(t => ids.includes(t.uid))) if (!enviar || await push(t, { title: so === 'epi' ? 'EPI sem assinatura' : so === 'ferramenta' ? 'Ferramenta sem assinatura' : 'Falta assinar', body, url: '/ferramentas/#painel', tag: 'assequipe' })) R.equipe++;
     if (enviar) await est.set({ dia: hoje });
   }
   return R;
