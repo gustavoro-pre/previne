@@ -47,6 +47,7 @@ async function trilha(primeira) {
   if (primeira) fila = pend; else { const novos = op.filter(s => !CAD.visto(s)); fila = ob.concat(alvo ? [] : novos.length ? novos : op.filter(s => Date.now() - CAD.visto(s) >= CAD.dias[s] * 864e5).slice(0, ob.length ? 0 : 1)); }
   for (let i = 0; i < fila.length; i++) { const s = fila[i], uid = A.uid; if (!FALTA[s]()) continue; CAD.marcar(s);
     do { await new Promise(ok => TELAS[s](ok, { passo: fila.length > 1 ? `Passo ${i + 1} de ${fila.length}` : '', primeira, obr: trava(s) })); if (A.uid !== uid || !A.perfil) return; } while (trava(s)); }
+  if (fila.length && A.f.id && !Object.keys(A.adiado || {}).length) { const uid = A.uid; await relerAss(); if (A.uid !== uid || !A.perfil) return; }
   gate.hidden = true; home();
 }
 const passo = o => o && o.passo ? `<p class="note" style="margin:8px 0 0">${o.passo}</p>` : '';

@@ -80,7 +80,7 @@ async function carregar(depois) {
   try {
     const fid = A.perfil.funcionarioId;
     const [f, emp, mats, pads, regs, trs, ext, epis, ferr] = await Promise.all([API.funcionario(fid), API.empresa(), API.matriculas(fid), API.padroes(), API.regsPadrao(fid), API.treinamentos(fid), API.externos(fid).catch(() => []), API.paraAssinar('entregas', fid).catch(() => []), API.paraAssinar('cautelas', fid).catch(() => [])]);
-    Object.assign(A, { f: f || {}, emp: emp || {}, mats, pads, regs, trs, ext, ass: { e: ordAss('e', epis), f: ordAss('f', ferr) } });
+    Object.assign(A, { f: f || {}, emp: emp || {}, mats, pads, regs, trs, ext, ass: { e: ordAss('e', epis), f: ordAss('f', ferr) }, lidoEm: Date.now() });
     for (const m of mats) if (!A.cursos[m.cursoId]) A.cursos[m.cursoId] = await API.curso(m.cursoId);
     if (A.emp.nome) $('#emp').textContent = A.emp.nome;
     if (/^data:image\/(png|jpeg);base64,/.test(str(A.emp.logo))) { const l = $('#logo'); l.classList.add('img'); l.innerHTML = `<img src="${A.emp.logo}" alt="Logo">`; }
@@ -108,7 +108,7 @@ function home() {
   const ult = {}; A.trs.filter(r => str(r.inicio) <= hoje()).forEach(r => { const k = r.norma || r.tipoNome; if (!ult[k] || str(ult[k].termino) < str(r.termino)) ult[k] = r; });
   const val = r => !r.validade ? '<span class="badge b-mut">Sem validade</span>' : r.validade < hoje() ? `<span class="badge b-bad">Vencido ${fmtD(r.validade)}</span>` : `<span class="badge b-ok">Válido até ${fmtD(r.validade)}</span>`;
   const tAss = treinosParaAssinar();
-  app.innerHTML = `<h1>Olá, ${esc(str(A.f.nome || A.perfil.nome).split(' ')[0])}</h1><p class="note" style="margin:0">${esc([A.f.matricula, A.f.funcao].filter(Boolean).join(' · '))}</p>
+  app.innerHTML = `<h1 id="ini">Olá, ${esc(str(A.f.nome || A.perfil.nome).split(' ')[0])}</h1><p class="note" style="margin:0">${esc([A.f.matricula, A.f.funcao].filter(Boolean).join(' · '))}</p>
     ${FALTA.foto() ? '<div class="card" style="border-color:var(--warn,#f2a900)"><b>📷 ' + (A.semFoto === 'outra' ? 'Tire outra foto' : 'Falta a sua foto') + '</b><p class="note" style="margin:4px 0 8px">' + (A.semFoto === 'outra' ? 'A que você mandou não serviu. ' : '') + 'Ela vai para o seu cadastro e para a sua etiqueta de bloqueio e, depois, vai servir para o ponto por foto.</p><button class="btn primary" style="margin:4px 0" id="h-foto" type="button">Tirar a foto</button></div>' : ''}
     ${cartaoAss('e')}${cartaoAss('f')}
     ${cartaoCadastro()}
@@ -174,7 +174,12 @@ function telaAssOk(k, n) {
   $('#bk').onclick = home; if (mais) $('#ep-mais').onclick = () => abrirAss(mais); ligarCadastro();
 }
 /* lembrete tocado com o portal já aberto: o endereço só muda no # e a página não recarrega */
-window.addEventListener('hashchange', () => { const m = /^#([ef])=/.exec(location.hash); if (!m) return; try { history.replaceState(null, '', location.pathname + location.search); sessionStorage.setItem('abrirTrein', m[1] + ':1'); } catch (_) {} if (A.uid && gate.hidden) carregar(); });
+window.addEventListener('hashchange', () => { const m = /^#([ef])=/.exec(location.hash); if (!m) return; try { history.replaceState(null, '', location.pathname + location.search); sessionStorage.setItem('abrirTrein', m[1] + ':1'); } catch (_) {} if (A.uid && gate.hidden) { if (velho()) location.reload(); else carregar(); } });
+/* o app fica aberto no celular por horas: de volta à tela de início, busca a versão e as pendências novas. Fora do início não mexe, para não perder prova nem assinatura */
+const velho = () => navigator.onLine !== false && Date.now() - (A.lidoEm || 0) > 10 * 60e3;
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && A.uid && gate.hidden && $('#ini') && velho()) location.reload(); });
+/* EPI e ferramenta lançados enquanto a pessoa preenchia o cadastro. Sem resposta em 6 segundos, segue com a lista que já tinha */
+async function relerAss() { await Promise.all(['e', 'f'].map(async k => { const r = await Promise.race([API.paraAssinar(ASSINA[k].col, A.f.id).catch(() => null), new Promise(ok => setTimeout(() => ok(null), 6000))]); if (r) A.ass[k] = ordAss(k, r); })); }
 
 /* ---------- foto da pessoa: serve para o cadastro, a etiqueta e, depois, o ponto por foto. Câmera da frente; o app escolhe o quadro mais nítido, confere (rosto.js) e recusa foto escura,
    tremida, sem rosto, de lado, cortada ou com mais gente. Depois de 3 recusas dá para enviar assim mesmo (quem revisa decide). Obrigatória para usar o portal (cadastro.js); se a câmera falhar, a tela explica e o RH pode liberar a pessoa. ---------- */
