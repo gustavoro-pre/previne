@@ -1,0 +1,20 @@
+name: "Fiori: olhar a tela de entrada (sem login)"
+# Só roda no ramo fiori-robo, quando tools/fiori-olhar.mjs muda. Não recebe nenhum Secret.
+on:
+  push:
+    branches: [fiori-robo]
+    paths: ['tools/fiori-olhar.mjs']
+permissions:
+  contents: read
+jobs:
+  olhar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: |
+          cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          node fiori-olhar.mjs
