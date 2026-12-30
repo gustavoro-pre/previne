@@ -149,7 +149,7 @@ function tFiori() {
 /* tudo que o programa pede, com o modelo e o item do Fiori */
 const trocaMod = k => { const x = (D.cfg.modelos || {})[k], m = PP.modelo(k); return m.troca && !(x && x.ppa) ? m.troca : ''; };
 function tDocs() {
-  const li = d => { const m = d.pap && PP.modelo(d.pap), x = d.pap && (D.cfg.modelos || {})[d.pap], tr = d.pap && trocaMod(d.pap);
+  const li = d => { const m = d.pap && PP.modelo(d.pap), x = d.pap && (D.cfg.modelos || {})[d.pap], tr = d.pap && !d.fora && trocaMod(d.pap);
     return `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(d.t)}</div><div class="t2">${esc(d.q)} · ${esc(d.x)}</div><div class="nx">${d.f ? `Fiori: ${esc(d.f)}${d.duv ? ', a confirmar no sistema' : ''}` : 'Fiori: o manual não mostra um item só para este'}</div>${d.fora ? '<div class="t2">A PPA não pede. O manual do Fiori pede.</div>' : ''}${tr ? `<div class="av warn">${esc(tr)}</div>` : ''}
       ${x ? `<div class="actions" style="justify-content:flex-start"><button class="btn sm ghost" data-a="papelB" data-v="${d.pap}" type="button" style="flex:none">Baixar em branco</button></div>` : ''}</div>${m ? tr ? bd('warn', 'Modelo a trocar') : x ? bd('ok', 'Com modelo') : bd('warn', 'Falta o modelo') : bd('mut', 'Sem modelo')}</div>`; };
   return `<p class="note" style="margin-top:0">O que juntar em cada apadrinhamento de 365 dias, pela PPA.SST.056. Guarde o papel assinado aqui e anexe também no Fiori. Os itens do Fiori vêm do manual PO 0050 Rev. 3.</p>
