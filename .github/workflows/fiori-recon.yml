@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: '20'
       - env:
-          LOGINS: '1,2'
+          LOGINS: '1'
           FIORI_USUARIO_1: ${{ secrets.FIORI_USUARIO_1 }}
           FIORI_SENHA_1: ${{ secrets.FIORI_SENHA_1 }}
           FIORI_USUARIO_2: ${{ secrets.FIORI_USUARIO_2 }}
