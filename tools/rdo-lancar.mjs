@@ -220,7 +220,9 @@ try {
         { const vis = new Set(); todasRds = todasRds.filter(x => !x.Id || (vis.has(x.Id) ? false : (vis.add(x.Id), true))); }
         r.totalLinhasOM = todasRds.length;
         // detalhes lidos em grupos de 6 ao mesmo tempo (só GET); para antes do limite de tempo do job e marca como parcial
-        const alvo = todasRds.filter(x => x.Id && String(x.DataApontamento).slice(0, 10) >= de && String(x.DataApontamento).slice(0, 10) <= ate);
+        const alvo = todasRds.filter(x => x.Id && String(x.DataApontamento).slice(0, 10) >= de && String(x.DataApontamento).slice(0, 10) <= ate && (!Array.isArray(lote.statusAlvo) || lote.statusAlvo.includes(Number(x.Status))));
+        // lote.statusAlvo (só leitura): lê os detalhes só das linhas com esses status (ex. [20,25,60], as que ainda dá para alterar); r.statusContagem conta todas do período
+        r.statusContagem = {}; for (const x of todasRds) { const dd = String(x.DataApontamento).slice(0, 10); if (dd >= de && dd <= ate) { const k = dd.slice(0, 7) + '|' + x.Status; r.statusContagem[k] = (r.statusContagem[k] || 0) + 1; } }
         const dets = new Map();
         for (let k = 0; k < alvo.length; k += 6) {
           if (Date.now() - INICIO > 75 * 60000) { r.parcial = { lidas: k, total: alvo.length }; break; }
