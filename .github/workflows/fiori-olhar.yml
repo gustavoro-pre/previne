@@ -1,13 +1,12 @@
 name: "Fiori: olhar a tela de entrada (sem login)"
-# Só roda no ramo fiori-robo, quando tools/fiori-olhar.mjs muda. Não recebe nenhum Secret.
+# PARADO em 30/12/2026: nenhum acesso ao Fiori até o Gustavo definir de quem é o login do robô.
 on:
-  push:
-    branches: [fiori-robo]
-    paths: ['tools/fiori-olhar.mjs']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   olhar:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:

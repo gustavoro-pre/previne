@@ -1,9 +1,7 @@
 name: "Fiori: primeiro acesso (só leitura)"
-# Só roda no ramo fiori-robo, quando tools/fiori-recon.mjs muda. Uma tentativa por login.
+# PARADO em 30/12/2026: nenhum acesso ao Fiori até o Gustavo definir de quem é o login do robô.
 on:
-  push:
-    branches: [fiori-robo]
-    paths: ['tools/fiori-recon.mjs']
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -11,6 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   recon:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
