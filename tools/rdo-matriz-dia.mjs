@@ -37,7 +37,14 @@ for (const f of await listarRestritos('rdo-manual-')) { const r = await J(f.name
 
 const porNomeOm = new Map(), porNome = new Map();
 for (const p of M.pessoas || []) { porNomeOm.set(nk(p.nome) + '|' + p.om, p); if (!porNome.has(nk(p.nome))) porNome.set(nk(p.nome), p); }
-const acha = x => porNomeOm.get(nk(x.nome) + '|' + String(x.om || '')) || porNome.get(nk(x.nome));
+// nome com pequena diferença de grafia (ex. SIVA x SILVA, sobrenome a mais): vale a única linha com os mesmos dois primeiros nomes
+const doisNomes = n => nk(n).split(' ').slice(0, 2).join(' ');
+const porDois = q => { const l = (M.pessoas || []).filter(p => doisNomes(p.nome) === doisNomes(q)); return l.length === 1 ? l[0] : null; };
+const acha = x => porNomeOm.get(nk(x.nome) + '|' + String(x.om || '')) || porNome.get(nk(x.nome)) || (nk(x.nome).split(' ').length > 1 ? porDois(x.nome) : null);
+// quem ainda não tem linha na matriz (ex. lançado por outro canal ou recém-admitido) ganha uma, em vez de ficar de fora (31/12)
+const achaOuCria = x => { const p = acha(x); if (p || !nk(x.nome) || !x.om) return p;
+  const novo = { login: String(x.mat || '4200'), cod: '', nome: String(x.nome).trim(), om: String(x.om), escala: '', novo: true, d: {} };
+  M.pessoas.push(novo); porNomeOm.set(nk(novo.nome) + '|' + novo.om, novo); if (!porNome.has(nk(novo.nome))) porNome.set(nk(novo.nome), novo); c.novasLinhas = (c.novasLinhas || 0) + 1; return novo; };
 const dia = d => String(+String(d).slice(8, 10));
 // feriados do mês (Gustavo 29/12: "Se é feriado não deveria estar na conta de previsão"): os do documento e os da lista do robô
 const FER = new Set(Object.keys(M.feriados || {}).map(k => String(+k)));
@@ -60,7 +67,10 @@ for (const x of EXC) {
   const p = acha(x); if (!p) { c.naoAchados++; continue; }
   APL.add(kx); // exclusão consumida mesmo se a célula não tiver lançamento: não pode descontar de um relançamento depois
   const d = dia(x.data); const cel = p.d[d]; if (!cel || !LANC.has(cel.e)) continue;
-  const k = x.restricao ? 'r' : 's'; cel[k] = Math.max(0, +(+(cel[k] || 0) - (+x.valor || 0)).toFixed(2)); cel.med = Math.max(0, (+cel.med || 0) - (+x.min || 0));
+  // tira primeiro da coluna do RDS apagado e o que sobrar da outra: a célula pode ter guardado o valor na outra coluna (Viana 11 e 16/12)
+  { const k = x.restricao ? 'r' : 's', o = k === 'r' ? 's' : 'r'; let falta = +x.valor || 0;
+    for (const q of [k, o]) { if (!(falta > 0.009)) break; const v = +cel[q] || 0, t = Math.min(v, falta); cel[q] = +(v - t).toFixed(2); falta = +(falta - t).toFixed(2); if (!(cel[q] > 0)) delete cel[q]; } }
+  cel.med = Math.max(0, (+cel.med || 0) - (+x.min || 0));
   if (!(+cel.s > 0) && !(+cel.r > 0)) p.d[d] = { e: 'X', n: `Excluído para relançar (${x.rds}).`, ...(cel.esp ? { esp: cel.esp } : {}) };
   else cel.n = `${cel.n || ''} Excluído ${x.rds}.`.trim();
   c.excluidos = (c.excluidos || 0) + 1;
@@ -73,13 +83,18 @@ const apagado = x => apagadoEm.has(x.rds) && String(x.em || '') < apagadoEm.get(
 for (const x of H.itens || []) {
   if (!x.rds || String(x.data || '').slice(0, 7) !== MES) continue;
   if (apagado(x)) { APL.add(chaveL(x)); continue; }
-  const p = acha(x); if (!p) { c.naoAchados++; continue; }
+  const p = achaOuCria(x); if (!p) { c.naoAchados++; continue; }
   APL.add(chaveL(x));
   const k = p.nome + '|' + p.om + '|' + x.data; const g = grupos.get(k) || { p, data: x.data, itens: [] }; g.itens.push(x); grupos.set(k, g);
 }
+// o mesmo RDS registrado duas vezes (outra gravação, outro horário) entra uma vez só (Fabio 07 e 08/12 somados em dobro):
+// fica o registro mais novo de cada RDS; e um RDS já somado antes só volta a somar se tiver sido apagado depois
+const jaRds = new Map(); if (JA) for (const k of JA) if (k.startsWith('L|')) { const i = k.indexOf('|', 2), r = k.slice(2, i), em = k.slice(i + 1); if (em > (jaRds.get(r) || '')) jaRds.set(r, em); }
+const repetido = x => jaRds.has(x.rds) && String(x.em || '') !== jaRds.get(x.rds) && !((apagadoEm.get(x.rds) || '') > jaRds.get(x.rds));
+const umPorRds = l => [...new Map(l.slice().sort((a, b) => String(a.em || '').localeCompare(String(b.em || ''))).map(x => [x.rds, x])).values()];
 for (const g of grupos.values()) {
   const d = dia(g.data); const cel = g.p.d[d] || (g.p.d[d] = { e: 'FUT' });
-  const novos = LANC.has(cel.e) ? g.itens.filter(x => !aplicado(chaveL(x), x.em)) : g.itens;
+  const novos = umPorRds(LANC.has(cel.e) ? g.itens.filter(x => !aplicado(chaveL(x), x.em) && !repetido(x)) : g.itens);
   if (!novos.length) continue;
   const base = LANC.has(cel.e) ? { s: +cel.s || 0, r: +cel.r || 0, med: +cel.med || 0 } : { s: 0, r: 0, med: 0 };
   for (const x of novos) { if (x.restricao) base.r += +x.valor || 0; else base.s += +x.valor || 0; base.med += +x.min || 0; }
@@ -92,7 +107,7 @@ for (const g of grupos.values()) {
 let ate = String(M.dadosAte || '');
 for (const x of (P && P.itens) || []) {
   if (String(x.data || '').slice(0, 7) !== MES) continue;
-  const p = acha(x); if (!p) { c.naoAchados++; continue; }
+  const p = achaOuCria(x); if (!p) { c.naoAchados++; continue; }
   const d = dia(x.data); const cel = p.d[d] || { e: 'FUT' };
   if (!ABERTO.has(cel.e)) continue;
   const esp = x.esperado || espDe(p, +d);
@@ -160,7 +175,7 @@ if (P && Array.isArray(P.itens)) {
     fonte: 'Planilha única de pendências do robô, atualizada em ' + new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 16).replace(/(\d{4})-(\d\d)-(\d\d)T/, '$3/$2 às ') });
 }
 const bytes = Buffer.byteLength(JSON.stringify(M));
-console.log(`Matriz ${MES}: ${c.rhid || 0} do RHiD (atestado/abono/férias…; ${c.conflitos || 0} já com lançamento no mesmo dia; ${c.afastLinhas || 0} linha(s) de afastados), ${c.excluidos || 0} exclusões, ${APL.size} registros aplicados no total, ${c.lancados} dias lançados novos, ${c.somados} somados, ${c.pendentes} pendentes marcados, ${c.conferir} a conferir, ${c.naoAchados} fora da matriz; pendências ${(M.pend && M.pend.linhas || []).length}; dados até ${ate}; ${bytes} bytes`);
+console.log(`Matriz ${MES}: ${c.rhid || 0} do RHiD (atestado/abono/férias…; ${c.conflitos || 0} já com lançamento no mesmo dia; ${c.afastLinhas || 0} linha(s) de afastados), ${c.excluidos || 0} exclusões, ${APL.size} registros aplicados no total, ${c.lancados} dias lançados novos, ${c.novasLinhas || 0} linhas novas, ${c.somados} somados, ${c.pendentes} pendentes marcados, ${c.conferir} a conferir, ${c.naoAchados} fora da matriz; pendências ${(M.pend && M.pend.linhas || []).length}; dados até ${ate}; ${bytes} bytes`);
 if (bytes > 950000) { console.log('Documento grande demais; nada gravado.'); process.exit(1); }
 if (!GRAVAR) { console.log('Só conferência (GRAVAR=0): nada gravado.'); process.exit(0); }
 await ref.set(M);
