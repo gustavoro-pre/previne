@@ -1,9 +1,9 @@
-name: "Carteirinhas: olhar o login 2 (só leitura)"
+name: "Carteirinhas: olhar o login 3 (só leitura)"
 # Só roda no ramo fiori-crc. Uma tentativa de login. PDFs e nomes vão só para a pasta restrita do Drive; o log mostra contagens.
 on:
   push:
     branches: [fiori-crc]
-    paths: ['tools/fiori-login2.mjs']
+    paths: ['tools/fiori-login3.mjs']
 permissions:
   contents: read
 concurrency:
@@ -19,9 +19,12 @@ jobs:
         with:
           node-version: '20'
       - env:
+          FIORI_USUARIO_1: ${{ secrets.FIORI_USUARIO_1 }}
           FIORI_USUARIO_2: ${{ secrets.FIORI_USUARIO_2 }}
+          FIORI_USUARIO_3: ${{ secrets.FIORI_USUARIO_3 }}
+          FIORI_SENHA_3: ${{ secrets.FIORI_SENHA_3 }}
           FIORI_SENHA_2: ${{ secrets.FIORI_SENHA_2 }}
           FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
         run: |
           cd tools && npm init -y >/dev/null && npm install playwright@1.47.2 googleapis@144 --no-audit --no-fund >/dev/null && npx playwright install --with-deps chromium >/dev/null
-          node fiori-login2.mjs
+          node fiori-login3.mjs
