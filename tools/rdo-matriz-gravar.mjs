@@ -7,7 +7,7 @@ import fs from 'node:fs';
 
 const ARQ = process.env.ARQ || '';
 const GRAVAR = process.env.GRAVAR === '1';
-const ESTADOS = ['OK', 'OKN', 'MP', 'RP', 'R', 'X', 'SR', 'FT', 'AB', 'FG', 'FER', 'NM', 'DS', 'NL', 'FUT'];
+const ESTADOS = ['OK', 'OKN', 'MP', 'RP', 'R', 'X', 'SR', 'FT', 'AB', 'AJ', 'FG', 'FER', 'NM', 'DS', 'NL', 'FUT']; // AJ: ausência justificada do RHiD (rdo-matriz-dia)
 
 export function conferir(J) {
   const erros = [];
