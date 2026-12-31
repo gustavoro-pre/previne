@@ -95,7 +95,9 @@ const repetido = x => jaRds.has(x.rds) && String(x.em || '') !== jaRds.get(x.rds
 const umPorRds = l => [...new Map(l.slice().sort((a, b) => String(a.em || '').localeCompare(String(b.em || ''))).map(x => [x.rds, x])).values()];
 for (const g of grupos.values()) {
   const d = dia(g.data); const cel = g.p.d[d] || (g.p.d[d] = { e: 'FUT' });
-  const novos = umPorRds(LANC.has(cel.e) ? g.itens.filter(x => !aplicado(chaveL(x), x.em) && !repetido(x)) : g.itens);
+  // célula acertada à mão (nota com o número do RDS) já tem esse RDS: não soma de novo (Maike, 31/12)
+  const naNota = x => String(cel.n || '').includes(x.rds) && !String(cel.n || '').includes('Excluído ' + x.rds);
+  const novos = umPorRds(LANC.has(cel.e) ? g.itens.filter(x => !aplicado(chaveL(x), x.em) && !repetido(x) && !naNota(x)) : g.itens);
   if (!novos.length) continue;
   const base = LANC.has(cel.e) ? { s: +cel.s || 0, r: +cel.r || 0, med: +cel.med || 0 } : { s: 0, r: 0, med: 0 };
   for (const x of novos) { if (x.restricao) base.r += +x.valor || 0; else base.s += +x.valor || 0; base.med += +x.min || 0; }
