@@ -217,7 +217,7 @@ if (MODO === 'montar') {
       const almoco = (i, f) => { if (f - i < 360) return {};
         const c = tur === 'noite' ? fromTs(dOf(f) + 'T04:00') : tur === 'tarde' ? fromTs(dOf(i) + 'T20:00') : fromTs(dOf(i) + 'T12:00');
         if (!(i < c && c < f - 1)) return {};
-        const d = f - i; const um = (ehTurno || fds) ? 1 : d - 60 >= 540 ? 60 : Math.max(1, Math.min(60, d - 560));
+        const d = f - i; const um = (ehTurno || fds || p.almoco1) ? 1 : d - 60 >= 540 ? 60 : Math.max(1, Math.min(60, d - 560)); // almoco1 no cadastro do robô: almoço sempre de 1 min (pedido de 31/12)
         return { intIni: toTs(c), intFim: toTs(c + um) }; };
       if (restr) {
         // igual à folha: com 4 batidas, o intervalo é o do ponto
@@ -341,6 +341,9 @@ if (MODO === 'decidir') {
     if (t.variantes.F && rf && rf.minutos && !(rf.calculo || {}).RestricaoRonda && !hasHE(rf.minutos) && base.x !== t.variantes.F) alt = { ...tira(t.variantes.F), esperado: rf.minutos };
     lanc.push({ ...pri, _info: info, ...(alt ? { _alt: alt } : {}) });
   }
+  // semRestricao no cadastro do robô (pedido de 31/12): dia que só sairia com restrição não é lançado, vira pendência
+  for (let i = lanc.length - 1; i >= 0; i--) { const x = lanc[i]; const p = pessoa(x.pn); if (!x._restr || !p || !p.semRestricao) continue;
+    lanc.splice(i, 1); pend.push({ ...x._info, motivo: 'só sairia com restrição, e essa pessoa é lançada só sem restrição', reler: true }); }
   // cadastro vencido ou vencendo em 15 dias (Treinamento Habilidade, ASO, contrato), lido no cálculo do portal: vira aviso no e-mail de pendências
   { const CV = await ler('rdo-diario-cadastro.json', { pessoas: [] }); const mapa = new Map((CV.pessoas || []).map(v => [v.pn, v]));
     const lim = addDia(hojeBR, 15);
