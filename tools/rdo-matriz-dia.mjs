@@ -29,6 +29,7 @@ if (!snap.exists) {
       itens: ds.map(x => ({ nome: x.nome, pn: x.pn || '', mat: x.matCliente || '', data: x.data, sigla: x.sigla, situacao: x.situacao_rhid || '' })) }, null, 1)); } catch {}
   console.log('Sem matriz de ' + MES + ' no Firestore; nada a atualizar.'); process.exit(0); }
 const M = snap.data();
+const ANTES = JSON.parse(JSON.stringify(M.pessoas || [])); // para a conferência sem gravar (lista do que mudaria, só na pasta restrita)
 const H = (await J('rdo-diario-lancados.json')) || { itens: [] };
 const P = await J('rdo-diario-pendencias.json');
 // lançamentos e exclusões feitos fora da rodada (rdo-lancar grava um registro rdo-manual-*.json a cada execução)
@@ -177,7 +178,12 @@ if (P && Array.isArray(P.itens)) {
 const bytes = Buffer.byteLength(JSON.stringify(M));
 console.log(`Matriz ${MES}: ${c.rhid || 0} do RHiD (atestado/abono/férias…; ${c.conflitos || 0} já com lançamento no mesmo dia; ${c.afastLinhas || 0} linha(s) de afastados), ${c.excluidos || 0} exclusões, ${APL.size} registros aplicados no total, ${c.lancados} dias lançados novos, ${c.novasLinhas || 0} linhas novas, ${c.somados} somados, ${c.pendentes} pendentes marcados, ${c.conferir} a conferir, ${c.naoAchados} fora da matriz; pendências ${(M.pend && M.pend.linhas || []).length}; dados até ${ate}; ${bytes} bytes`);
 if (bytes > 950000) { console.log('Documento grande demais; nada gravado.'); process.exit(1); }
-if (!GRAVAR) { console.log('Só conferência (GRAVAR=0): nada gravado.'); process.exit(0); }
+if (!GRAVAR) {
+  const ant = new Map(ANTES.map(p => [p.nome + '|' + p.om, p])), mud = [];
+  for (const p of M.pessoas || []) { const a = ant.get(p.nome + '|' + p.om); for (const [k, o] of Object.entries(p.d || {})) { const v = a && a.d[k];
+    if (!v || v.e !== o.e || (+v.s || 0) !== (+o.s || 0) || (+v.r || 0) !== (+o.r || 0)) mud.push({ nome: p.nome, om: p.om, dia: k, linhaNova: !a, antes: v ? { e: v.e, s: v.s, r: v.r } : null, depois: { e: o.e, s: o.s, r: o.r, n: String(o.n || '').slice(0, 160) } }); } }
+  try { await salvarRestrito(`rdo-matriz-dia-conferencia-${MES}.json`, JSON.stringify({ geradoEm: new Date().toISOString(), mudancas: mud }, null, 1)); } catch {}
+  console.log(`Só conferência (GRAVAR=0): nada gravado; ${mud.length} células mudariam (lista na pasta restrita).`); process.exit(0); }
 await ref.set(M);
 try { await salvarRestrito(`matriz-atual-${MES}.json`, JSON.stringify(M)); } catch {} // cópia só para conferência (pasta restrita)
 console.log('Gravado rdo_matriz/' + MES);
