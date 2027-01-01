@@ -932,7 +932,11 @@ const regraTipo = desc => ((S.regras || {}).tipos || {})[norm(desc)] || {};
 const permitido = (lista, funcao) => !Array.isArray(lista) || !lista.length || lista.some(x => norm(x) === norm(funcao));
 function epiBloqueio(p, f) { const r = regraEpi(p.id); return f && !permitido(r.funcoes, f.funcao) ? `${p.nome} não é permitido para ${f.funcao || 'esta função'}. Liberado só para: ${r.funcoes.join(', ')}.` : ''; }
 function ferrBloqueio(x, f) { const r = regraTipo(x.descricao); return f && !permitido(r.funcoes, f.funcao) ? `${x.descricao} não é permitido para ${f.funcao || 'esta função'}. Liberado só para: ${r.funcoes.join(', ')}.` : ''; }
-const exigeAut = p => !!regraEpi(p.id).aut;
+/* roupa NR-10 / antichama passa sempre pela gerência, pelo nome do EPI: vale também para a peça cadastrada depois. Só deixa de valer se a gerência desmarcar "Autoriz." nas Regras (aut: false).
+   A mesma conta está em roupaNR10() do firestore.rules: mude as duas juntas. */
+const roupaNR10 = p => { const n = norm(p.nome); return /\b(calca|camisa|blusa|blusao|jaleco|jaqueta|japona|macacao|vestimenta)s?\b/.test(n) && /nr.?10\b|anti.?chama|arco eletrico/.test(n); };
+const autDaRegra = (r, p) => typeof r.aut === 'boolean' ? r.aut : roupaNR10(p);
+const exigeAut = p => autDaRegra(regraEpi(p.id), p);
 const decisaoDe = id => S.dec.find(d => d.id === id);
 function autDispF(fid, desc) { const usadas = new Set(S.caut.flatMap(c => (c.itens || []).map(i => i.autorizacaoId)).filter(Boolean)); return S.sol.find(s => s.kind === 'ferramenta' && s.funcionarioId === fid && norm(s.tipoFerr) === norm(desc) && (decisaoDe(s.id) || {}).status === 'aprovada' && !usadas.has(s.id)); }
 const solPendF = (fid, desc) => S.sol.find(s => s.kind === 'ferramenta' && s.funcionarioId === fid && norm(s.tipoFerr) === norm(desc) && !decisaoDe(s.id));
@@ -1819,11 +1823,11 @@ function renderRegras() {
   const tipos = [...new Set(S.ferr.filter(f => f.status !== 'baixada').map(f => str(f.descricao)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt'));
   const ab = f => esc(f.length > 11 ? f.slice(0, 10) + '.' : f);
   const chk = (lista, fu, attr) => `<input type="checkbox" ${attr} data-fu="${esc(fu)}" ${Array.isArray(lista) && lista.some(x => norm(x) === norm(fu)) ? 'checked' : ''} ${dis}>`;
-  $('#rg-body').innerHTML = `<div class="card"><p class="cs" style="margin:0">Marque as funções que <b>podem</b> receber cada item. Linha sem nenhuma função marcada = liberado para todas. <b>EPI ou ferramenta fora da lista</b> da função e EPI com <b>Autoriz.</b> só saem com aprovação de Administrador ou Gerente, que aprovam no Painel.</p>
+  $('#rg-body').innerHTML = `<div class="card"><p class="cs" style="margin:0">Marque as funções que <b>podem</b> receber cada item. Linha sem nenhuma função marcada = liberado para todas. <b>EPI ou ferramenta fora da lista</b> da função e EPI com <b>Autoriz.</b> só saem com aprovação de Administrador ou Gerente, que aprovam no Painel. <b>Roupa NR-10 e antichama</b> já vem marcada, também a que for cadastrada depois.</p>
     ${ed ? '' : '<p class="note" style="color:var(--warn)">Somente a gerência altera as regras. Você está vendo em modo leitura.</p>'}
     <div class="actions" style="margin-top:8px">${ed ? '<button class="btn ghost" id="rg-kits">Preencher a partir dos kits</button><button class="btn primary" id="rg-save">' + (RG.dirty ? 'Salvar alterações' : 'Salvo') + '</button>' : ''}</div></div>
     <div class="card"><p class="ct">EPIs</p><div class="tbwrap"><table class="mx"><thead><tr><th>EPI</th>${funs.map(f => `<th title="${esc(f)}">${ab(f)}</th>`).join('')}<th>Autoriz.</th></tr></thead><tbody>
-    ${S.epis.slice().sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')).map(p => { const r = D.epi[p.id] || {}; return `<tr data-rge="${esc(p.id)}"><td>${esc(p.nome)}<div class="t2">CA ${esc(p.ca)} · ${brl(p.custo)}</div></td>${funs.map(f => `<td>${chk(r.funcoes, f, 'data-k="fe"')}</td>`).join('')}<td><input type="checkbox" data-k="aut" ${r.aut ? 'checked' : ''} ${dis}></td></tr>`; }).join('') || '<tr><td>Nenhum EPI.</td></tr>'}
+    ${S.epis.slice().sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')).map(p => { const r = D.epi[p.id] || {}; return `<tr data-rge="${esc(p.id)}"><td>${esc(p.nome)}<div class="t2">CA ${esc(p.ca)} · ${brl(p.custo)}${roupaNR10(p) ? ' · roupa NR-10' : ''}</div></td>${funs.map(f => `<td>${chk(r.funcoes, f, 'data-k="fe"')}</td>`).join('')}<td><input type="checkbox" data-k="aut" ${autDaRegra(r, p) ? 'checked' : ''} ${dis}></td></tr>`; }).join('') || '<tr><td>Nenhum EPI.</td></tr>'}
     </tbody></table></div></div>
     <div class="card"><p class="ct">Ferramentas (por tipo)</p><div class="tbwrap"><table class="mx"><thead><tr><th>Tipo de ferramenta</th>${funs.map(f => `<th title="${esc(f)}">${ab(f)}</th>`).join('')}</tr></thead><tbody>
     ${tipos.map(t => { const r = D.tipos[norm(t)] || {}; return `<tr data-rgt="${esc(t)}"><td>${esc(t)}</td>${funs.map(f => `<td>${chk(r.funcoes, f, 'data-k="ft"')}</td>`).join('')}</tr>`; }).join('') || '<tr><td>Nenhuma ferramenta.</td></tr>'}

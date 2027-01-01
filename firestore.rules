@@ -183,7 +183,10 @@ service cloud.firestore {
     // pedido de EPI do funcionário (Portal do Aluno). Ele só cria e lê os dele e só cancela enquanto ninguém separou. Nome, função e nome do EPI têm de bater com o cadastro.
     // EPI com "Autoriz." em config/regras, e todo item fora da lista da função (outro), só nasce com ger:true; aí o almoxarifado só separa ou entrega depois de a gerência aprovar em decisoes/{id}.
     match /epi_pedidos/{id} {
-      function exigeGer(e) { return exists(/databases/$(database)/documents/config/regras) && get(/databases/$(database)/documents/config/regras).data.get('epi', {}).get(e, {}).get('aut', false) == true; }
+      // roupa NR-10 / antichama exige a gerência pelo nome do EPI, a não ser que a regra do item diga aut: false. Mesma conta de roupaNR10() em ferramentas/index.html
+      function roupaNR10(n) { return n.matches('(?s).*\\b(cal.a|camisa|blusa|blus.o|jaleco|jaqueta|japona|macac.o|vestimenta)s?\\b.*') && n.matches('(?s).*(nr.?10\\b|anti.?chama|arco el.trico).*'); }
+      function exigeGer(e) { let a = exists(/databases/$(database)/documents/config/regras) ? get(/databases/$(database)/documents/config/regras).data.get('epi', {}).get(e, {}).get('aut', null) : null;
+        return a is bool ? a : roupaNR10(get(/databases/$(database)/documents/epis/$(e)).data.nome.lower()); }
       function aprovado() { return exists(/databases/$(database)/documents/decisoes/$(id)) && get(/databases/$(database)/documents/decisoes/$(id)).data.status == 'aprovada'; }
       function muda() { return request.resource.data.diff(resource.data).affectedKeys(); }
       function pedidoOk() { let d = request.resource.data; let f = get(/databases/$(database)/documents/funcionarios/$(meuFunc())).data;
