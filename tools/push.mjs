@@ -67,6 +67,12 @@ if (novosAut.length) {
   }
 }
 await estAutRef.set({ ids: pendAut.map(d => d.id) });
+// pedidos de EPI feitos pelo funcionário no Portal do Aluno: avisa quem separa e quem pediu
+try {
+  const { avisarPedidos } = await import('./epi-pedido-aviso.mjs');
+  const envia = async (t, data) => { try { await admin.messaging().send({ token: t.token, webpush: { headers: { Urgency: 'high', TTL: '86400' }, data } }); return true; } catch (e) { const c = e.errorInfo && e.errorInfo.code || e.code || ''; console.log('falha no envio:', c); if (/registration-token-not-registered|invalid-argument|invalid-registration-token/.test(c)) await db.doc('push_tokens/' + t.id).delete().catch(() => {}); return false; } };
+  console.log('pedidos de EPI:', JSON.stringify(await avisarPedidos({ db, push: envia, toks, carimbo: ms => admin.firestore.Timestamp.fromMillis(ms) })));
+} catch (e) { console.log('avisos de pedido de EPI falharam:', String(e.code || e.name || 'erro')); }
 // documentos (novos ou novas revisões) aguardando aprovação: vai para o aprovador indicado
 const docsP = (await db.collection('docs').where('pend.aprovador', '>', '').get()).docs.filter(d => { const p = d.data().pend; return p && !p.recusa && p.aprovador; }); // só os pendentes (antes lia todos a cada 5 min)
 const estDocRef = db.doc('push_estado/docs'); const estDoc = new Set(((await estDocRef.get()).data() || {}).ids || []);

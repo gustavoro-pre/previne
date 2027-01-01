@@ -188,9 +188,10 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
   <div id="onb"></div>
   <div class="kpis" id="kpis"></div>
   <div id="p-tr-wrap"><h3>Treinamentos vencidos ou vencendo (60 dias)</h3><div id="p-tr" class="list"></div></div>
+  <div id="p-aut-wrap"><h3>Autorizações de EPI pendentes</h3><div id="p-aut" class="list"></div></div>
+  <div id="p-ped-wrap" class="hidden"><h3>Pedidos de EPI pelo app</h3><p class="note" style="margin-top:0" id="p-ped-res"></p><div id="p-ped" class="list"></div></div>
   <div id="p-sep-wrap" class="hidden"><h3>Separar EPI · funcionários em mobilização</h3><p class="note" style="margin-top:0">Lista gerada pela Admissão com o kit de cada função. Marque o que já separou e o que está faltando. Quem tem ASO apto (liberado) aparece primeiro.</p><div id="p-sep-res" class="note" style="margin:0 0 6px"></div><div class="actions" style="margin:0 0 8px;justify-content:flex-start"><button class="btn sm ghost" id="sep-lista" type="button">Lista para o almoxarifado separar</button><button class="btn sm ghost" id="sep-resumo" type="button">Resumo por EPI e tamanho</button><button class="btn sm primary" id="sep-compra" type="button">Lista para comprar o que falta</button></div><div class="actions" style="margin:0 0 8px;justify-content:flex-start;align-items:center"><label for="sep-f" style="margin:0">Funcionário</label><select id="sep-f" style="max-width:340px"><option value="">Todos</option></select><button class="btn sm ghost" id="sep-um" type="button" disabled>Baixar lista do funcionário</button></div><div id="p-sep" class="list"></div></div>
   <div id="p-ass-wrap" class="hidden"><div class="head" style="margin:22px 0 8px"><h3 style="margin:0;margin-right:auto">Falta assinar: EPI e ferramenta</h3><button class="btn sm ghost" id="ass-exp" type="button">Exportar lista</button></div><p class="note" style="margin-top:0" id="p-ass-res"></p><div id="p-ass" class="list"></div></div>
-  <div id="p-aut-wrap"><h3>Autorizações de EPI pendentes</h3><div id="p-aut" class="list"></div></div>
   <h3>Cautelas de ferramentas em atraso</h3>
   <div id="p-atraso" class="list"></div>
   <h3>Trocas de EPI vencidas</h3>
@@ -252,6 +253,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
     <div id="e-func-sel"></div>
     <div id="e-func-box"><div class="srow"><input id="e-func-q" placeholder="Nome, matrícula ou leia o crachá" autocomplete="off"><button class="qbtn" type="button" data-scan="e" aria-label="Ler QR do crachá" title="Ler QR do crachá"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="4" height="4"/><rect x="13" y="7" width="4" height="4"/><rect x="7" y="13" width="4" height="4"/><path d="M13 13h4v4"/></svg></button></div><div id="e-func-res" class="results"></div></div>
   </div>
+  <div class="card" id="e-pedcard" hidden><span class="lbl" style="margin-bottom:2px">Pedidos dele pelo app</span><div id="e-ped"></div></div>
   <div class="card" id="e-kitcard" hidden>
     <div class="head" style="margin:0 0 4px"><span class="lbl" style="margin:0;margin-right:auto">Situação do kit da função</span><button class="btn sm accent" id="e-addpend" type="button">Adicionar pendentes</button></div>
     <div id="e-kit"></div>
@@ -431,11 +433,11 @@ const pend = c => (Array.isArray(c.itens) ? c.itens : []).filter(i => i && !i.de
 const isLate = c => c.status === 'aberta' && str(c.previsaoDevolucao) && str(c.previsaoDevolucao) < todayStr();
 
 /* ================= estado ================= */
-const S = { sep: [], areas: [], est: [], transf: [], ferr: [], func: [], epis: [], kits: [], caut: [], ent: [], ready: { ferr:false, func:false, epis:false, kits:false, caut:false, ent:false }, canWrite: true, uid: null, emp: {}, regras: { epi: {}, tipos: {} }, sol: [], dec: [], canEdit: false, tt: [], tr: [], isOwner: false, usuarios: {}, ped: [] };
+const S = { sep: [], areas: [], est: [], transf: [], ferr: [], func: [], epis: [], kits: [], caut: [], ent: [], ready: { ferr:false, func:false, epis:false, kits:false, caut:false, ent:false }, canWrite: true, uid: null, emp: {}, regras: { epi: {}, tipos: {} }, sol: [], dec: [], canEdit: false, tt: [], tr: [], isOwner: false, usuarios: {}, ped: [], pedE: [] };
 const abertas = () => S.caut.filter(c => c.status === 'aberta');
 let db = null, user = null;
 const R = { func: null, itens: [], modo: 'aqui' };
-const E = { func: null, itens: [], est: null, modo: 'aqui' };
+const E = { func: null, itens: [], est: null, modo: 'aqui', livre: '' };
 let fFilter = 'todas', uFilter = 'ativos', sub = 'ferramentas';
 const allReady = () => Object.values(S.ready).every(Boolean);
 
@@ -640,7 +642,7 @@ function renderSep() {
   });
 }
 function renderPainel() {
-  renderSep(); renderAssinar();
+  renderSep(); renderAssinar(); renderPedidos();
   const F = S.ferr.filter(f => f.status !== 'baixada');
   const valor = F.filter(f => f.status !== 'extraviada').reduce((a, f) => a + num(f.valor), 0);
   const late = abertas().filter(isLate).sort((a, b) => str(a.previsaoDevolucao).localeCompare(str(b.previsaoDevolucao)));
@@ -655,10 +657,10 @@ function renderPainel() {
   $('#onb').innerHTML = (allReady() && (!S.ferr.length || !S.func.length)) ? `<div class="card onb"><b>Primeiros passos</b>
     <p>Cadastre ferramentas, EPIs e funcionários (dá para colar do Excel) e monte os kits por função.</p>
     <button class="btn accent" data-go="cadastros" data-sub="ferramentas">Cadastrar</button></div>` : '';
-  const pend0 = S.sol.filter(x => !decisaoDe(x.id)).sort((a, b) => str(a.em).localeCompare(str(b.em)));
+  const pend0 = S.sol.filter(x => !decisaoDe(x.id) && (!x.pedido || podeDecidir())).sort((a, b) => str(a.em).localeCompare(str(b.em)));
   $('#p-aut-wrap').classList.toggle('hidden', !pend0.length);
   $('#p-aut').innerHTML = pend0.map(x => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(x.funcionarioNome)} <span class="t2">· ${esc(x.funcao)}</span></div>
-    ${x.excecao ? '<span class="badge b-bad">Fora da lista da função</span>' : ''}${x.kind === 'ferramenta' ? `<div class="t2">Ferramenta: <span class="code">${esc(x.codigo)}</span> ${esc(x.tipoFerr)} · valor ${brl(x.custo)}</div><div class="t2">Pedido em ${fmtDT(x.em)} · retirada em cautela</div>` : `<div class="t2">${esc(x.epiNome)} · qtd ${num(x.qtd)} · ${brl(num(x.custo) * (num(x.qtd) || 1))} · motivo: <b>${esc(MOT[x.motivo] || x.motivo)}</b></div><div class="t2">Pedido em ${fmtDT(x.em)} · última entrega deste EPI: ${(() => { const u = (ultimas()[x.funcionarioId] || {})[x.epiId]; return u ? fmtD(u.data) + ' (' + esc(MOT[u.motivo] || u.motivo) + ')' : 'nunca'; })()}</div>`}</div>
+    ${x.excecao ? '<span class="badge b-bad">Fora da lista da função</span>' : ''}${x.kind === 'ferramenta' ? `<div class="t2">Ferramenta: <span class="code">${esc(x.codigo)}</span> ${esc(x.tipoFerr)} · valor ${brl(x.custo)}</div><div class="t2">Pedido em ${fmtDT(x.em)} · retirada em cautela</div>` : `<div class="t2">${esc(x.epiNome)} ${x.pedido ? (tamPed(x) ? ' · tamanho ' + esc(tamPed(x)) : '') : ' · qtd ' + num(x.qtd)}${custoSol(x) ? ' · ' + brl(custoSol(x)) : ''} · motivo: <b>${esc(MOT[x.motivo] || x.motivo)}</b></div>${x.pedido ? `<div class="t2">Pedido pelo funcionário no app${x.servico ? ' · serviço: <b>' + esc(x.servico) + '</b>' : ''}</div>${pedFoto(x.id)}` : ''}<div class="t2">Pedido em ${fmtDT(x.em)} · última entrega deste EPI: ${(() => { const u = (ultimas()[x.funcionarioId] || {})[x.epiId]; return u ? fmtD(u.data) + ' (' + esc(MOT[u.motivo] || u.motivo) + ')' : 'nunca'; })()}</div>`}</div>
     <div class="side">${S.canEdit && podeDecidir() ? `<button class="btn sm primary" data-decidir="${esc(x.id)}|aprovada">Autorizar</button><button class="btn sm danger" data-decidir="${esc(x.id)}|negada">Negar</button>` : '<span class="badge b-warn">Aguardando gerência</span>'}</div></div>`).join('');
   const trv = treinStatus().filter(x => x.st !== 'ok');
   $('#p-tr-wrap').classList.toggle('hidden', NO_TREIN || !trv.length);
@@ -949,14 +951,19 @@ async function solicitarF(id) {
   try { await db.collection('autorizacoes').doc().set({ kind: 'ferramenta', funcionarioId: f.id, funcionarioNome: str(f.nome), funcao: str(f.funcao), ferramentaId: x.id, codigo: str(x.codigo), tipoFerr: str(x.descricao), qtd: 1, custo: num(x.valor), excecao: true, solicitadoPor: S.uid || '', em: new Date().toISOString() }); toast('Solicitação enviada à gerência.', 'ok'); }
   catch (e) { handleErr(e); }
 }
-function autDisponivel(fid, epiId) { const usadas = new Set(S.ent.map(e => e.autorizacaoId).filter(Boolean)); return S.sol.find(s => s.kind !== 'ferramenta' && s.funcionarioId === fid && s.epiId === epiId && (decisaoDe(s.id) || {}).status === 'aprovada' && !usadas.has(s.id)); }
+function autDisponivel(fid, epiId) { const usadas = new Set(S.ent.map(e => e.autorizacaoId).filter(Boolean)); return S.sol.find(s => s.kind !== 'ferramenta' && s.funcionarioId === fid && s.epiId === epiId && (decisaoDe(s.id) || {}).status === 'aprovada' && !usadas.has(s.id) && (!s.pedido || S.pedE.some(p => p.id === s.id))); }
 const solPendente = (fid, epiId) => S.sol.find(s => s.kind !== 'ferramenta' && s.funcionarioId === fid && s.epiId === epiId && !decisaoDe(s.id));
 const foraDaLista = (p, f) => !!epiBloqueio(p, f);
 const exigeAutItem = (p, f) => exigeAut(p) || foraDaLista(p, f);
+/* item que atende um pedido do app já autorizado: vale a autorização do próprio pedido, mesmo que o almoxarifado entregue outro modelo */
+const pedDe = it => it.pedidoId ? S.pedE.find(x => x.id === it.pedidoId) : null;
+const autDoItem = (it, f, p) => { const d = pedDe(it); return d && d.ger && pedPronto(d) ? { id: d.id } : autDisponivel(f.id, p.id); };
+const exigeAutIt = (it, p, f) => exigeAutItem(p, f) || !!(pedDe(it) || {}).ger;
 function autHtml(it, i) {
   const p = S.epis.find(x => x.id === it.epiId); const f = S.func.find(x => x.id === E.func);
-  if (!p || !exigeAutItem(p, f)) return '';
+  if (!p || !exigeAutIt(it, p, f)) return '';
   const pre = foraDaLista(p, f) ? `<span class="badge b-bad">Fora da lista de ${esc(f.funcao || 'função')}</span>` : '';
+  if (f && pedDe(it) && autDoItem(it, f, p)) return pre + '<span class="badge b-ok">Autorizado pela gerência</span>';
   if (S.canEdit && podeDecidir()) return pre + '<span class="badge b-warn">Exige autorização · você autoriza como gerência</span>';
   if (autDisponivel(E.func, p.id)) return pre + '<span class="badge b-ok">Autorizado pela gerência</span>';
   if (solPendente(E.func, p.id)) return pre + '<span class="badge b-warn">Aguardando autorização da gerência</span>';
@@ -973,7 +980,7 @@ async function solicitar(i) {
 }
 async function decidir(id, status) {
   if (!S.canEdit || !podeDecidir()) return toast('Só Administrador ou Gerente (com acesso de Editor) pode decidir.', 'bad');
-  const s0 = S.sol.find(x => x.id === id); if (!s0) return;
+  const s0 = S.sol.find(x => x.id === id); if (!s0) return; if (s0.pedido) return decidirPedido(s0, status);
   try { await db.doc('decisoes/' + id).set({ status, por: S.uid || '', em: new Date().toISOString(), funcionarioId: s0.funcionarioId, epiId: s0.epiId, qtd: num(s0.qtd) }); toast(status === 'aprovada' ? 'Autorizado.' : 'Negado.', status === 'aprovada' ? 'ok' : ''); }
   catch (e) { handleErr(e); }
 }
@@ -982,7 +989,8 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-deci
 /* ================= entrega de EPI ================= */
 function renderEpiTop() {
   renderEstSel();
-  const f = funcPicker('e', E, () => { E.itens = []; renderEpiTop(); renderEpiItens(); });
+  const f = funcPicker('e', E, () => { E.itens = []; E.livre = ''; renderEpiTop(); renderEpiItens(); });
+  renderPedEntrega(f);
   const card = $('#e-kitcard');
   if (!f) { card.hidden = true; } else {
     const ke = kitEpisF(f); const U = ultimas()[f.id] || {}; const t = todayStr();
@@ -1008,12 +1016,12 @@ function renderEpiItens() {
   const f = S.func.find(x => x.id === E.func); const U = f ? (ultimas()[f.id] || {}) : {};
   $('#e-itens').innerHTML = E.itens.length ? E.itens.map((it, i) => {
     const p = S.epis.find(x => x.id === it.epiId); if (!p) return '';
-    return `<div class="erow"><div class="ehead"><div class="main"><b>${esc(p.nome)}</b> ${caBadge(p)}<div class="t2">CA ${esc(p.ca || '—')} · ${brl(p.custo)} · ${esc(estNome(E.est))}: <b>${saldo(p, E.est)}</b>${U[p.id] ? ' · última entrega ' + fmtD(U[p.id].data) : ''}</div></div><button class="x" data-rme="${i}" aria-label="Remover">×</button></div>
+    return `<div class="erow"><div class="ehead"><div class="main"><b>${esc(p.nome)}</b> ${caBadge(p)}${it.pedidoId ? '<span class="badge b-info">Pedido pelo app</span>' : ''}<div class="t2">CA ${esc(p.ca || '—')} · ${brl(p.custo)} · ${esc(estNome(E.est))}: <b>${saldo(p, E.est)}</b>${U[p.id] ? ' · última entrega ' + fmtD(U[p.id].data) : ''}</div></div><button class="x" data-rme="${i}" aria-label="Remover">×</button></div>
       <div class="ef"><input type="number" min="1" value="${num(it.qtd) || 1}" data-ei="${i}" data-k="qtd" aria-label="Quantidade"><input value="${esc(it.tam)}" placeholder="Tam." data-ei="${i}" data-k="tam" aria-label="Tamanho">
       <select data-ei="${i}" data-k="motivo" aria-label="Motivo"><option value="">Motivo da entrega…</option>${Object.entries(MOT).map(([k, v]) => `<option value="${k}" ${it.motivo === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div><div class="autst" id="aut-${i}">${autHtml(it, i)}</div></div>`;
   }).join('') : `<div class="note" style="margin-top:8px">Nenhum EPI adicionado.</div>`;
 }
-function addEpi(id) {
+function addEpi(id, ped) {
   const p = S.epis.find(x => x.id === id); if (!p) return;
   if (caState(p) === 'vencido') return toast(`CA de ${p.nome} está vencido. Não é permitido entregar.`, 'bad');
   if (E.itens.some(i => i.epiId === id)) return;
@@ -1021,13 +1029,16 @@ function addEpi(id) {
   if (epiBloqueio(p, f)) toast(`${p.nome} está fora da lista de ${f.funcao || 'esta função'}. Só sai com autorização da gerência.`, 'bad');
   const u = f ? (ultimas()[f.id] || {})[id] : null;
   const cat = norm(p.categoria); const cn = cat + ' ' + norm(p.nome); const tam = f ? (/calcad|botin|bota|sapato/.test(cn) ? str(f.tamCalcado) : /calca\b|calca /.test(cn) ? str(f.tamCalca || f.tamRoupa) : /vest|roupa|unif|camis|jaleco|macac|blus/.test(cn) ? str(f.tamCamisa || f.tamRoupa) : '') : '';
-  E.itens.push({ epiId: id, qtd: 1, tam, motivo: u ? '' : 'inicial' });
+  /* atende um pedido do app: o escolhido, o do mesmo EPI ou o que foi escrito pela pessoa (E.livre) */
+  const d = (ped && S.pedE.find(x => x.id === ped)) || (f && pedidosDe(f.id).find(x => x.epiId === id)) || (E.livre && S.pedE.find(x => x.id === E.livre)) || null; if (d && d.id === E.livre) E.livre = '';
+  E.itens.push({ epiId: id, qtd: 1, tam: (d && d.tam) || tam, motivo: d ? d.motivo : u ? '' : 'inicial', pedidoId: d ? d.id : '' });
   $('#e-q').value = ''; renderEpiTop(); renderEpiItens();
 }
 $('#e-func-q').addEventListener('input', renderEpiTop);
 $('#e-q').addEventListener('input', renderEpiTop);
 $('#v-epi').addEventListener('click', e => {
-  const pf = e.target.closest('[data-pick]'); if (pf) { E.func = pf.dataset.pick; E.itens = []; $('#e-func-q').value = ''; renderEpiTop(); renderEpiItens(); return; }
+  const pf = e.target.closest('[data-pick]'); if (pf) { E.func = pf.dataset.pick; E.itens = []; E.livre = ''; $('#e-func-q').value = ''; renderEpiTop(); renderEpiItens(); return; }
+  const pe = e.target.closest('[data-pedadd]'); if (pe) { porPedido(pe.dataset.pedadd); return; }
   const a = e.target.closest('[data-adde]'); if (a) { addEpi(a.dataset.adde); return; }
   const r = e.target.closest('[data-rme]'); if (r) { E.itens.splice(+r.dataset.rme, 1); renderEpiTop(); renderEpiItens(); return; }
   const so = e.target.closest('[data-solicitar]'); if (so) solicitar(+so.dataset.solicitar);
@@ -1055,9 +1066,11 @@ $('#e-submit').onclick = async () => {
     if (caState(p) === 'vencido') return toast(`CA de ${p.nome} vencido.`, 'bad');
     if (!(num(it.qtd) >= 1)) return toast('Quantidade inválida.', 'bad');
     if (E.est && saldo(p, E.est) < num(it.qtd)) return toast(`${estNome(E.est)} tem só ${saldo(p, E.est)} de ${p.nome}. Transfira do estoque geral antes.`, 'bad');
-    const fora = foraDaLista(p, f);
-    if (exigeAut(p) || fora) {
-      if (S.canEdit && podeDecidir()) auts[p.id] = { autorizacaoId: '', autorizadoPor: S.uid || 'gerencia', autorizacaoTipo: 'direta', excecaoFuncao: fora };
+    if (it.pedidoId && !(pedDe(it) && pedPronto(pedDe(it)))) { it.pedidoId = ''; renderEpiItens(); return toast(`O pedido de ${p.nome} foi cancelado ou já foi atendido. Confira antes de entregar.`, 'bad'); }
+    const fora = foraDaLista(p, f), dp = pedDe(it);
+    if (exigeAutIt(it, p, f)) {
+      if (dp && dp.ger) auts[p.id] = { autorizacaoId: dp.id, autorizadoPor: (decisaoDe(dp.id) || {}).por || '', autorizacaoTipo: 'pedido', excecaoFuncao: fora || dp.outro === true };
+      else if (S.canEdit && podeDecidir()) auts[p.id] = { autorizacaoId: '', autorizadoPor: S.uid || 'gerencia', autorizacaoTipo: 'direta', excecaoFuncao: fora };
       else { const a = autDisponivel(f.id, p.id); if (!a) return toast(`${p.nome} exige autorização da gerência${fora ? ' (fora da lista da função)' : ''}. Toque em "Solicitar autorização".`, 'bad'); auts[p.id] = { autorizacaoId: a.id, autorizadoPor: (decisaoDe(a.id) || {}).por || '', autorizacaoTipo: 'solicitacao', excecaoFuncao: fora }; }
     }
   }
@@ -1071,15 +1084,89 @@ $('#e-submit').onclick = async () => {
       const p = S.epis.find(x => x.id === it.epiId);
       await db.collection('entregas').doc().set({ numero, data: now, funcionarioId: f.id, funcionarioNome: str(f.nome), matricula: str(f.matricula), funcao: str(f.funcao), area: str(f.area),
         epiId: p.id, epiNome: str(p.nome), ca: str(p.ca), validadeCA: str(p.validadeCA), categoria: str(p.categoria), qtd: num(it.qtd), tamanho: str(it.tam).trim(), motivo: it.motivo,
-        custo: num(p.custo), proximaTroca: num(p.vidaUtilDias) ? addDays(num(p.vidaUtilDias)) : '', assinatura: sig, assinModo: dist ? 'distancia' : 'presencial', assinStatus: dist ? 'pendente' : 'assinada', assinadoEm: dist ? '' : now, responsavel: S.uid || '', estoqueId: E.est || '', estoqueNome: estNome(E.est), ...(auts[p.id] || {}) });
+        custo: num(p.custo), proximaTroca: num(p.vidaUtilDias) ? addDays(num(p.vidaUtilDias)) : '', assinatura: sig, assinModo: dist ? 'distancia' : 'presencial', assinStatus: dist ? 'pendente' : 'assinada', assinadoEm: dist ? '' : now, responsavel: S.uid || '', estoqueId: E.est || '', estoqueNome: estNome(E.est), ...(it.pedidoId ? { pedidoId: it.pedidoId } : {}), ...(auts[p.id] || {}) });
+      if (it.pedidoId) await andaPedido(it.pedidoId, { status: 'entregue', entregueEm: now, entreguePor: S.uid || '', entregaNum: numero });
       try { await db.doc('epis/' + p.id).update(E.est ? { saldos: Object.assign({}, p.saldos || {}, { [E.est]: Math.max(0, saldo(p, E.est) - num(it.qtd)) }) } : { estoque: Math.max(0, num(p.estoque) - num(it.qtd)) }); } catch (e) { console.warn(e); }
     }
     toast(`Entrega registrada (${E.itens.length} item(ns)).${dist ? ' Falta a assinatura.' : ''}`, 'ok');
-    E.func = null; E.itens = []; $('#e-func-q').value = ''; padE.clear(); modoEntrega('aqui'); renderEpiTop(); renderEpiItens();
+    E.func = null; E.itens = []; E.livre = ''; $('#e-func-q').value = ''; padE.clear(); modoEntrega('aqui'); renderEpiTop(); renderEpiItens();
     if (dist) abrirLinkAss(f, () => S.ent.filter(e => e.numero === numero).length >= nItens);
   } catch (e) { handleErr(e); }
   finally { btn.disabled = S.canWrite === false; btn.textContent = txtEntrega(); }
 };
+
+/* ================= pedidos de EPI feitos pelo funcionário (Portal do Aluno, aluno/pedir.js) =================
+   epi_pedidos/{id}: novo → separado → entregue, ou recusado / cancelado. Com ger:true passa antes pela gerência, na mesma lista de autorizações (autorizacoes e decisoes, mesmo id);
+   o almoxarifado só vê para entregar depois do ok. A entrega é a de sempre (ficha, assinatura, estoque) e fecha o pedido. S.pedE traz só os abertos (novo e separado). */
+const pedPronto = p => !p.ger || (decisaoDe(p.id) || {}).status === 'aprovada';
+const pedidosDe = fid => S.pedE.filter(p => p.funcionarioId === fid && pedPronto(p));
+const pedDoSol = x => S.pedE.find(p => p.id === x.id) || {}, tamPed = x => str(pedDoSol(x).tam);
+const custoSol = x => x.pedido ? num((S.epis.find(p => p.id === x.epiId) || {}).custo) : num(x.custo) * (num(x.qtd) || 1);
+const pedFoto = id => (S.pedE.find(p => p.id === id) || {}).temFoto ? `<button class="link" style="padding:4px 0" data-pedfoto="${esc(id)}" type="button">📷 Ver a foto do item atual</button>` : '';
+const noKit = (f, id) => !!f && (kitEpisF(f).has(id) || (regraEpi(id).funcoes || []).some(x => norm(x) === norm(f.funcao)));
+const andaPedido = (id, d) => db.doc('epi_pedidos/' + id).update(Object.assign({ _upd: db.agora() }, d)).catch(e => { console.warn(e); toast('A entrega foi registrada, mas o pedido do app não mudou de situação. Confira no Painel.', 'bad'); });
+function pedLinha(p) {
+  const f = S.func.find(x => x.id === p.funcionarioId), e = p.epiId ? S.epis.find(x => x.id === p.epiId) : null, u = e && (ultimas()[p.funcionarioId] || {})[e.id], d = diasDesde(p.em);
+  return `<div class="item" style="cursor:default;flex-wrap:wrap"><div class="main"><div class="t1">${esc((f && f.nome) || p.funcionarioNome)} <span class="t2">· ${esc([(f && f.funcao) || p.funcao, f && f.area].filter(Boolean).join(' · '))}</span></div>
+    <div><b>${esc(p.epiNome)}</b>${p.tam ? ' · tamanho ' + esc(p.tam) : ''}</div><div class="t2">Motivo: ${esc(MOT[p.motivo] || p.motivo)}${p.servico ? ' · serviço: ' + esc(p.servico) : ''}</div>
+    <div class="t2">${e ? esc(estNome(E.est)) + ': ' + saldo(e, E.est) + ' · última entrega: ' + (u ? fmtD(diaEnt(u.data)) : 'nenhuma') : 'Item escrito pelo funcionário: escolha o EPI na entrega'}</div>${pedFoto(p.id)}</div>
+    <div class="side"><span class="badge ${d >= 3 ? 'b-bad' : 'b-mut'}">Pediu ${haDias(d)}</span>${p.ger ? '<span class="badge b-ok">Autorizado pela gerência</span>' : ''}${p.status === 'separado' ? '<span class="badge b-info">Separado</span>' : ''}${e && caState(e) === 'vencido' ? caBadge(e) : ''}${!p.ger && !noKit(f, p.epiId) ? '<span class="badge b-warn">Fora da lista da função</span>' : ''}</div>
+    ${S.canWrite === false ? '' : `<div style="display:flex;gap:6px;flex-wrap:wrap;width:100%"><button class="btn sm primary" type="button" data-pedent="${esc(p.id)}">Entregar</button>${p.status === 'novo' ? `<button class="btn sm ghost" type="button" data-pedsep="${esc(p.id)}">Já separei</button>` : ''}<button class="btn sm danger" type="button" data-pednao="${esc(p.id)}">Recusar</button></div>`}</div>`;
+}
+let pedTodos = false;
+function renderPedidos() {
+  const w = $('#p-ped-wrap'); if (!w) return; const A = MODO === 'ferramentas' && podeSep() ? S.pedE.filter(p => (S.func.find(f => f.id === p.funcionarioId) || {}).ativo !== false) : [];
+  const L = A.filter(pedPronto).sort((a, b) => str(a.em).localeCompare(str(b.em))), g = A.filter(p => p.ger && !decisaoDe(p.id)).length;
+  w.classList.toggle('hidden', !L.length && !g); if (!L.length && !g) return;
+  $('#p-ped-res').textContent = `${L.length ? (L.length === 1 ? '1 pedido' : L.length + ' pedidos') + ' para atender.' : 'Nenhum pedido para atender agora.'}${g ? ` ${g === 1 ? '1 aguarda' : g + ' aguardam'} a gerência.` : ''}`;
+  $('#p-ped').innerHTML = (pedTodos ? L : L.slice(0, 8)).map(pedLinha).join('') + (L.length > 8 && !pedTodos ? `<button class="btn ghost" id="ped-mais" type="button">Ver todos (${L.length})</button>` : '');
+  if ($('#ped-mais')) $('#ped-mais').onclick = () => { pedTodos = true; renderPedidos(); };
+}
+/* na entrega: os outros pedidos prontos da mesma pessoa, para levar tudo numa assinatura só */
+function renderPedEntrega(f) {
+  const c = $('#e-pedcard'), L = f ? pedidosDe(f.id) : []; c.hidden = !L.length; if (!L.length) return;
+  $('#e-ped').innerHTML = L.map(p => { const na = E.itens.some(i => i.pedidoId === p.id), lv = E.livre === p.id; return `<div class="kitrow"><div class="main"><b>${esc(p.epiNome)}</b>${p.tam ? ' · ' + esc(p.tam) : ''}<div class="t2">${esc(MOT[p.motivo] || p.motivo)}${p.servico ? ' · ' + esc(p.servico) : ''}${p.ger ? ' · autorizado pela gerência' : ''}</div>${lv ? '<div class="t2" style="color:var(--warn)">Escolha abaixo o EPI que atende este pedido.</div>' : ''}</div><button class="btn sm ${na || lv ? '' : 'ghost'}" type="button" data-pedadd="${esc(p.id)}" ${na || lv ? 'disabled' : ''}>${na ? 'Na lista' : lv ? 'Escolhendo' : '+'}</button></div>`; }).join('');
+}
+function porPedido(id) { const p = S.pedE.find(x => x.id === id); if (!p) return; if (p.epiId && S.epis.some(e => e.id === p.epiId)) { const i = E.itens.find(x => x.epiId === p.epiId); if (i) i.pedidoId = p.id; else return addEpi(p.epiId, p.id); } else E.livre = p.id; renderEpiTop(); renderEpiItens(); if (E.livre === p.id) $('#e-q').focus(); }
+function entregarPedido(id) { const p = S.pedE.find(x => x.id === id); if (!p || !pedPronto(p)) return; go('epi'); if (E.func !== p.funcionarioId) { E.func = p.funcionarioId; E.itens = []; E.livre = ''; } $('#e-func-q').value = ''; renderEpiTop(); renderEpiItens(); porPedido(id); }
+/* recusa do almoxarifado ou da gerência: o motivo aparece para o funcionário */
+function pedirMotivo(tit, p, fn) {
+  const OP = ['O atual ainda está bom para uso', 'Já foi entregue há pouco tempo', 'Não é necessário para a sua função', 'Passe no almoxarifado para conversar'];
+  openModal(mtop(tit) + `<div class="card"><p style="margin:0"><b>${esc(p.funcionarioNome)}</b> · ${esc(p.epiNome)}</p><label for="pn-t">Motivo (o funcionário vai ver)</label><div class="chips" style="margin:0 0 8px">${OP.map(o => `<button class="chip" type="button" data-pn="${esc(o)}">${esc(o)}</button>`).join('')}</div><textarea id="pn-t" rows="2" maxlength="200"></textarea></div>
+    <div class="actions"><button class="btn ghost" data-close>Voltar</button><button class="btn danger" id="pn-go" type="button">${esc(tit)}</button></div>`);
+  $$('#sheet [data-pn]').forEach(b => b.onclick = () => { $('#pn-t').value = b.dataset.pn; });
+  $('#pn-go').onclick = async () => { const t = $('#pn-t').value.trim(); if (t.length < 3) return toast('Diga o motivo.', 'bad'); if (!guardWrite()) return; $('#pn-go').disabled = true; try { await fn(t); closeModal(); } catch (e) { handleErr(e); const b = $('#pn-go'); if (b) b.disabled = false; } };
+}
+/* decisão da gerência num pedido do app: a decisão e a situação do pedido mudam juntas (ou as duas valem, ou nenhuma) */
+function decidirPedido(s0, status) {
+  const grava = async motivo => { if (!navigator.onLine) throw { userMsg: 'Sem internet. A decisão não foi gravada.' }; const em = new Date().toISOString(), por = S.uid || '';
+    await db.runTransaction(async tx => { const r = db.doc('epi_pedidos/' + s0.id), x = await tx.get(r); if (!x.exists || x.data().status !== 'novo' || x.data().gerStatus) throw { userMsg: 'O pedido foi cancelado ou já foi decidido.' };
+      tx.set(db.doc('decisoes/' + s0.id), { status, por, em, funcionarioId: s0.funcionarioId, epiId: s0.epiId, qtd: 1, ...(motivo ? { motivo } : {}) });
+      tx.update(r, Object.assign({ gerStatus: status, gerEm: em, gerPor: por, _upd: db.agora() }, motivo ? { status: 'recusado', recusaMotivo: motivo, recusadoEm: em, recusadoPor: por } : {})); });
+    toast(status === 'aprovada' ? 'Autorizado. O almoxarifado já vê o pedido.' : 'Negado. O funcionário vai ver o motivo.', status === 'aprovada' ? 'ok' : ''); };
+  return status === 'aprovada' ? grava('').catch(handleErr) : pedirMotivo('Negar pedido', s0, grava);
+}
+async function verFoto(id) { openModal(mtop('Foto do item atual') + '<div class="card" id="pf-b">Carregando…</div>'); let d = ''; try { const x = await db.doc('epi_pedidos/' + id + '/p/foto').get(); d = x.exists ? str(x.data().d) : ''; } catch (e) { console.warn(e); }
+  const b = $('#pf-b'); if (b) b.innerHTML = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(d) ? `<img src="${d}" alt="Foto do item atual" style="max-width:100%;border-radius:10px;display:block">` : 'Não foi possível abrir a foto.'; }
+document.addEventListener('click', e => { const q = k => { const b = e.target.closest('[data-' + k + ']'); return b && b.dataset[k]; }; let id;
+  if (id = q('pedfoto')) return verFoto(id); if (id = q('pedent')) return entregarPedido(id);
+  if (id = q('pedsep')) { if (guardWrite()) db.doc('epi_pedidos/' + id).update({ status: 'separado', separadoEm: new Date().toISOString(), separadoPor: S.uid || '', _upd: db.agora() }).then(() => toast('Separado. O funcionário vê que já pode retirar.', 'ok'), handleErr); return; }
+  if (id = q('pednao')) { const p = S.pedE.find(x => x.id === id); if (p) pedirMotivo('Recusar pedido', p, async t => { await db.doc('epi_pedidos/' + id).update({ status: 'recusado', recusaMotivo: t, recusadoEm: new Date().toISOString(), recusadoPor: S.uid || '', _upd: db.agora() }); toast('Recusado. O funcionário vai ver o motivo.'); }); } });
+/* lista que o funcionário vê (config/epi_catalogo): sai do cadastro de EPI, dos kits e das regras, sem custo e sem estoque. Regravada só quando muda, por quem abrir esta página.
+   CAT_V: ao mudar o formato, suba o número; uma página antiga aberta não desfaz a lista da nova. */
+const CAT_V = 1, FRESCO = { epis: false, kits: false }; let catT = null, catOk = '';
+const tamPedido = p => { const n = norm(p.nome); return /luva/.test(n) ? 'luva' : /calca\b/.test(n) && /camis|blus|jaleco/.test(n) ? 'conj' : { tamCalcado: 'calcado', tamCalca: 'calca', tamCamisa: 'camisa' }[tamTipo(p)] || ''; };
+function catalogoEpi() {
+  return S.epis.filter(p => !p.demo && str(p.nome).trim()).map(p => { const r = regraEpi(p.id), so = [...new Set((r.funcoes || []).map(norm))].sort(), ks = S.kits.filter(k => (k.epis || []).some(x => x && x.epiId === p.id));
+    return { id: p.id, n: str(p.nome), t: tamPedido(p), f: [...new Set(ks.filter(k => !k.adicional).flatMap(kitFuncs).concat(so))].sort(), ad: [...new Set(ks.map(k => k.adicional).filter(Boolean))].sort(), so, a: exigeAut(p) }; }).sort((a, b) => a.n.localeCompare(b.n, 'pt') || (a.id < b.id ? -1 : 1));
+}
+function sincCatalogo() {
+  if (MODO !== 'ferramentas' || !window.__FB || !podeSep() || !FRESCO.epis || !FRESCO.kits || !S.epis.length || !navigator.onLine) return;
+  clearTimeout(catT); catT = setTimeout(async () => { if (JSON.stringify(catalogoEpi()) === catOk) return;
+    try { const [g, c] = await Promise.all([db.doc('config/regras').get(), db.doc('config/epi_catalogo').get()]); if (g.metadata.fromCache || c.metadata.fromCache) return; /* compara só com o que está no servidor */
+      const at = c.exists ? c.data() : { v: 0, json: '' }; if (at.v > CAT_V) return; S.regras = { epi: ((g.exists && g.data()) || {}).epi || {}, tipos: ((g.exists && g.data()) || {}).tipos || {} }; const json = JSON.stringify(catalogoEpi());
+      if (at.json !== json) await db.doc('config/epi_catalogo').set({ v: CAT_V, em: new Date().toISOString(), json }); catOk = json; } catch (e) { console.warn('catálogo', e); } }, 2500);
+}
 
 /* ================= assinatura de EPI a distância =================
    A entrega nasce com assinStatus 'pendente' (o EPI já saiu: estoque e próxima troca contam da entrega). A pessoa assina no Portal do Aluno (#e=1) ou, se aparecer no balcão, aqui.
@@ -3257,7 +3344,8 @@ show(); renderEpiItens();
   db.doc('config/assinaturas').onSnapshot(d => { SIG0 = d.exists ? (d.data() || {}) : {}; mergeEmp(); }, () => {});
   if (typeof S.cursoSig === 'undefined') S.cursoSig = {};
   db.collection('cursos_priv').onSnapshot(q => { S.cursoSig = {}; q.docs.forEach(x => S.cursoSig[x.id] = (x.data() || {}).instrutorAssin || ''); }, () => {});
-  db.doc('config/regras').onSnapshot(d => { const r = d.exists ? (d.data() || {}) : {}; S.regras = { epi: r.epi || {}, tipos: r.tipos || {} }; if (!RG.dirty) RG.d = null; sched(); }, e => console.warn(e));
+  db.doc('config/regras').onSnapshot(d => { const r = d.exists ? (d.data() || {}) : {}; S.regras = { epi: r.epi || {}, tipos: r.tipos || {} }; if (!RG.dirty) RG.d = null; sincCatalogo(); sched(); }, e => console.warn(e));
+  if (MODO === 'ferramentas') { db.collection('epi_pedidos').where('status', 'in', ['novo', 'separado']).onSnapshot(s => { S.pedE = s.docs.map(asObj).sort((a, b) => str(a.em).localeCompare(str(b.em))); if (E.livre && !S.pedE.some(p => p.id === E.livre)) E.livre = ''; sched(); }, e => console.warn(e)); }
   db.collection('autorizacoes').onSnapshot(s => { S.sol = s.docs.map(asObj); sched(); }, e => console.warn(e));
   db.collection('epi_separacao').onSnapshot(s => { S.sep = s.docs.map(asObj); sched(); }, () => {});
   db.collection('decisoes').onSnapshot(s => { S.dec = s.docs.map(asObj); sched(); }, e => console.warn(e));
@@ -3271,7 +3359,7 @@ show(); renderEpiItens();
   /* coleções grandes pela foto do dia + mudanças de hoje (DB.cached); sem a foto, o fb.js lê a coleção inteira como antes */
   const vivo = i => { if (i.pronto && !(i.fromCache)) { clearTimeout(slow); setConn(S.canWrite === false ? 'Somente leitura' : 'Online', S.canWrite === false ? 'warn' : 'ok'); } };
   [['ferr', 'ferramentas'], ['func', 'funcionarios'], ['epis', 'epis'], ['kits', 'kits'], ['caut', 'cautelas'], ['ent', 'entregas']].forEach(([k, c]) => {
-    db.cached(c, (L, i) => { S[k] = L; if (k === 'ent' || k === 'caut') { S[k + 'T'] = L.filter(e => e.teste === true); if (S[k + 'T'].length) S[k] = L.filter(e => e.teste !== true); } S.ready[k] = true; vivo(i); sched(); }, onErr);
+    db.cached(c, (L, i) => { S[k] = L; if (k === 'ent' || k === 'caut') { S[k + 'T'] = L.filter(e => e.teste === true); if (S[k + 'T'].length) S[k] = L.filter(e => e.teste !== true); } S.ready[k] = true; if ((k === 'epis' || k === 'kits') && i.pronto && !i.fromCache) { FRESCO[k] = true; sincCatalogo(); } vivo(i); sched(); }, onErr);
   });
 })();
 

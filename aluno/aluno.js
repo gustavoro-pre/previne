@@ -13,7 +13,7 @@ const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { c
 const ytId = u => { const m = str(u).match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/); return m ? m[1] : ''; };
 const LS = {}; const lib = (src, ok) => { if (ok()) return Promise.resolve(); if (!LS[src]) LS[src] = new Promise((r, j) => { const s = document.createElement('script'); s.src = src; s.onload = r; s.onerror = () => { delete LS[src]; j(new Error('lib')); }; document.head.appendChild(s); }); return LS[src]; };
 
-const A = { uid: null, perfil: null, f: null, emp: {}, mats: [], cursos: {}, pads: [], regs: [], trs: [], ext: [], ass: { e: [], f: [] } };
+const A = { uid: null, perfil: null, f: null, emp: {}, mats: [], cursos: {}, pads: [], regs: [], trs: [], ext: [], ass: { e: [], f: [] }, cat: null, peds: null };
 const gate = $('#gate'), app = $('#app');
 const showGate = html => { gate.innerHTML = `<div class="gbox"><div class="glogo">${$('#logo').innerHTML}</div>${html}</div>`; gate.hidden = false; };
 const gmsg = (t, bad) => { const m = gate.querySelector('.msg'); if (m) { m.textContent = t; m.className = 'msg' + (bad ? ' bad' : ''); } };
@@ -75,12 +75,12 @@ if (window.API) iniciar(); else window.addEventListener('api-pronta', iniciar, {
 /* ---------- dados ---------- */
 async function carregar(depois) {
   /* logo depois de uma publicação, a página guardada no celular pode ainda não trazer o cadastro.js: abre de novo uma vez */
-  if (typeof lerCadastro !== 'function' || typeof GUARDA !== 'object' || !API.situacaoItens) { let ja = ''; try { ja = sessionStorage.getItem('reabriu'); sessionStorage.setItem('reabriu', '1'); } catch (_) { ja = '1'; } if (!ja) return location.reload(); }
+  if (typeof lerCadastro !== 'function' || typeof GUARDA !== 'object' || typeof PEDIR !== 'object' || !API.situacaoItens || !API.pedidosEpi) { let ja = ''; try { ja = sessionStorage.getItem('reabriu'); sessionStorage.setItem('reabriu', '1'); } catch (_) { ja = '1'; } if (!ja) return location.reload(); }
   app.innerHTML = '<div class="empty">Carregando…</div>';
   try {
     const fid = A.perfil.funcionarioId;
-    const [f, emp, mats, pads, regs, trs, ext, epis, ferr] = await Promise.all([API.funcionario(fid), API.empresa(), API.matriculas(fid), API.padroes(), API.regsPadrao(fid), API.treinamentos(fid), API.externos(fid).catch(() => []), API.paraAssinar('entregas', fid).catch(() => []), API.paraAssinar('cautelas', fid).catch(() => [])]);
-    Object.assign(A, { f: f || {}, emp: emp || {}, mats, pads, regs, trs, ext, ass: { e: ordAss('e', epis), f: ordAss('f', ferr) }, lidoEm: Date.now() });
+    const [f, emp, mats, pads, regs, trs, ext, epis, ferr, cat, peds] = await Promise.all([API.funcionario(fid), API.empresa(), API.matriculas(fid), API.padroes(), API.regsPadrao(fid), API.treinamentos(fid), API.externos(fid).catch(() => []), API.paraAssinar('entregas', fid).catch(() => []), API.paraAssinar('cautelas', fid).catch(() => []), API.catalogoEpi(), API.pedidosEpi(fid)]);
+    Object.assign(A, { f: f || {}, emp: emp || {}, mats, pads, regs, trs, ext, ass: { e: ordAss('e', epis), f: ordAss('f', ferr) }, cat, peds, lidoEm: Date.now() });
     enviarGuardadas(); /* o que foi assinado sem internet: vai agora, sem segurar a abertura */
     for (const m of mats) if (!A.cursos[m.cursoId]) A.cursos[m.cursoId] = await API.curso(m.cursoId);
     if (A.emp.nome) $('#emp').textContent = A.emp.nome;
@@ -111,7 +111,7 @@ function home() {
   const tAss = treinosParaAssinar();
   app.innerHTML = `<h1 id="ini">Olá, ${esc(str(A.f.nome || A.perfil.nome).split(' ')[0])}</h1><p class="note" style="margin:0">${esc([A.f.matricula, A.f.funcao].filter(Boolean).join(' · '))}</p>
     ${FALTA.foto() ? '<div class="card" style="border-color:var(--warn,#f2a900)"><b>📷 ' + (A.semFoto === 'outra' ? 'Tire outra foto' : 'Falta a sua foto') + '</b><p class="note" style="margin:4px 0 8px">' + (A.semFoto === 'outra' ? 'A que você mandou não serviu. ' : '') + 'Ela vai para o seu cadastro e para a sua etiqueta de bloqueio e, depois, vai servir para o ponto por foto.</p><button class="btn primary" style="margin:4px 0" id="h-foto" type="button">Tirar a foto</button></div>' : ''}
-    ${cartaoGuardadas()}${cartaoAss('e')}${cartaoAss('f')}
+    ${cartaoGuardadas()}${cartaoAss('e')}${cartaoAss('f')}${cartaoPedir()}
     ${cartaoCadastro()}
     ${tAss.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>✍️ Treinamento para assinar</b><p class="note" style="margin:4px 0 8px">Leia o conteúdo e assine a lista de presença e o certificado.</p>${tAss.map(r => `<button class="btn primary" style="margin:4px 0" data-tr="${esc(r.id)}">${esc(r.norma || r.tipoNome)} · ${fmtD(r.termino)}</button>`).join('')}</div>` : ''}
     ${(() => { const pa = cursos.filter(precisaAssinar); return pa.length ? `<div class="card" style="border-color:var(--warn,#f2a900)"><b>✍️ Certificado para assinar</b><p class="note" style="margin:4px 0 8px">Você concluiu ${pa.length > 1 ? pa.length + ' cursos' : 'um curso'} e falta assinar o certificado.</p>${pa.map(m => `<button class="btn primary" style="margin:4px 0" data-ac="${esc(m.id)}">Assinar · ${esc(cursoInfo(m).c.nome)}</button>`).join('')}</div>` : ''; })()}<h3>Cursos</h3>${cursos.length ? cursos.map(m => { const { c, n, ok } = cursoInfo(m); const st = m.concluidoEm ? (c.pratica && !m.praticaOk ? '<span class="badge b-info">Falta a prática presencial</span>' : !m.assinCert ? '<span class="badge b-warn">Falta assinar o certificado</span>' : '<span class="badge b-ok">Concluído</span>') : m.prazo && m.prazo < hoje() ? `<span class="badge b-bad">Prazo vencido ${fmtD(m.prazo)}</span>` : m.prazo ? `<span class="badge b-warn">Até ${fmtD(m.prazo)}</span>` : '';
@@ -119,7 +119,7 @@ function home() {
     <h3>Padrões e checklists para assinar (${pend.length})</h3>${pend.length ? pend.map(x => `<button class="item" data-p="${esc(x.p.id)}"><div class="ico">${x.p.tipo === 'checklist' ? '✅' : '📄'}</div><div class="main"><div class="t1">${esc(x.p.codigo)} · ${esc(x.p.titulo)}</div><div class="t2">${x.p.tipo === 'checklist' ? 'Checklist · ' : ''}Revisão ${esc(x.p.rev)} ${x.st === 'rev' ? '<span class="badge b-warn">Revisão nova</span>' : x.st === 'recicl' ? '<span class="badge b-warn">Reciclagem</span>' : '<span class="badge b-bad">Pendente</span>'}</div></div></button>`).join('') : '<div class="empty">Nada pendente. 👍</div>'}
     ${P.filter(x => x.st === 'ok').length ? `<h3>Padrões e checklists assinados</h3>${P.filter(x => x.st === 'ok').map(x => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(x.p.codigo)} · ${esc(x.p.titulo)}</div><div class="t2">Revisão ${esc(x.p.rev)} · assinado em ${fmtD(x.r.data)}</div></div><span class="badge b-ok">OK</span></div>`).join('')}` : ''}
     <h3>Meus treinamentos</h3>${Object.values(ult).length || A.ext.length ? Object.values(ult).map(r => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(r.norma || r.tipoNome)}</div><div class="t2">${esc(r.tipoNome)} · ${fmtD(r.termino)}</div></div>${val(r)}</div>`).join('') + A.ext.map(r => `<div class="item" style="cursor:default"><div class="main"><div class="t1">${esc(r.tipo)}</div><div class="t2">${esc(r.entidade || '')} · ${fmtD(r.termino)}</div></div>${val(r)}</div>`).join('') : '<div class="empty">Nenhum treinamento registrado.</div>'}${meusDados()}`;
-  ligarCadastro(); ligarGuardadas();
+  ligarCadastro(); ligarGuardadas(); ligarPedir();
   $$('#app [data-ass]').forEach(b => b.onclick = () => abrirAss(b.dataset.ass));
   if ($('#h-foto')) $('#h-foto').onclick = () => telaFoto(false);
   $$('#app [data-c]').forEach(b => b.onclick = () => abrirCurso(b.dataset.c));

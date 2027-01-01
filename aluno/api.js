@@ -3,7 +3,7 @@ import { FIREBASE_CONFIG, VAPID_KEY } from '../firebase-config.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, updatePassword, setPersistence, browserLocalPersistence, EmailAuthProvider, reauthenticateWithCredential } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 let SENHA_ATUAL = '';
-import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, getDocsFromServer, where, increment, writeBatch, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, getDocsFromServer, getDocFromServer, where, increment, writeBatch, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const app = initializeApp(FIREBASE_CONFIG, 'aluno');
 const auth = getAuth(app);
@@ -78,6 +78,18 @@ window.API = {
   /* quando = hora em que a pessoa assinou, no relógio do aparelho (pode ser bem antes de chegar aqui, se ela estava sem internet) */
   assinarItens: async (col, ids, img, uid, quando) => { doDono(uid); const b = writeBatch(fs), em = quando || new Date().toISOString();
     ids.forEach(id => b.update(doc(fs, col + '/' + id), { assinStatus: 'assinada', [col === 'cautelas' ? 'assinaturaRetirada' : 'assinatura']: img, assinadoEm: em, assinadoTs: serverTimestamp(), assinReg: { forma: 'celular', uid, ua: navigator.userAgent.slice(0, 200) }, _upd: serverTimestamp() })); return b.commit(); },
+  /* pedido de EPI (pedir.js). Lista do que se pode pedir e pedidos da própria pessoa; null = sem a regra ou sem a lista no banco: o portal não mostra o botão */
+  catalogoEpi: () => um('config/epi_catalogo').then(x => x ? JSON.parse(x.json) : null, () => null),
+  pedidosEpi: fid => lista(query(collection(fs, 'epi_pedidos'), where('funcionarioId', '==', fid))).catch(() => null),
+  novoPedido: () => doc(collection(fs, 'epi_pedidos')).id,
+  pedidoChegou: async id => (await getDocFromServer(doc(fs, 'epi_pedidos/' + id))).exists(),
+  /* o pedido, a foto e, se passa pela gerência, a autorização: tudo numa gravação só */
+  pedirEpi: async (id, p, foto) => { doDono(p.uid); const b = writeBatch(fs); b.set(doc(fs, 'epi_pedidos/' + id), Object.assign({}, p, { ts: serverTimestamp(), _upd: serverTimestamp() }));
+    if (foto) b.set(doc(fs, 'epi_pedidos/' + id + '/p/foto'), { d: foto, ts: serverTimestamp() });
+    if (p.ger) b.set(doc(fs, 'autorizacoes/' + id), { funcionarioId: p.funcionarioId, funcionarioNome: p.funcionarioNome, funcao: p.funcao, epiId: p.epiId, epiNome: p.epiNome, qtd: 1, motivo: p.motivo, excecao: p.outro, servico: p.servico, solicitadoPor: p.uid, em: p.em, pedido: true });
+    return b.commit(); },
+  /* cancelar tira o pedido da fila da gerência, se ela ainda não decidiu */
+  cancelarPedido: async (p, em) => { const b = writeBatch(fs); b.update(doc(fs, 'epi_pedidos/' + p.id), { status: 'cancelado', canceladoEm: em, _upd: serverTimestamp() }); if (p.ger && !p.gerStatus) b.delete(doc(fs, 'autorizacoes/' + p.id)); return b.commit(); },
   /* lembretes neste aparelho: 'ativo' · 'inativo' (dá para ligar) · 'bloqueado' · 'instalar' (iPhone fora da tela de início) · 'sem' */
   avisos() {
     if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) return /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone ? 'instalar' : 'sem';

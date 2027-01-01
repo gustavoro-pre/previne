@@ -166,7 +166,51 @@ service cloud.firestore {
         && request.resource.data.assinReg.keys().hasOnly(['forma', 'uid', 'ua']) && request.resource.data.assinReg.forma == 'celular' && request.resource.data.assinReg.uid == request.auth.uid
         && request.resource.data.assinReg.ua is string && request.resource.data.assinReg.ua.size() <= 200;
     }
-    match /autorizacoes/{id} { allow read: if equipe(); allow write: if tem(['admin', 'gerente', 'gestao', 'almox', 'tst']); }
+    match /autorizacoes/{id} { allow read: if equipe(); allow write: if tem(['admin', 'gerente', 'gestao', 'almox', 'tst']);
+      // pedido de EPI feito pelo funcionário que passa pela gerência: nasce junto com epi_pedidos/{mesmo id}, com os mesmos dados; some se ele cancela antes da decisão
+      function ped() { return getAfter(/databases/$(database)/documents/epi_pedidos/$(id)).data; }
+      function autPedido() { let d = request.resource.data; let p = ped();
+        return p.funcionarioId == meuFunc() && p.ts == request.time && p.ger == true
+          && d.keys().hasOnly(['funcionarioId', 'funcionarioNome', 'funcao', 'epiId', 'epiNome', 'qtd', 'motivo', 'excecao', 'servico', 'solicitadoPor', 'em', 'pedido'])
+          && d.funcionarioId == p.funcionarioId && d.funcionarioNome == p.funcionarioNome && d.funcao == p.funcao && d.epiId == p.epiId && d.epiNome == p.epiNome && d.motivo == p.motivo
+          && d.excecao == p.outro && d.servico == p.servico && d.em == p.em && d.qtd == 1 && d.solicitadoPor == request.auth.uid && d.pedido == true; }
+      allow create: if aluno() && autPedido();
+      allow delete: if aluno() && resource.data.get('pedido', false) == true && resource.data.funcionarioId == meuFunc() && !exists(/databases/$(database)/documents/decisoes/$(id)) && ped().status == 'cancelado';
+    }
+    // lista de EPI que o funcionário vê para pedir: só nome, tipo de tamanho e funções (sem custo e sem estoque). Ferramentas & EPI mantém igual ao cadastro
+    match /config/epi_catalogo { allow read: if ativo();
+      allow write: if tem(['admin', 'gerente', 'gestao', 'almox', 'tst']) && request.resource.data.keys().hasOnly(['v', 'em', 'json']) && request.resource.data.json is string && request.resource.data.v is int; }
+    // pedido de EPI do funcionário (Portal do Aluno). Ele só cria e lê os dele e só cancela enquanto ninguém separou. Nome, função e nome do EPI têm de bater com o cadastro.
+    // EPI com "Autoriz." em config/regras, e todo item fora da lista da função (outro), só nasce com ger:true; aí o almoxarifado só separa ou entrega depois de a gerência aprovar em decisoes/{id}.
+    match /epi_pedidos/{id} {
+      function exigeGer(e) { return exists(/databases/$(database)/documents/config/regras) && get(/databases/$(database)/documents/config/regras).data.get('epi', {}).get(e, {}).get('aut', false) == true; }
+      function aprovado() { return exists(/databases/$(database)/documents/decisoes/$(id)) && get(/databases/$(database)/documents/decisoes/$(id)).data.status == 'aprovada'; }
+      function muda() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      function pedidoOk() { let d = request.resource.data; let f = get(/databases/$(database)/documents/funcionarios/$(meuFunc())).data;
+        return d.keys().hasOnly(['funcionarioId', 'funcionarioNome', 'funcao', 'uid', 'epiId', 'epiNome', 'outro', 'servico', 'tam', 'motivo', 'ger', 'temFoto', 'status', 'em', 'ts', '_upd'])
+          && d.funcionarioId == meuFunc() && d.uid == request.auth.uid && f.get('ativo', true) != false && d.funcionarioNome == f.get('nome', '') && d.funcao == f.get('funcao', '')
+          && d.status == 'novo' && d.ts == request.time && d._upd == request.time && d.em is string && d.em.size() < 40 && d.motivo in ['desgaste', 'dano', 'tamanho', 'perda', 'inicial']
+          && d.tam is string && d.tam.size() <= 40 && d.servico is string && d.servico.size() <= 200 && d.outro is bool && d.ger is bool && d.temFoto is bool && d.epiId is string && d.epiNome is string
+          && (d.epiId == '' ? d.outro && d.epiNome.size() >= 3 && d.epiNome.size() <= 120 : d.epiNome == get(/databases/$(database)/documents/epis/$(d.epiId)).data.nome)
+          && (!d.outro || (d.ger && d.servico.size() >= 3)) && (d.ger ? existsAfter(/databases/$(database)/documents/autorizacoes/$(id)) : !exigeGer(d.epiId)); }
+      allow read: if equipe() || (aluno() && resource.data.funcionarioId == meuFunc());
+      allow create: if aluno() && pedidoOk();
+      allow update: if aluno() && resource.data.funcionarioId == meuFunc() && resource.data.status == 'novo' && request.resource.data.status == 'cancelado'
+        && muda().hasOnly(['status', 'canceladoEm', '_upd']) && request.resource.data.canceladoEm is string && request.resource.data.canceladoEm.size() < 40 && request.resource.data._upd == request.time;
+      allow update: if tem(['admin', 'gerente', 'gestao', 'almox', 'tst']) && resource.data.status in ['novo', 'separado'] && request.resource.data.status in ['separado', 'entregue', 'recusado']
+        && muda().hasOnly(['status', 'separadoEm', 'separadoPor', 'entregueEm', 'entreguePor', 'entregaNum', 'recusaMotivo', 'recusadoEm', 'recusadoPor', '_upd']) && request.resource.data._upd == request.time
+        && (resource.data.ger == false || aprovado());
+      allow update: if tem(['admin', 'gerente']) && resource.data.ger == true && resource.data.status == 'novo' && request.resource.data.gerStatus in ['aprovada', 'negada']
+        && muda().hasOnly(['gerStatus', 'gerEm', 'gerPor', 'status', 'recusaMotivo', 'recusadoEm', 'recusadoPor', '_upd']) && request.resource.data._upd == request.time
+        && getAfter(/databases/$(database)/documents/decisoes/$(id)).data.status == request.resource.data.gerStatus && request.resource.data.status == (request.resource.data.gerStatus == 'negada' ? 'recusado' : 'novo');
+      // foto do item atual: entra junto com o pedido e não muda
+      match /p/{n} {
+        function pai() { return getAfter(/databases/$(database)/documents/epi_pedidos/$(id)).data; }
+        allow read: if equipe() || (aluno() && pai().funcionarioId == meuFunc());
+        allow create: if aluno() && n == 'foto' && pai().funcionarioId == meuFunc() && pai().ts == request.time && pai().temFoto == true && request.resource.data.keys().hasOnly(['d', 'ts']) && request.resource.data.ts == request.time
+          && request.resource.data.d is string && request.resource.data.d.size() < 200000 && request.resource.data.d.matches('data:image/jpeg;base64,[A-Za-z0-9+/]+=*');
+      }
+    }
     match /notas/{id}        { allow read: if equipe(); allow write: if tem(['admin', 'gerente', 'gestao', 'almox', 'tst']); }
     match /estoques/{id}     { allow read: if equipe(); allow create, update: if tem(['admin', 'gerente', 'gestao', 'almox']); allow delete: if (tem(['admin', 'gerente', 'gestao', 'almox'])) && naLixeira('estoques', id); }
     match /transferencias/{id} { allow read: if equipe(); allow write: if tem(['admin', 'gerente', 'gestao', 'almox']); }
