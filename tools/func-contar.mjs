@@ -15,3 +15,11 @@ const sk = {}; at.filter(f => !kf.has(norm(f.funcao))).forEach(f => sk[f.funcao 
 const pap = {}; usr.filter(u => u.ativo !== false).forEach(u => pap[u.papel] = (pap[u.papel] || 0) + 1); console.log('PERFIS', JSON.stringify(pap));
 const d = new Set(dec.map(x => x.id)); console.log('AUTORIZACOES', sol.length, '· sem decisao', sol.filter(s => !d.has(s.id)).length);
 const vals = k => [...new Set(at.map(f => String(f[k] || '').trim()).filter(Boolean))].sort().join(','); console.log('TAMANHOS', 'calcado', vals('tamCalcado'), '| camisa', vals('tamCamisa'), '| calca', vals('tamCalca'));
+
+// ROUPA NR-10: quais peças a regra por nome pega, quem depende delas e quem recebe o aviso (só contagens)
+const roupa = p => /nr-?\s?10|anti-?\s?chama|arco eletrico/.test(norm(p.nome) + ' ' + norm(p.categoria)) && /calca\b|camisa|blusa|blusao|jaleco|jaqueta|japona|macacao|vestimenta/.test(norm(p.nome));
+const N = epis.filter(roupa); console.log('ROUPA', N.length); N.forEach(p => console.log('ROUPA+', p.nome, '|', p.ca || 'sem CA'));
+epis.filter(p => !roupa(p) && /nr-?\s?10|chama|arco|eletri|vestim|calca|camis|blus|jaleco|macac/.test(norm(p.nome) + ' ' + norm(p.categoria))).forEach(p => console.log('PERTO-', p.nome, '| cat', p.categoria || '-'));
+const ids = new Set(N.map(p => p.id)), kn = kits.filter(k => (k.epis || []).some(e => ids.has(e.epiId))); const fk = new Set(kn.filter(k => !k.adicional).flatMap(k => [k.funcao, ...(k.funcoesAlt || [])]).map(norm));
+console.log('KITS COM ROUPA', kn.map(k => k.nome).join(' ; '), '· ativos nessas funcoes', at.filter(f => fk.has(norm(f.funcao))).length);
+const tk = (await L('push_tokens')), ad = usr.filter(u => u.ativo !== false && ['admin', 'gerente'].includes(u.papel)); console.log('AVISO', ad.map(u => (/^gustavo\.rogel@/i.test(u.email || '') ? 'dono' : 'outro') + ' ' + u.papel + ' aparelhos ' + tk.filter(t => t.uid === u.id).length).join(' ; '), '· equipe almox/tst/gestao com aparelho', usr.filter(u => u.ativo !== false && ['almox', 'tst', 'gestao'].includes(u.papel) && tk.some(t => t.uid === u.id)).length, '· funcionarios com aparelho', usr.filter(u => u.papel === 'funcionario' && u.ativo !== false && tk.some(t => t.uid === u.id)).length);
