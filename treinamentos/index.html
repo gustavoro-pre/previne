@@ -1155,7 +1155,7 @@ document.addEventListener('click', e => { const q = k => { const b = e.target.cl
 /* lista que o funcionário vê (config/epi_catalogo): sai do cadastro de EPI, dos kits e das regras, sem custo e sem estoque. Regravada só quando muda, por quem abrir esta página.
    CAT_V: ao mudar o formato, suba o número; uma página antiga aberta não desfaz a lista da nova. */
 const CAT_V = 1, FRESCO = { epis: false, kits: false }; let catT = null, catOk = '';
-const tamPedido = p => { const n = norm(p.nome); return /luva/.test(n) ? 'luva' : /calca\b/.test(n) && /camis|blus|jaleco/.test(n) ? 'conj' : { tamCalcado: 'calcado', tamCalca: 'calca', tamCamisa: 'camisa' }[tamTipo(p)] || ''; };
+const tamPedido = p => { const n = norm(p.nome); return /luva/.test(n) ? 'luva' : /calca\b/.test(n) && /camis|blus|jaleco/.test(n) ? 'conj' : /coturno/.test(n) ? 'calcado' : { tamCalcado: 'calcado', tamCalca: 'calca', tamCamisa: 'camisa' }[tamTipo(p)] || ''; };
 function catalogoEpi() {
   return S.epis.filter(p => !p.demo && str(p.nome).trim()).map(p => { const r = regraEpi(p.id), so = [...new Set((r.funcoes || []).map(norm))].sort(), ks = S.kits.filter(k => (k.epis || []).some(x => x && x.epiId === p.id));
     return { id: p.id, n: str(p.nome), t: tamPedido(p), f: [...new Set(ks.filter(k => !k.adicional).flatMap(kitFuncs).concat(so))].sort(), ad: [...new Set(ks.map(k => k.adicional).filter(Boolean))].sort(), so, a: exigeAut(p) }; }).sort((a, b) => a.n.localeCompare(b.n, 'pt') || (a.id < b.id ? -1 : 1));

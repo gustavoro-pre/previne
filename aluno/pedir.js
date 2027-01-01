@@ -42,8 +42,9 @@ function telaPedir() {
 function telaOutro() {
   window.scrollTo(0, 0); const L = catEpi().filter(x => !daFuncao(x));
   app.innerHTML = `<button class="back" id="bk" type="button">‹ Voltar</button><h2>Outro item</h2><p class="note" style="margin-top:-6px">Estes não são da lista da sua função. O pedido passa antes pela gerência.</p>
-    ${L.map(itemCat).join('')}<button class="btn ghost" id="pd-livre" type="button">Não está na lista</button>`;
+    ${L.length > 12 ? '<input id="pd-q" type="search" placeholder="Procurar: luva, botina, capacete…" aria-label="Procurar item" autocomplete="off" style="margin-bottom:10px">' : ''}${L.map(itemCat).join('')}<p class="note" id="pd-nada" hidden>Nenhum item com esse nome. Toque em <b>Não está na lista</b>.</p><button class="btn ghost" id="pd-livre" type="button">Não está na lista</button>`;
   $('#bk').onclick = telaPedir; $('#pd-livre').onclick = () => telaItem(null, true); ligarItens(true);
+  const q = $('#pd-q'); if (q) q.oninput = () => { const ps = nrm(q.value).split(/\s+/).filter(Boolean); let n = 0; $$('#app [data-it]').forEach(b => { const t = nrm(b.textContent), ok = ps.every(p => t.includes(p)); b.style.display = ok ? '' : 'none'; if (ok) n++; }); $('#pd-nada').hidden = n > 0; };
 }
 /* foto menor, para caber no banco e sair rápido na internet do celular */
 async function fotoMenor(arq) {
