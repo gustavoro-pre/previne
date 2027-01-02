@@ -4,7 +4,7 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 const PAGINAS = ['index.html', 'balcao/index.html', 'pessoas/index.html', 'ferramentas/index.html', 'treinamentos/index.html', 'indicadores/index.html', 'alocacao/index.html', 'admissao/index.html',
-  'admissao/enviar.html', 'documentos/index.html', 'documentos/padrao.html', 'propostas/index.html', 'aluno/index.html', 'carteirinhas/index.html', 'vagas/index.html', 'matriz/index.html', 'ocorrencias/index.html', 'inventario/index.html', 'acessos/index.html', 'desligamento/index.html', 'direcao/index.html', 'legais/index.html', 'compras/index.html', 'pedidos/index.html', 'frota/index.html', 'financeiro/index.html', 'campo/index.html', 'avaliacao/index.html', 'assinaturas/index.html', 'apadrinhamento/index.html', 'pasta/index.html', 'ranking/index.html', 'cadastro/index.html'];
+  'admissao/enviar.html', 'documentos/index.html', 'documentos/padrao.html', 'propostas/index.html', 'aluno/index.html', 'carteirinhas/index.html', 'vagas/index.html', 'matriz/index.html', 'ocorrencias/index.html', 'inventario/index.html', 'acessos/index.html', 'desligamento/index.html', 'direcao/index.html?antigo=1', 'legais/index.html', 'compras/index.html', 'pedidos/index.html', 'frota/index.html', 'financeiro/index.html', 'campo/index.html', 'avaliacao/index.html', 'assinaturas/index.html', 'apadrinhamento/index.html', 'pasta/index.html', 'ranking/index.html', 'cadastro/index.html'];
 const srv = spawn('python3', ['-m', 'http.server', '8799'], { stdio: 'ignore' });
 await new Promise(r => setTimeout(r, 1500));
 const nav = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME, args: ['--no-sandbox'] } : {}); let falhas = 0;
@@ -19,6 +19,9 @@ for (const p of PAGINAS) {
   console.log((reais.length ? '✗ ' : '✓ ') + p + (reais.length ? '\n   ' + reais.join('\n   ') : ''));
   falhas += reais.length; await pg.close();
 }
+/* o endereço do antigo Painel da direção tem de chegar ao resumo do mês no Painel da gestão */
+{ const pg = await nav.newPage(); await pg.goto('http://localhost:8799/direcao/index.html').catch(() => {}); const ok = await pg.waitForURL(/\/painel\/(#resumo)?$/, { timeout: 15000 }).then(() => true, () => false);
+  console.log((ok ? '✓ ' : '✗ ') + 'direcao/ leva ao Painel da gestão' + (ok ? '' : ': parou em ' + pg.url())); if (!ok) falhas++; await pg.close(); }
 /* KPI que abre: toca no número, confere a lista e gera de verdade o Excel e o PDF do botão Baixar (dados inventados) */
 { const pg = await nav.newPage({ acceptDownloads: true }); const ruim = [];
   try {
