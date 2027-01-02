@@ -3,12 +3,16 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function logado() { return request.auth != null; }
     function perfil() { return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data; }
-    function ativo() { return logado() && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) && perfil().ativo == true; }
+    // conta da equipe com senha provisória não abre nada até a pessoa criar a senha dela
+    function ativo() { return logado() && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid)) && perfil().ativo == true
+      && (perfil().papel == 'funcionario' || perfil().get('trocarSenha', false) != true); }
     function tem(papeis) { return ativo() && perfil().papel in papeis; }
     // equipe = qualquer usuário ativo que não seja funcionário do portal do aluno
     function equipe() { return ativo() && perfil().papel != 'funcionario'; }
     // aluno = funcionário que entra pelo portal do aluno (só vê o que é dele)
-    function aluno() { return ativo() && perfil().papel == 'funcionario'; }
+    function aluno() { return ativo() && (perfil().papel == 'funcionario' || unica(perfil())); }
+    // cadastro único: a mesma conta serve à equipe e ao portal do aluno
+    function unica(d) { return d.get('aluno', false) == true && d.get('funcionarioId', '') != ''; }
     function meuFunc() { return perfil().funcionarioId; }
     // perfil no módulo Treinamentos (sem perfil definido: Gerente vira gestor, TST e RH continuam)
     function mt() { return perfil().get('modulos', {}).get('treinamentos', ''); }
@@ -70,12 +74,19 @@ service cloud.firestore {
         || (tem(['gestao']) && request.auth.uid != uid
             && !(resource.data.papel in ['admin', 'gerente']) && !(request.resource.data.papel in ['admin', 'gerente']))
         || ((trein(['gestor', 'tst', 'rh']) || admi(['rh'])) && resource.data.papel == 'funcionario' && request.resource.data.papel == 'funcionario')
-        || (logado() && request.auth.uid == uid && resource.data.papel == 'funcionario'
+        || (logado() && request.auth.uid == uid && (resource.data.papel == 'funcionario' || unica(resource.data))
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['trocarSenha', 'senhaTrocadaEm'])));
       allow delete: if tem(['admin']);
     }
     // login do portal do aluno: matrícula → e-mail interno da conta
-    match /login/{chave} { allow get: if true; allow write: if trein(['gestor', 'tst', 'rh']) || admi(['rh']); }
+    // número de quem é da equipe só muda pela mão do Administrador ou da Gestão (e o de Administrador e Gerente, só do Administrador)
+    match /login/{chave} {
+      function dono() { return resource == null ? '' : resource.data.get('uid', ''); }
+      function papelDono() { return dono() == '' || !exists(/databases/$(database)/documents/usuarios/$(dono())) ? 'funcionario' : get(/databases/$(database)/documents/usuarios/$(dono())).data.get('papel', 'nenhum'); }
+      allow get: if true;
+      allow write: if tem(['admin']) || (tem(['gestao']) && !(papelDono() in ['admin', 'gerente']))
+        || ((trein(['gestor', 'tst', 'rh']) || admi(['rh'])) && papelDono() == 'funcionario');
+    }
 
     // aprovações de exceção: só gerência
     match /decisoes/{id} { allow read: if equipe(); allow write: if tem(['admin', 'gerente']); }

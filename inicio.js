@@ -11,7 +11,7 @@ const PAINEL_UNICO = false;
 const GES = ['admin', 'gerente', 'gestao'], CAUT = ['almox', ...GES], MENU = [
   ['dia', 'Dia a dia', [
     ['#pend', 'Pendências', 'O que espera por você', 'sino', '', d => d.papel !== 'almox'], ['balcao/#pend', 'Pendências', 'Assinaturas, CA, estoque e devoluções', 'sino', 'balcao/', d => d.papel === 'almox'],
-    ['balcao/#entregar', 'Entregar EPI', 'Pessoa, itens e assinatura', 'epi', 'balcao/'], ['ferramentas/#retirada', 'Retirar ferramenta', 'Empréstimo com assinatura', 'ent', 'ferramentas/', d => CAUT.includes(d.papel)], ['ferramentas/#devolucao', 'Devolver ferramenta', 'O que está com as pessoas', 'volta', 'ferramentas/', d => CAUT.includes(d.papel)], ['balcao/#estoque', 'Estoque de EPI', 'Itens, CA, mínimo e contagem', 'caixa', 'balcao/'], ['assinaturas/#hist', 'Assinaturas e histórico', 'O que você enviou e o que já foi assinado', 'rel']]],
+    ['balcao/#entregar', 'Entregar EPI', 'Pessoa, itens e assinatura', 'epi', 'balcao/'], ['ferramentas/#retirada', 'Retirar ferramenta', 'Empréstimo com assinatura', 'ent', 'ferramentas/', d => CAUT.includes(d.papel)], ['ferramentas/#devolucao', 'Devolver ferramenta', 'O que está com as pessoas', 'volta', 'ferramentas/', d => CAUT.includes(d.papel)], ['balcao/#estoque', 'Estoque de EPI', 'Itens, CA, mínimo e contagem', 'caixa', 'balcao/'], ['assinaturas/#hist', 'Assinaturas e histórico', 'O que você enviou e o que já foi assinado', 'rel'], ['aluno/', 'Meus cursos e assinaturas', 'Seus cursos, padrões, EPI e documentos', 'cap', '', d => d.aluno === true]]],
   ['rh', 'Pessoas e RH', [
     ['pessoas/', 'Pessoas', 'Cadastro e ficha de cada um', 'gente'], ['admissao/', 'Admissão', 'Quem está entrando e em que passo', 'mais'], ['desligamento/', 'Desligamento', 'Checklist de saída', 'volta'], ['vagas/', 'Vagas fixas', 'Posições abertas e reposição', 'func'], ['pasta/', 'Pasta do funcionário', 'Documentos de cada pessoa', 'pasta'], ['avaliacao/', 'Avaliação de desempenho', 'Experiência e avaliação anual', 'ok'], ['apadrinhamento/', 'Apadrinhamento', 'Novato com padrinho', 'gente'], ['cadastro/', 'Celular, e-mail e termo', 'Quem confirmou e quem falta', 'cel'], ['indicadores/', 'Indicadores de pessoas', 'Folha, horas, turnover e faltas', 'graf'], ['ranking/', 'Ranking de faltas e atrasos', 'Acesso restrito, dado pelo nome', 'graf']]],
   ['sst', 'Segurança do trabalho', [
@@ -19,7 +19,7 @@ const GES = ['admin', 'gerente', 'gestao'], CAUT = ['almox', ...GES], MENU = [
   ['op', 'Operação e contratos', [
     ['alocacao/', 'Alocação e medição', 'OM do dia, roleta e ponto', 'cal'], ['pedidos/', 'Pedidos e medições', 'Boletins, notas e saldo a medir', 'rel'], ['propostas/', 'Propostas', 'Orçamento técnico e comercial', 'doc'], ['financeiro/', 'Resumo financeiro', 'O que vence e o que precisa do seu ok', 'din'], ['frota/', 'Frota e combustível', 'Consumo, gasto e preventivas', 'carro']]],
   ['ges', 'Gestão e documentos', [
-    ['painel/', 'Painel da gestão', 'Indicadores de cada área, com filtros', 'graf'], ['documentos/', 'Documentação', 'Procedimentos, laudos e contratos', 'doc'], ['legais/', 'Requisitos legais e licenças', 'O que vence na empresa', 'esc'], ...(PAINEL_UNICO ? [] : [['direcao/', 'Resumo do mês em PDF', 'O antigo Painel da direção, para a análise crítica', 'rel']]), ['inventario/', 'Arquivos do Drive', 'Andamento da organização das pastas', 'pasta'], ['acessos/', 'Registro de acessos', 'Quem viu dados restritos', 'rel'], ['?usuarios=1', 'Usuários e acessos', 'Quem entra e o que cada um vê', 'gente', '', d => ['admin', 'gestao'].includes(d.papel)], ['aluno/', 'Portal do aluno', 'A entrada dos funcionários', 'cap']]]
+    ['painel/', 'Painel da gestão', 'Indicadores de cada área, com filtros', 'graf'], ['documentos/', 'Documentação', 'Procedimentos, laudos e contratos', 'doc'], ['legais/', 'Requisitos legais e licenças', 'O que vence na empresa', 'esc'], ...(PAINEL_UNICO ? [] : [['direcao/', 'Resumo do mês em PDF', 'O antigo Painel da direção, para a análise crítica', 'rel']]), ['inventario/', 'Arquivos do Drive', 'Andamento da organização das pastas', 'pasta'], ['acessos/', 'Registro de acessos', 'Quem viu dados restritos', 'rel'], ['?usuarios=1', 'Usuários e acessos', 'Quem entra e o que cada um vê', 'gente', '', d => ['admin', 'gestao'].includes(d.papel)], ['aluno/', 'Portal do aluno', 'A entrada dos funcionários', 'cap', '', d => d.aluno !== true]]]
 ];
 const DEGRUPO = { rh: 'rh', sst: 'sst', op: 'op', fin: 'op', com: 'op', doc: 'ges', ges: 'ges', aluno: 'ges' };
 /* por perfil: ordem dos grupos, os dois atalhos do meio da barra do celular e os quatro botões grandes. Só aparece o que está liberado; o próximo da lista entra no lugar */
@@ -28,7 +28,7 @@ const PERFIL = {
   rh: { ordem: ['rh', 'dia', 'ges', 'sst', 'op'], barra: ['pessoas/', 'admissao/'], botoes: ['pessoas/', 'admissao/', 'desligamento/', 'pasta/', 'treinamentos/'] },
   tst: { ordem: ['dia', 'sst', 'rh', 'ges', 'op'], barra: ['balcao/#entregar', 'treinamentos/'], botoes: ['balcao/#entregar', 'treinamentos/', 'campo/', 'ocorrencias/'] },
   almox: { ordem: ['dia', 'sst', 'rh', 'ges', 'op'], barra: ['balcao/#entregar', 'balcao/#estoque'], botoes: ['balcao/#entregar', 'ferramentas/#retirada', 'ferramentas/#devolucao', 'balcao/#estoque'] },
-  supervisao: { ordem: ['dia', 'sst', 'op', 'rh', 'ges'], barra: ['campo/', 'ocorrencias/'], botoes: ['campo/', 'ocorrencias/', 'pessoas/', 'alocacao/'] },
+  superv: { ordem: ['dia', 'sst', 'op', 'rh', 'ges'], barra: ['campo/', 'ocorrencias/'], botoes: ['campo/', 'ocorrencias/', 'pessoas/', 'alocacao/'] },
   outro: { ordem: ['dia', 'op', 'ges', 'sst', 'rh'], barra: [], botoes: ['alocacao/', 'propostas/', 'documentos/', 'treinamentos/', 'indicadores/'] }
 };
 const CURTO = { 'balcao/#entregar': 'Entregar', 'balcao/#estoque': 'Estoque', 'painel/': 'Painel', 'campo/': 'Auditar', 'ocorrencias/': 'Ocorrências', 'alocacao/': 'Alocação', 'documentos/': 'Documentos', 'indicadores/': 'Indicadores' };
@@ -37,7 +37,7 @@ let db = null, d = null, conf = null;
 const rhAdm = () => papelMod(d, 'admissao') === 'rh' || d.papel === 'rh', chave = () => PERFIL[d.papel] ? d.papel : GES.includes(d.papel) ? 'ges' : rhAdm() ? 'rh' : 'outro';
 function montaMenu() {
   const disp = modsDisp(d), tem = h => disp.some(m => m.href === h), usado = new Set(['balcao/', 'assinaturas/']), G = {};
-  MENU.forEach(([id, t, L]) => { G[id] = { id, t, L: L.filter(([h, , , , m, c]) => { const b = m || h; usado.add(b); return (/^[#?]|^assinaturas/.test(b) || tem(b)) && (!c || c(d)); }).map(([h, n, s, i]) => ({ h, n, s, i, novo: h === 'aluno/' })) }; });
+  MENU.forEach(([id, t, L]) => { G[id] = { id, t, L: L.filter(([h, , , , m, c]) => { const b = m || h; usado.add(b); return (/^[#?]|^assinaturas/.test(b) || tem(b)) && (!c || c(d)); }).map(([h, n, s, i]) => ({ h, n, s, i, novo: h === 'aluno/' && d.aluno !== true })) }; });
   /* módulo novo que ainda não está no mapa acima: entra no grupo onde index.html o colocou */
   disp.filter(m => !usado.has(m.href) && !(m.href === 'direcao/')).forEach(m => { const g = GRUPOS.find(x => x.hrefs.includes(m.href)); G[DEGRUPO[g && g.id] || 'ges'].L.push({ h: m.href, n: m.nome, s: str(m.desc).split(/[:.]/)[0], i: 'doc' }); });
   S.menu = conf.ordem.map(k => G[k]).filter(g => g.L.length);
@@ -64,8 +64,10 @@ async function carrega() {
   const le = (...L) => Promise.all(L.map(async k => { D[k] = await ler(k); }));
   if (tem('treinamentos')) { K.push(le('trein')); if (GES.includes(p)) K.push(le('matr', 'cursos')); } if (tem('documentos')) K.push(le('docs')); if (chefe) K.push(le('aut', 'dec')); if (p === 'admin') K.push(le('matriz'));
   if (tem('admissao')) K.push((async () => { if (chefe) await le('admis'); let a = []; try { const c = await db.doc('config/admissao').get(); a = str((c.data() || {}).aprovEmails).toLowerCase().split(/[,;\s]+/).filter(Boolean); } catch (e) {} D.aprov = a; if (S.eu.email && a.includes(S.eu.email)) await le('envios'); })());
-  if (GES.includes(p) || ['tst', 'supervisao'].includes(p)) K.push(le('func', 'campo'));
-  await Promise.all(K); S.mim = [...P.assinar(D, S.eu), ...P.minhasAud(D, S.eu)]; pinta();
+  if (GES.includes(p) || p === 'tst') K.push(le('func', 'campo'));
+  /* supervisão: só a própria ficha, para a meta de auditorias; o cadastro dos outros não é lido aqui */
+  if (p === 'superv' && d.funcionarioId) K.push((async () => { try { const f = await db.doc('funcionarios/' + d.funcionarioId).get(); D.func1 = f.exists ? [Object.assign({}, f.data(), { id: f.id })] : null; } catch (e) { S.erro.add('ficha'); } await le('campo'); })());
+  await Promise.all(K); S.mim = [...P.assinar(D, S.eu), ...P.minhasAud(D.func1 ? Object.assign({}, D, { func: D.func1 }) : D, S.eu)]; pinta();
   for (const a of S.pf.ve) { await Promise.all(P.LE[a].map(async k => { if (!(k in D)) D[k] = (k === 'ped' && !GES.includes(p)) || (['av', 'adm'].includes(k) && !GES.includes(p) && !rhAdm()) ? null : await ler(k); })); try { S.area[a] = P.area(a, D); } catch (e) { console.error(e); S.erro.add(a); S.area[a] = []; } pinta(); }
   if (!D.func && tela('pessoas/')) D.func = await ler('func'); S.D = D; S.ok = true; S.em = Date.now(); pinta(); const c = $('#conn'); c.textContent = S.erro.size ? 'Conexão ruim' : 'Online'; c.className = 'conn ' + (S.erro.size ? 'warn' : 'ok');
 }

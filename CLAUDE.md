@@ -315,6 +315,6 @@ Pedidos novos de 27/11 22h10:
 - `index.html` continua dono de MODS, EXTRA, GRUPOS, permissões, termo e usuários. `inicio.js` + `inicio.css` desenham o início novo por cima (Início, Pendências, Menu); `?antigo=1` abre o antigo e guarda a escolha no aparelho, `?antigo=0` volta, `?usuarios=1` abre só os usuários. Tirar o antigo 30 dias depois de publicar.
 - `pendencias.js` é a conta única do que falta: `assinar` (usada também em assinaturas/), `area` (RH, Segurança, EPI, Empresa), `EPI` (usada também no Balcão e no Painel da gestão). Número de indicador vem de `contas.js`. Não fazer outra conta em outra tela.
 - Tela nova: pôr em MODS ou EXTRA (permissão) e na lista MENU de `inicio.js` (nome, para que serve, ícone). Sem a segunda parte ela aparece mesmo assim, no grupo do GRUPOS.
-- Perfil novo: PERFIL em `inicio.js` e PERFIS em `pendencias.js`. `supervisao` já está nos dois.
+- Perfil novo: PERFIL em `inicio.js` e PERFIS em `pendencias.js`. `superv` já está nos dois e só lê a própria ficha.
 - `PAINEL_UNICO` em `inicio.js`: true tira o Painel da direção antigo do menu.
 - Endereços antigos valem: `#g=rh` abre o menu naquele grupo, `?areas=1` abre o menu. Almoxarifado continua começando no Balcão.

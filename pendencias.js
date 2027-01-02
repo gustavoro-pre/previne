@@ -91,9 +91,9 @@
     if (!D.func || !D.campo || !nr(eu.nome)) return []; const f = C.ativos(C.quadro(D.func, null)).find(x => nr(x.nome) === nr(eu.nome)); if (!f || !C.auditor(f)) return [];
     const m = C.hoje().slice(0, 7), a = C.auditorias([f], D.campo, [m]).L[0], n = a ? a.meta - a.n : 0; return n > 0 ? [{ tipo: 'aud', bt: 'Auditar', ic: 'sino', t: 'Fazer ' + pl(n, 'auditoria', 'auditorias') + ' neste mês', det: a.n + ' de ' + a.meta + ' feitas, até ' + br(C.fimMes(m)), href: 'campo/' }] : [];
   }
-  /* quem cuida do quê. dono: a área conta como tarefa da pessoa; ve: a área aparece para acompanhar. Perfil novo (ex.: supervisao) entra aqui e no menu de inicio.js */
+  /* quem cuida do quê. dono: a área conta como tarefa da pessoa; ve: a área aparece para acompanhar. Perfil novo (ex.: superv) entra aqui e no menu de inicio.js */
   const AREAS = { rh: 'RH', seg: 'Segurança', epi: 'EPI e ferramentas', emp: 'Empresa' };
-  const PERFIS = { admin: { dono: [], ve: ['rh', 'seg', 'epi', 'emp'] }, gerente: { dono: [], ve: ['rh', 'seg', 'epi', 'emp'] }, gestao: { dono: [], ve: ['rh', 'seg', 'epi', 'emp'] }, rh: { dono: ['rh'], ve: ['rh'] }, tst: { dono: ['seg'], ve: ['seg', 'epi'] }, almox: { dono: ['epi'], ve: ['epi'] }, supervisao: { dono: [], ve: ['seg'] } };
+  const PERFIS = { admin: { dono: [], ve: ['rh', 'seg', 'epi', 'emp'] }, gerente: { dono: [], ve: ['rh', 'seg', 'epi', 'emp'] }, gestao: { dono: [], ve: ['rh', 'seg', 'epi', 'emp'] }, rh: { dono: ['rh'], ve: ['rh'] }, tst: { dono: ['seg'], ve: ['seg', 'epi'] }, almox: { dono: ['epi'], ve: ['epi'] }, superv: { dono: [], ve: [] } };
   const perfil = (papel, rhAdm) => PERFIS[papel] || (rhAdm ? PERFIS.rh : { dono: [], ve: [] });
   const LE = { rh: ['func', 'av', 'adm'], seg: ['func', 'tt', 'tr', 'ext', 'oc'], epi: ['func', 'ent', 'caut', 'sep', 'epis', 'kits', 'ferr', 'ca'], emp: ['lic', 'docs', 'ped'] };
 
