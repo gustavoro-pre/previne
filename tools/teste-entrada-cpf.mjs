@@ -26,7 +26,7 @@ const ead = await conta(CPF + '@aluno.previne.app', CPF, { nome: 'Beto Almox', p
 const foto = async () => JSON.stringify([(await db.doc('usuarios/' + ead).get()).data(), (await db.doc('login/' + CPF).get()).data()]); const eadAntes = await foto();
 const nav = await chromium.launch(); const cx = () => nav.newContext({ viewport: { width: 400, height: 800 }, serviceWorkers: 'block' });
 fs.mkdirSync('/tmp/telas', { recursive: true });
-const abre = async (c, p = '') => { const pg = await c.newPage(); pg.on('pageerror', e => { console.log('   erro na página', p, String(e).slice(0, 200)); falhas++; }); await pg.goto(URLB + p); return pg; };
+const abre = async (c, p = '') => { const pg = await c.newPage(); pg.on('pageerror', e => { console.log('   erro na página', p, String(e).slice(0, 200)); falhas++; }); await pg.addLocatorHandler(pg.locator('#te-d'), () => pg.click('#te-d')); /* termo da LGPD da equipe: 'Fazer depois' */ await pg.goto(URLB + p); return pg; };
 const entra = async (pg, q, s) => { await pg.waitForSelector('#g-email', { timeout: 20000 }); await pg.fill('#g-email', q); await pg.fill('#g-pass', s); await pg.click('#g-form button[type=submit]'); };
 const espera = (pg, t, ms = 15000) => pg.waitForFunction(x => document.getElementById('gate') && !document.getElementById('gate').hidden && document.getElementById('gate').innerText.includes(x), t, { timeout: ms }).then(() => true, () => false);
 const dentro = pg => pg.waitForFunction(() => document.getElementById('gate').hidden, null, { timeout: 20000 }).then(() => true, () => false);
