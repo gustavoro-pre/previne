@@ -198,7 +198,7 @@ async function gunzipJson(partes) {
 /* quem não trabalha com a ficha das pessoas recebe só a lista de nomes, funções e áreas (lista/pessoas, gravada pelo robô de madrugada). Mesma conta das regras do banco */
 const soNomes = d => !!d && ['superv', 'nenhum'].includes(d.papel) && !['treinamentos', 'alocacao', 'admissao', 'indicadores', 'pastas'].some(m => !['', 'nenhum', undefined].includes((d.modulos || {})[m]));
 const usaNomes = () => soNomes((window.__FB || {}).perfil);
-const nomes = () => getDoc(doc(fs, 'lista/pessoas')).then(s => (s.exists() && s.data().L || []).map(x => Object.assign({ ativo: true }, x)), e => { throw mapErr(e); });
+const nomes = () => tempo(getDocFromServer(doc(fs, 'lista/pessoas')), 8000).catch(() => getDocFromCache(doc(fs, 'lista/pessoas'))).then(s => (s.exists() && s.data().L || []).map(x => Object.assign({ ativo: true }, x)), e => { throw mapErr(e); });
 /* cached(col, next, err): entrega a lista completa (objetos com id) e chama next de novo a cada mudança. Devolve função para parar. */
 function cached(col, next0, err, opts) {
   const next = (L, i) => next0(semTeste(col, L), i);
