@@ -3,14 +3,21 @@ on:
   schedule:
     - cron: '23 9 * * *'
   workflow_dispatch:
+    inputs:
+      forcar:
+        description: 'sim = baixar de novo, mesmo que a base de hoje já esteja no app'
+        default: 'nao'
 permissions:
   contents: write
 jobs:
   caepi:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Baixar e converter a base do MTE
+        env:
+          FORCAR: ${{ inputs.forcar == 'sim' && '1' || '' }}
         run: python3 caepi_update.py
       - name: Salvar no repositorio
         run: |
@@ -18,3 +25,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for f in ca.json ca caepi_status.json; do if [ -e "$f" ]; then git add -A "$f"; fi; done
           if git diff --cached --quiet; then echo "Sem mudancas"; else git commit -m "Atualiza base de CAs" && git push; fi
+      - name: Avisar se a base ficou atrasada
+        run: python3 caepi_update.py aviso
