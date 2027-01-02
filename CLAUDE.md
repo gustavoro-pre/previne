@@ -318,3 +318,11 @@ Pedidos novos de 27/11 22h10:
 - Perfil novo: PERFIL em `inicio.js` e PERFIS em `pendencias.js`. `superv` já está nos dois e só lê a própria ficha.
 - Painel da direção saiu do menu: `direcao/` leva a `painel/#resumo` (resumo do mês em PDF); a tela antiga abre com `?antigo=1`. Em `indicadores/` ficou só a aba Pessoas.
 - Endereços antigos valem: `#g=rh` abre o menu naquele grupo, `?areas=1` abre o menu. Almoxarifado continua começando no Balcão.
+
+## Relatórios num lugar só (rascunho de 02/01/2027, branch relatorios)
+- `relatorios/`: `lista.js` tem todos os relatórios (colunas, coleções, quem vê, filtros e a função que monta as linhas), sem tela nem leitura; `relatorios.js` desenha, lê e baixa pelo `rel.js`. Relatório novo = uma entrada em `R`. Número de indicador vem de `contas.js` e `pendencias.js`.
+- `T` em `lista.js` são os que dependem de filtro ou conta da própria tela (folha, ranking, medição, matriz): o atalho leva com `?rel=<id do botão>&aba=<aba>` e `guia.js` (carregado por `fb.js`) abre a aba e destaca o botão.
+- Quem vê: o mesmo da tela de origem. `window.__FB.papelEm(modulo)` é a conta de `papelNoModulo` para outro módulo. Salário não entra em nenhum relatório de `R`; custo de EPI só para quem já via em Ferramentas, Relatórios.
+- Se uma coleção não carrega, o relatório não sai (nada pela metade). `?q=` e `?per=` abrem já filtrado.
+- `rel.js`: `entregar` recebe o arquivo pronto (no celular, Enviar por WhatsApp ou Guardar); coluna com `soma: false` fica fora do Total.
+

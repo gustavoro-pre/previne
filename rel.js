@@ -60,7 +60,7 @@
     const fim = 8 + o.linhas.length;
     if (o.linhas.length) ws.autoFilter = { from: { row: 7, column: 1 }, to: { row: fim - 1, column: cols.length } };
     if (o.totais && o.linhas.length) { const row = ws.getRow(fim); row.getCell(1).value = 'Total'; row.getCell(1).font = { bold: true };
-      cols.forEach((c, i) => { if (i && SOMA.includes(c.tipo)) { const L1 = ws.getColumn(i + 1).letter; const x = row.getCell(i + 1); x.value = { formula: `SUBTOTAL(9,${L1}8:${L1}${fim - 1})` }; x.numFmt = NUMFMT[c.tipo]; x.font = { bold: true }; x.alignment = { horizontal: 'right' }; } row.getCell(i + 1).border = { top: { style: 'thin', color: { argb: 'FF' + AZUL } } }; }); }
+      cols.forEach((c, i) => { if (i && SOMA.includes(c.tipo) && c.soma !== false) { const L1 = ws.getColumn(i + 1).letter; const x = row.getCell(i + 1); x.value = { formula: `SUBTOTAL(9,${L1}8:${L1}${fim - 1})` }; x.numFmt = NUMFMT[c.tipo]; x.font = { bold: true }; x.alignment = { horizontal: 'right' }; } row.getCell(i + 1).border = { top: { style: 'thin', color: { argb: 'FF' + AZUL } } }; }); }
     const nota = ws.getCell(fim + (o.totais ? 2 : 1), 1); nota.value = `${o.linhas.length} registro(s). ${o.nota || ''}Documento controlado: ${M.codigo} rev. ${M.rev}. Cópia impressa não é controlada.`; nota.font = { italic: true, size: 8, color: { argb: 'FF777777' } };
     ws.pageSetup = { orientation: cols.length > 7 ? 'landscape' : 'portrait', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.6, header: 0.2, footer: 0.3 }, printTitlesRow: '1:7' };
     ws.headerFooter = { oddFooter: `&L&8${M.codigo} rev. ${M.rev} · ${s(o.titulo || M.nome)}&R&8Página &P de &N` };
@@ -83,7 +83,7 @@
     };
     const fs = cols.length > 14 ? 6 : cols.length > 10 ? 6.8 : 7.8;
     const body = o.linhas.map(ln => cols.map((c, i) => txtPDF(valor(ln[i], c.tipo), c.tipo)));
-    if (o.totais && o.linhas.length) body.push(cols.map((c, i) => i === 0 ? 'Total' : SOMA.includes(c.tipo) ? txtPDF(o.linhas.reduce((a, l) => a + (typeof valor(l[i], c.tipo) === 'number' ? valor(l[i], c.tipo) : 0), 0), c.tipo) : ''));
+    if (o.totais && o.linhas.length) body.push(cols.map((c, i) => i === 0 ? 'Total' : SOMA.includes(c.tipo) && c.soma !== false ? txtPDF(o.linhas.reduce((a, l) => a + (typeof valor(l[i], c.tipo) === 'number' ? valor(l[i], c.tipo) : 0), 0), c.tipo) : ''));
     if (cols.length > 14) { /* muitas colunas: uma ficha por linha, com os campos em três colunas */
       let y = o.filtros ? 38 : 35; const lw = (R - Lm) / 3; cab();
       o.linhas.forEach((ln, k) => { const pares = cols.slice(1).map((c, i) => [c.t, txtPDF(valor(ln[i + 1], c.tipo), c.tipo) || '—']); const lin = []; for (let i = 0; i < pares.length; i += 3) lin.push([0, 1, 2].flatMap(j => pares[i + j] ? [pares[i + j][0], pares[i + j][1]] : ['', '']));

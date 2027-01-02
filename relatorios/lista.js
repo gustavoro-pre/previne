@@ -1,7 +1,7 @@
 /* Relatórios: a lista de todos eles. Aqui não há tela nem leitura de banco.
    R = relatórios gerados na própria página. Cada um: id, g (grupo), n (nome), s (para que serve), ok (quem vê), le (coleções), cols [título, tipo],
      linhas(D, f) → matriz na ordem de cols (datas em AAAA-MM-DD, números como número). Opcionais: data (coluna filtrada pelo período) + per (período de início),
-     area (coluna da área), sit { pad, op: [[chave, nome, linha => bool]] }, tit e sub (colunas do cartão no celular), soma (liga a linha Total), ord, modelo, tela.
+     area (coluna da área), cols com um terceiro item = coluna que não entra na linha Total. sit { pad, op: [[chave, nome, linha => bool]] }, tit e sub (colunas do cartão no celular), soma (liga a linha Total), ord, modelo, tela.
    T = os que dependem de contas ou filtros da própria tela: daqui sai o atalho até o botão de baixar (ver guia.js).
    Número de indicador vem de contas.js e pendencias.js: não fazer outra conta aqui.
    p = quem está usando: p.in(...papeis), p.mod(modulo) diferente de sem acesso, p.pag(pasta) página liberada, p.rh (RH ou admissão), p.sal (vê salários), p.rank. */
@@ -82,7 +82,7 @@
 
     /* ---------- EPI e ferramentas ---------- */
     { id: 'entregas', g: 'epi', n: 'Entregas de EPI', s: 'Quem recebeu, o quê, CA e motivo. Busque um nome para ver a ficha da pessoa', ok: p => p.in(...GES, 'almox', 'tst', 'rh'), le: ['ent'], modelo: 'rel_entregas_epi', area: 4, data: 1, per: 'mes', soma: 1, tela: 'balcao/',
-      cols: p => [txt('Funcionário'), dt('Data'), txt('Matrícula'), txt('Função'), txt('Área'), txt('EPI'), txt('CA'), dt('Validade do CA'), int('Quantidade'), txt('Tamanho'), txt('Motivo'), txt('Assinatura'), ...(p.custo ? [brl('Custo'), brl('Total')] : [])], sub: [5, 1, 10],
+      cols: p => [txt('Funcionário'), dt('Data'), txt('Matrícula'), txt('Função'), txt('Área'), txt('EPI'), txt('CA'), dt('Validade do CA'), int('Quantidade'), txt('Tamanho'), txt('Motivo'), txt('Assinatura'), ...(p.custo ? [['Custo por unidade', 'brl', 1], brl('Total')] : [])], sub: [5, 1, 10],
       sit: { pad: '', op: [['', 'Todas', () => true], ['e', 'Mau uso ou perda', r => r[10] === MOT.mau_uso || r[10] === MOT.perda], ['f', 'Falta assinar', r => r[11] === 'Falta assinar']] },
       linhas: (D, f, p) => D.ent.filter(C.atual).map(e => [str(e.funcionarioNome), loc(e.data), str(e.matricula), str(e.funcao), str(e.area), str(e.epiNome), str(e.ca), dia(e.validadeCA), num(e.qtd) || 1, str(e.tamanho), MOT[e.motivo] || str(e.motivo), e.assinStatus === 'pendente' ? 'Falta assinar' : 'Assinou', ...(p.custo ? [num(e.custo) || null, C.valEnt(e) || null] : [])]).sort((a, b) => str(b[1]).localeCompare(str(a[1])) || nomeC(a[0], b[0])) },
     { id: 'assinar', g: 'epi', n: 'Falta assinar o que recebeu', s: 'EPI e ferramenta entregues sem assinatura', ok: p => p.in(...GES, 'almox', 'tst'), le: ['ent', 'caut', 'func'], modelo: 'rel_entregas_epi', area: 3, tela: 'balcao/#pend',
@@ -92,7 +92,7 @@
       cols: [...pess, txt('Nunca recebeu'), txt('Passou da troca'), txt('Situação')], sub: [6, 4, 5], sit: { pad: 'Falta EPI', op: [['Falta EPI', 'Falta EPI', r => r[6] === 'Falta EPI'], ['Em dia', 'Em dia', r => r[6] === 'Em dia'], ['s', 'Função sem lista', r => r[6] === 'Função sem lista de EPI'], ['', 'Todos', () => true]] },
       linhas: D => C.kitDia(ativos(D), D.kits, D.epis, D.ent).map(x => [...dados(x.f), x.nunca.join(', '), x.venc.join(', '), !x.ok ? 'Falta EPI' : x.tem ? 'Em dia' : 'Função sem lista de EPI']).sort(por(0)) },
     { id: 'estoque', g: 'epi', n: 'Estoque de EPI', s: 'Quantidade, mínimo e validade do CA de cada item', ok: p => p.in(...GES, 'almox', 'tst'), le: ['epis', 'ca'], modelo: 'rel_painel', tela: 'balcao/#estoque',
-      cols: p => [txt('EPI'), txt('Categoria'), txt('CA'), dt('Validade do CA'), txt('CA hoje'), int('No estoque'), int('Mínimo'), txt('Situação'), ...(p.custo ? [brl('Custo'), brl('Valor no estoque')] : [])], sub: [5, 6, 4],
+      cols: p => [txt('EPI'), txt('Categoria'), txt('CA'), dt('Validade do CA'), txt('CA hoje'), int('No estoque'), int('Mínimo'), txt('Situação'), ...(p.custo ? [['Custo por unidade', 'brl', 1], brl('Valor no estoque')] : [])], sub: [5, 6, 4],
       sit: { pad: '', op: [['', 'Todos', () => true], ['b', 'Abaixo do mínimo', r => r[7] === 'Abaixo do mínimo'], ['c', 'CA vencido ou vencendo', r => r[4] === CAS.vencido || r[4] === CAS.vence], ['n', 'Sem o número do CA', r => r[4] === CAS.falta]] },
       linhas: (D, f, p) => { const A = D.epis.filter(e => e.ativo !== false), B = new Set(E.baixos(A)); return A.map(e => { const t = E.total(e); return [str(e.nome), str(e.categoria), e.semCA ? '' : str(e.ca), dia(E.caDe(e, D.ca).v), CAS[E.caSt(e, D.ca)], t, num(e.estoqueMin) || null, B.has(e) ? 'Abaixo do mínimo' : t ? 'Tem' : 'Zerado', ...(p.custo ? [num(e.custo) || null, num(e.custo) * t || null] : [])]; }).sort(por(0)); } },
     { id: 'emprestimos', g: 'epi', n: 'Empréstimos de ferramentas', s: 'Quem está com o quê, desde quando e o que atrasou', ok: p => p.in(...GES, 'almox', 'tst'), le: ['caut'], modelo: 'rel_cautelas', area: 7, data: 3, per: 'tudo', tela: 'ferramentas/#devolucao',
@@ -149,6 +149,7 @@
     ['epi', 'Previsão de compra de EPI', 'Quanto comprar nos próximos dias', 'compras/?rel=exp', p => p.pag('compras/')],
     ['op', 'Medição, roleta e ponto', 'Horas medidas contra horas trabalhadas', 'alocacao/?aba=med', p => p.pag('alocacao/')],
     ['op', 'Deslocamentos', 'OM do dia de cada pessoa', 'alocacao/?rel=x-xls&aba=desl', p => p.pag('alocacao/')],
+    ['doc', 'Resumo do mês', 'Todas as áreas numa folha, para a análise crítica', 'painel/#resumo', p => p.in(...GES)],
     ['doc', 'Painel da gestão', 'Indicadores de cada área, com gráficos', 'painel/', p => p.in(...GES)],
     ['doc', 'Registro de acessos', 'Quem viu dados com salário', 'acessos/?rel=exp', p => p.in('admin')]
   ];

@@ -62,7 +62,7 @@ function entrega(blob, nome) {
 }
 async function gera(formato, b) {
   const r = S.r, L = S.L; if (!L || !L.length) return aviso('Não há linhas para baixar com estes filtros.', { mal: 1 }); const t = b.textContent; $$('[data-fmt]').forEach(x => { x.disabled = true; }); b.textContent = 'Gerando…';
-  try { await window.PrevRel.exportar({ modelo: r.modelo, titulo: r.n, arquivo: norm(r.n).replace(/[()]/g, '').replace(/^./, x => x.toUpperCase()), cols: colunas(r).map(([t, tipo], i) => ({ t, tipo: tipo || 'txt', w: largura(t, tipo, L, i), wrap: !tipo })), linhas: L, filtros: filtroTxt(), totais: !!r.soma, formato, entregar: entrega }); }
+  try { await window.PrevRel.exportar({ modelo: r.modelo, titulo: r.n, arquivo: norm(r.n).replace(/[()]/g, '').replace(/^./, x => x.toUpperCase()), cols: colunas(r).map(([t, tipo, fora], i) => ({ t, soma: !fora, tipo: tipo || 'txt', w: largura(t, tipo, L, i), wrap: !tipo })), linhas: L, filtros: filtroTxt(), totais: !!r.soma, formato, entregar: entrega }); }
   catch (e) { console.error(e); aviso(navigator.onLine ? 'Não deu para gerar o arquivo. Tente de novo.' : 'Sem internet não dá para gerar o arquivo.', { mal: 1 }); }
   $$('[data-fmt]').forEach(x => { x.disabled = false; }); b.textContent = t;
 }
@@ -72,10 +72,10 @@ const largura = (t, tipo, L, i) => tipo === 'data' ? 12 : tipo === 'brl' ? 15 : 
 const val = (v, t) => v == null || v === '' ? '' : t === 'data' ? fmtD(v) : t === 'brl' ? (+v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : t === 'int' || t === 'num' ? (+v).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : str(v);
 const numero = t => ['int', 'num', 'brl'].includes(t), RUIM = /^(vencid[oa]|atrasada|nunca fez|falta (assinar|epi)|passou da data|abaixo do m[íi]nimo|em aberto|aberta)$/i, AVI = /^(vence em|falta (a nota|o de acordo|o n[úu]mero)|sem data)/i;
 const marca = v => { const t = str(v); return RUIM.test(t) ? tag(esc(t), 'bad') : AVI.test(t) ? tag(esc(t), 'warn') : esc(t); };
-const ICO = { rh: 'gente', sst: 'cap', epi: 'epi', op: 'rel', doc: 'doc' };
+const ICO = { rh: 'gente', sst: 'cap', epi: 'epi', op: 'cal', doc: 'pasta' };
 const rec = () => { try { return JSON.parse(localStorage.getItem('relRec|' + S.uid) || '[]'); } catch (e) { return []; } }, lembra = id => { try { localStorage.setItem('relRec|' + S.uid, JSON.stringify([id, ...rec().filter(x => x !== id)].slice(0, 4))); } catch (e) {} };
 const linR = r => `<a class="row" href="#${r.id}"><span class="ico">${ic(ICO[r.g])}</span><span class="m"><b>${esc(r.n)}</b><small>${esc(r.s)}</small></span>${ic('seta')}</a>`;
-const linT = t => `<a class="row" href="../${esc(t[3])}"><span class="ico">${ic(ICO[t[0]])}</span><span class="m"><b>${esc(t[1])}</b><small>${esc(t[2])}. Abre na tela dele</small></span>${ic('seta')}</a>`;
+const linT = t => `<a class="row" href="../${esc(t[3])}"><span class="ico">${ic(ICO[t[0]])}</span><span class="m"><b>${esc(t[1])}</b><small>${esc(t[2])}, em outra tela</small></span>${ic('seta')}</a>`;
 function corpoLista() {
   const w = norm(S.q).split(/\s+/).filter(Boolean), bate = (...x) => { const t = norm(x.join(' ')); return w.every(y => t.includes(y)); }, A = meus().filter(r => bate(r.n, r.s, G[r.g], colunas(r).map(c => c[0]).join(' '))), B = telas().filter(t => bate(t[1], t[2], G[t[0]])), gs = Object.keys(G).filter(g => !S.g || S.g === g || w.length);
   const ult = !w.length && !S.g ? rec().map(id => meus().find(r => r.id === id)).filter(Boolean) : [];
@@ -90,7 +90,7 @@ const op = (L, v) => L.map(([k, n]) => `<option value="${esc(k)}" ${k === v ? 's
 function resultado() {
   const r = S.r, K = colunas(r), L = S.L;
   if (S.erro) return `<div class="card">${vazio(esc(S.erro))}</div><button class="b g" type="button" style="margin-top:10px" data-denovo>Tentar de novo</button>`; if (!L) return `<div class="card">${vazio('Carregando os dados…')}</div>`;
-  const soma = r.soma ? K.map(([t, k], i) => numero(k) && i ? [t, k, L.reduce((a, l) => a + (+l[i] || 0), 0)] : null) : [], ult = K.length - 1, tit = r.tit || 0, sub = r.sub || [1, 2, 3];
+  const soma = r.soma ? K.map(([t, k, fora], i) => numero(k) && i && !fora ? [t, k, L.reduce((a, l) => a + (+l[i] || 0), 0)] : null) : [], ult = K.length - 1, tit = r.tit || 0, sub = r.sub || [1, 2, 3];
   const destaque = soma.filter(Boolean).filter(x => x[1] === 'brl').slice(0, 3);
   const cab = `<div class="res"><h2>${pl(L.length, 'linha', 'linhas')}</h2>${destaque.length ? `<p class="nota">${destaque.map(x => esc(x[0]) + ': <b>' + val(x[2], 'brl') + '</b>').join(' &nbsp; ')}</p>` : ''}</div>`;
   if (!L.length) return cab + `<div class="card">${vazio(S.todas.length ? 'Nada com estes filtros. Mude o período ou a situação.' : 'Ainda não há registros.')}</div>`;
@@ -102,12 +102,12 @@ function resultado() {
 const baixar = () => `<div class="pe"><div class="m"><b>Baixar</b></div><button class="b" type="button" data-fmt="pdf" ${S.L && S.L.length ? '' : 'disabled'}>PDF</button><button class="b p" type="button" data-fmt="xlsx" ${S.L && S.L.length ? '' : 'disabled'}>Excel</button></div>`;
 function relatorio() {
   const r = S.r, f = S.f;
-  return `<p class="nota" style="margin:0 0 12px">${esc(r.s)}.${r.tela ? ` <a href="../${esc(r.tela)}">Abrir a tela de origem</a>` : ''}</p>${busca('Nome, item ou palavra', 'fq', { v: f.q })}
+  return `<p class="nota" style="margin:0 0 12px">${esc(r.s)}.</p>${busca('Nome, item ou palavra', 'fq', { v: f.q })}
     <div class="fil">${r.per ? `<label class="camp">Período<select id="f-per">${op(Object.entries(PER).filter(([k]) => !(r.meses && k === 'tudo')), f.per)}</select></label>` : ''}${f.per === 'livre' ? `<label class="camp">De<input type="date" id="f-de" value="${esc(f.de)}"></label><label class="camp">Até<input type="date" id="f-ate" value="${esc(f.ate)}"></label>` : ''}
     ${r.sit ? `<label class="camp">Situação<select id="f-sit">${op(r.sit.op, f.sit)}</select></label>` : ''}${r.area != null ? `<label class="camp">Área<select id="f-area">${op([['', 'Todas'], ...(S.areas || []).map(a => [a, a])], f.area)}</select></label>` : ''}</div>
-    <div id="saida">${resultado()}</div><div id="rodape">${baixar()}</div>`;
+    <div id="saida">${resultado()}</div><div id="rodape">${baixar()}</div>${r.tela ? `<p class="nota orig"><a href="../${esc(r.tela)}">Ver na tela de origem</a></p>` : ''}`;
 }
-const INI = () => p.in('almox') ? '../balcao/' : '../', LADO = () => [{ k: 'ini', nome: 'Início', ic: 'casa', href: INI() }, { k: 'pend', nome: 'Pendências', ic: 'sino', href: p.in('almox') ? '../balcao/#pend' : '../#pend' }, { k: 'rel', nome: 'Relatórios', ic: 'rel', href: './' }, { k: 'menu', nome: 'Menu', ic: 'menu', href: '../?areas=1' }];
+const INI = () => p.in('almox') ? '../balcao/' : '../', LADO = () => [{ k: 'ini', nome: 'Início', ic: 'casa', href: INI() }, { k: 'pend', nome: 'Pendências', ic: 'sino', href: p.in('almox') ? '../balcao/#pend' : '../#pend' }, { k: 'rel', nome: 'Relatórios', ic: 'doc', href: './' }, { k: 'menu', nome: 'Menu', ic: 'menu', href: '../?areas=1' }];
 function pinta() { const a = document.activeElement, id = a && a.id && $('#tela').contains(a) ? a.id : '', s = id && a.type === 'search' ? a.selectionStart : null; $('#tit').textContent = S.r ? S.r.n : 'Relatórios'; document.title = (S.r ? S.r.n + ' · ' : '') + 'Relatórios · PREVINE'; $('#volta').hidden = !S.r; $('#volta').innerHTML = ic('volta'); menus(LADO(), LADO(), 'rel'); $('#tela').innerHTML = S.r ? relatorio() : lista(); const n = id && document.getElementById(id); if (n) { n.focus({ preventScroll: true }); if (s != null) n.setSelectionRange(s, s); } }
 const muda = () => { S.max = 60; if (S.L || S.todas) { conta(); } };
 
