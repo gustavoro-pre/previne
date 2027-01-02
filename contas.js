@@ -87,8 +87,11 @@
   function mudancas(L) { const S = L.filter(x => salario(x) > 0).sort((a, b) => str(a.comp).localeCompare(str(b.comp))), o = []; S.forEach((x, i) => { const a = S[i - 1]; if (a && (Math.abs(salario(x) - salario(a)) >= 1 || norm(x.cargo) !== norm(a.cargo))) o.push({ comp: x.comp, de: salario(a), para: salario(x), cargoDe: str(a.cargo), cargo: str(x.cargo) }); }); return o; }
 
   /* ---------- medição: horas da roleta (ou do ponto) x horas medidas, a mesma conta da tela Medição (alocacao/med.js).
-     Só entram os dias até o último medido que o app conhece (ate): o que veio depois ainda não foi importado, e não é falta de medição ---------- */
-  const ultMed = docs => { let u = ''; docs.forEach(d => Object.entries(d.dias || {}).forEach(([dd, x]) => { if (x && num((x.med || {}).h) && d.mes + '-' + dd > u) u = d.mes + '-' + dd; })); return u; };
+     Só entra quem tem alguma hora medida no mês (reparo, escritório e outros contratos têm roleta e não são medidos por aqui) e os dias até o último já lançado (ate) ---------- */
+  /* mês importado: pelo menos 3 em cada 10 pessoas com roleta têm alguma hora medida. Abaixo disso o relatório não entrou inteiro */
+  const temMed = d => Object.values(d.dias || {}).some(x => x && num((x.med || {}).h)), importado = docs => docs.length > 0 && docs.filter(temMed).length >= docs.length * .3;
+  /* último dia em que o medido passa da metade do trabalhado: os dias seguintes ainda estão sendo lançados */
+  const ultMed = docs => { const t = {}; docs.filter(temMed).forEach(d => Object.entries(d.dias || {}).forEach(([dd, x]) => { if (!x) return; const o = t[d.mes + '-' + dd] = t[d.mes + '-' + dd] || [0, 0]; o[0] += num((x.rol || {}).h) || num((x.pto || {}).h); o[1] += num((x.med || {}).h); })); return Object.keys(t).filter(k => t[k][1] > 0 && t[k][1] >= t[k][0] / 2).sort().pop() || ''; };
   function medicao(docs, pessoa, ate) {
     const o = { ht: 0, hm: 0, falta: 0, val: 0, dias: 0, rep: 0, ult: '', P: {}, A: {} };
     docs.forEach(d => { const f = pessoa(d), a = (f && str(f.area)) || 'Sem área', k = f ? f.id : 'pn' + d.pn, p = o.P[k] = o.P[k] || { f, nome: f ? f.nome : d.nome, ht: 0, hm: 0, falta: 0, val: 0, dias: 0 }, ar = o.A[a] = o.A[a] || { ht: 0, hm: 0, falta: 0, val: 0, dias: 0 };
@@ -114,6 +117,7 @@
   const perdas = caut => caut.flatMap(c => (c.itens || []).filter(i => i.devolvido && ['mau_uso', 'danificado', 'extraviado'].includes(i.estadoDevolucao)).map(i => ({ c, i, data: dia(i.devolvidaEm) })));
 
   /* ---------- frota: a mesma conta e o mesmo plano de preventivas da tela Frota (frota/manut.js) ---------- */
+  const DESDE = '2026-12-01'; /* decisão da gestão: nota de posto só conta a partir desta data (frota/frota.js) */
   const daFrota = a => a.status === 'auto' || a.status === 'classificado', manOk = m => m.status !== 'pendente' && m.placa, gasto = a => num(a.valor) || num(a.valorComb);
   function rodado(ab, placa, M) { let ant = null, t = 0; ab.filter(a => daFrota(a) && a.placa === placa && num(a.km)).sort((a, b) => str(a.data).localeCompare(str(b.data)) || num(a.km) - num(b.km)).forEach(a => { if (ant && num(a.km) > ant && M.includes(mes(a.data))) t += num(a.km) - ant; ant = num(a.km); }); return t; }
   const PLANO = { pes: [['Óleo do motor', 15e3, 6], ['Filtro de óleo', 15e3, 6], ['Filtro de combustível', 15e3, 6], ['Filtro de ar', 3e4, 12], ['Filtro do Arla', 8e4, 24], ['Óleo do câmbio', 8e4, 24], ['Óleo do diferencial', 8e4, 24], ['Lubrificação (graxa)', 5e3, 1], ['Freios', 2e4, 6]], lev: [['Óleo do motor', 1e4, 12], ['Filtro de óleo', 1e4, 12], ['Filtro de ar', 2e4, 24], ['Filtro de combustível', 2e4, 24], ['Filtro de cabine', 15e3, 12], ['Correia', 6e4, 48], ['Freios', 2e4, 12]] };
@@ -122,5 +126,5 @@
     return pl.map(x => { const u = L.filter(m => (m.itens || []).some(i => i.cat === x.item)).sort((a, b) => str(b.data).localeCompare(str(a.data)))[0]; if (!u) return { v, item: x.item, st: 'sem' }; const fk = num(x.km) && num(u.km) && km ? num(u.km) + num(x.km) - km : null, dt = new Date(dia(u.data) + 'T12:00:00Z'); dt.setUTCMonth(dt.getUTCMonth() + num(x.meses)); const fd = num(x.meses) ? entre(hoje(), dt.toISOString()) : null; return { v, item: x.item, ult: u, fk, fd, st: (fk != null && fk <= 0) || (fd != null && fd <= 0) ? 'venc' : 'ok' }; });
   }
 
-  window.CONTAS = { ultMed, medicao, valBm, boletins, saldo, atual, valEnt, evitavel, kitDia, caSit, fora, perdas, daFrota, manOk, gasto, rodado, preventivas, str, num, norm, hoje, dia, mes, mais, entre, fimMes, ateMes, meses, soma, mediana, vinculo, quadro, ativoEm, ativos, entradas, saidas, turnover, casa, vaga, PRAZO_MOB, integrado, diasMob, experiencias, obrigatorios, apto, padroes, META, auditor, auditorias, naFolha, salario, encargos, beneficios, heH, heV, mudancas };
+  window.CONTAS = { DESDE, temMed, importado, ultMed, medicao, valBm, boletins, saldo, atual, valEnt, evitavel, kitDia, caSit, fora, perdas, daFrota, manOk, gasto, rodado, preventivas, str, num, norm, hoje, dia, mes, mais, entre, fimMes, ateMes, meses, soma, mediana, vinculo, quadro, ativoEm, ativos, entradas, saidas, turnover, casa, vaga, PRAZO_MOB, integrado, diasMob, experiencias, obrigatorios, apto, padroes, META, auditor, auditorias, naFolha, salario, encargos, beneficios, heH, heV, mudancas };
 })();
