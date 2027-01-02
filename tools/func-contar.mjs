@@ -1,13 +1,14 @@
 // Retira os itens de teste do cadastro do Gustavo ("Apagar os itens de teste", dele, 02/01/2027). Repositório público: o log só mostra caminhos teste_* e contagens.
 import admin from 'firebase-admin';
-const APAGAR = false, ESPERADO = 0;
+const APAGAR = true, ESPERADO = 16;
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA || '{}')) }); const db = admin.firestore(), ID = admin.firestore.FieldPath.documentId();
 const nm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 const F = (await db.collection('funcionarios').get()).docs.filter(d => nm(d.data().nome) === 'gustavo rogel de almeida' && d.data().ativo !== false); if (F.length !== 1) { console.log('ITEM PARA', F.length); process.exit(1); } const fid = F[0].id;
 const A = new Map(), fora = []; const pessoais = ['entregas', 'cautelas', 'matriculas', 'treinamentos', 'padrao_reg'];
 const poe = (c, d, motivo) => { const x = d.data(), p = d.ref.path; if (A.has(p)) return; const dele = !x.funcionarioId || x.funcionarioId === fid, t = d.id.startsWith('teste_') || x.teste === true || String(x.padraoId || '').startsWith('teste_') || String(x.cursoId || '').startsWith('teste_');
   (dele && t && (!pessoais.includes(c) || x.funcionarioId === fid) ? A.set(p, d.ref) : fora.push(c + ' · ' + motivo)); };
-const cols = (await db.listCollections()).map(c => c.id); let totais = {};
+/* só as coleções em que os itens dele foram criados; registro de teste de outro trabalho não é tocado */
+const cols = ['arquivos', 'padroes', 'cursos', ...pessoais];
 for (const c of cols) { const C = db.collection(c);
   for (const d of (await C.orderBy(ID).startAt('teste_').endAt('teste_\uf8ff').get()).docs) poe(c, d, 'id');
   for (const d of (await C.where('teste', '==', true).get()).docs) poe(c, d, 'marca');
