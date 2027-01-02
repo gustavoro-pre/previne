@@ -300,3 +300,12 @@ Pedidos novos de 27/11 22h10:
 - `caepi_update.py` (caepi.yml, uma vez por dia) lê a base que a consulta oficial do Ministério do Trabalho gera na hora (um download, sem consultar CA por CA). Se a base de hoje já entrou, a rodada seguinte não baixa de novo (`forcar=sim` baixa).
 - O arquivo do FTP, parado em 16/07/2026, ficou de reserva: só entra se for mais novo que a base do app. CA suspenso ou cancelado em qualquer uma das duas bloqueia.
 - Falhou ou veio incompleta: fica a última base boa. Com 2 dias de atraso a rodada falha de propósito, e a conferência diária dos robôs avisa.
+
+## Subir padrão (02/01/2027)
+- Botão em Documentação e em Treinamentos > Padrões → `documentos/padrao.html` (`padrao.js`). O aparelho lê o Word ou PDF e confere com `compara.js` (código, título, revisão, arquivo e texto) contra `padroes`, `docs` e o índice `docfiles/indice_padroes` (lista mestra + digital do texto). Sem IA.
+- Já existe na mesma revisão ou em revisão mais nova: não sobe. Revisão nova, parecido ou novo: a pessoa confirma. Novo ou revisão nova → `docs.mascara.st='fila'`.
+- `tools/padroes/robo.mjs` (`padroes.yml`, disparado pelo `relogio.mjs`): `mascarar.py` monta Word e PDF na máscara (`modelo/`), confere palavras e figuras e cria o `docs.pend`. `pend.etapa`: 'verificacao' → 'aprovacao'; `pend.aprovador` é sempre de quem é a vez (por isso o aviso do início e do celular funciona igual), `pend.final` é quem aprova no fim.
+- Aprovado (`padrao: true`) → o robô leva para `padroes` com as subáreas; a revisão anterior fica no histórico. Título, área e vínculos novos de um padrão que já vale ficam em `pend.dados` até aprovar.
+- Papéis: `config/documentos.papeis` { elabora, aprova, revisa } (nomes só no banco; editar em Documentação › Configurar). Técnico de segurança entra pelo cargo em elaborar e revisar. Quem elaborou não revisa nem aprova: travado na escolha (`padrao.js`), no botão (`podeAprovar` em `doc.js`) e no robô (`papelErrado` em `compara.js`).
+- Lista mestra: nunca no repositório. Fica no Drive restrito (`base-de-conferencia-dos-padroes.json`) e o robô copia para o índice.
+- `ui.css` e `ui.js` são os do redesenho, sem mudança.
