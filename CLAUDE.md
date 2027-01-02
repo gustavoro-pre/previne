@@ -316,5 +316,5 @@ Pedidos novos de 27/11 22h10:
 - `pendencias.js` é a conta única do que falta: `assinar` (usada também em assinaturas/), `area` (RH, Segurança, EPI, Empresa), `EPI` (usada também no Balcão e no Painel da gestão). Número de indicador vem de `contas.js`. Não fazer outra conta em outra tela.
 - Tela nova: pôr em MODS ou EXTRA (permissão) e na lista MENU de `inicio.js` (nome, para que serve, ícone). Sem a segunda parte ela aparece mesmo assim, no grupo do GRUPOS.
 - Perfil novo: PERFIL em `inicio.js` e PERFIS em `pendencias.js`. `superv` já está nos dois e só lê a própria ficha.
-- `PAINEL_UNICO` em `inicio.js`: true tira o Painel da direção antigo do menu.
+- Painel da direção saiu do menu: `direcao/` leva a `painel/#resumo` (resumo do mês em PDF); a tela antiga abre com `?antigo=1`. Em `indicadores/` ficou só a aba Pessoas.
 - Endereços antigos valem: `#g=rh` abre o menu naquele grupo, `?areas=1` abre o menu. Almoxarifado continua começando no Balcão.

@@ -195,7 +195,7 @@ async function tela(topo) {
   $('#abas').innerHTML = L.map(x => `<button type="button" data-a="${x}" class="${a === x ? 'on' : ''}" ${a === x ? 'aria-current="page"' : ''}>${ABAS[x]}</button>`).join(''); const on = $('#abas .on'); if (on) $('#abas').scrollLeft = on.offsetLeft - 60;
   const P = precisa(a); if (P.some(k => !(k in D) && !D.erro[k])) { t.innerHTML = `<div class="cab"><h2>${ABAS[a]}</h2></div><div class="vazio">Lendo os dados…</div>`; if (topo) scrollTo(0, 0); await Promise.all(P.map(ler)); if (n !== vez) return; }
   if (!D.func) { t.innerHTML = '<div class="card pad"><p>Não consegui ler o cadastro agora. Confira a internet.</p><button class="b p" type="button" data-rel style="margin-top:12px">Tentar de novo</button></div>'; return; }
-  const c = ctx(); let h = `<div class="cab"><h2>${ABAS[a]}</h2><p>${INTRO[a]}</p></div>${filtros(a !== 'fic')}`;
+  const c = ctx(); let h = `<div class="cab"><h2>${ABAS[a]}</h2><p>${INTRO[a]}</p>${a === 'ger' ? '<button type="button" class="b s" id="bres">Resumo do mês em PDF</button>' : ''}</div>${filtros(a !== 'fic')}`;
   if (a === 'fic') h += `<div class="busca">${ic('lupa')}<input id="bfi" type="search" placeholder="Nome, matrícula, função ou área" aria-label="Buscar funcionário" value="${esc(E.bf)}"></div><div class="card pad0" id="fl" style="margin-top:12px">${funcLista()}</div>`;
   else if (!c.P.length) h += '<div class="card pad"><p>Nenhum funcionário com esses filtros juntos.</p></div>';
   else { h += `<div class="kpis">${(a === 'ger' ? GERAL.map(x => KK[x]) : KP.filter(k => k.aba === a)).filter(ve).map(k => tile(k, c)).join('')}</div>`; let g = []; try { g = CH[a](c).filter(x => x && x.x.length); } catch (e) { console.error(e); } h += `<div class="grafs">${g.map(GRAF.html).join('')}</div>`;
@@ -205,6 +205,22 @@ async function tela(topo) {
   t.innerHTML = h; GRAF.pinta(t); if (topo) scrollTo(0, 0); if (a === 'sal') acesso('Salários (painel da gestão)', compDe(c)); if (a === 'pon' && RANK) acesso('Ranking de faltas, atrasos e atestados', 'painel da gestão');
 }
 const visto = {}; const acesso = (t, d) => { if (visto[t]) return; visto[t] = 1; try { window.__FB.logAcesso && window.__FB.logAcesso(t, d); } catch (e) {} };
+/* resumo do mês para a análise crítica: todas as abas numa folha só, com PDF no cabeçalho padrão. Sem salário nem nada tirado da folha, porque o papel circula */
+const FORA_RES = new Set(['H6', 'F9', 'C5']), NO_RES = ['pes', 'pon', 'fat', 'fin', 'seg', 'epi', 'adm'];
+function tambem(c) {
+  const tr = (D.tr || []).filter(r => c.ids.has(r.funcionarioId) && c.M.includes(C.mes(r.termino || r.inicio)) && C.dia(r.termino || r.inicio) <= H), R = c.P.filter(REPARO.eh), no = d => d && c.M.includes(C.mes(d)), oc = t => ocs(c).filter(o => o.tipo === t && noPer(c, o.data)).length, semOc = !(D.oc || []).length;
+  return [['Treinamentos concluídos', nf(tr.length), nf(C.soma(tr, r => r.cargaHoraria)) + ' horas somadas'], ['Pessoal de reparo', nf(R.filter(f => no(f.admissao)).length) + ' entraram', nf(R.filter(f => no(REPARO.saida(f)) && !REPARO.conta(f)).length) + ' saíram com o reparo, ' + nf(R.filter(f => no(REPARO.efetivacao(f))).length) + ' efetivados'],
+    ...[['Reclamações do cliente', 'reclamacao'], ['Incidentes ambientais', 'ambiental'], ['Melhorias registradas', 'melhoria']].map(([n, t]) => semOc ? [n, 'Falta o dado', 'Nenhuma ocorrência registrada no app ainda.'] : [n, nf(oc(t)), 'registros no período'])];
+}
+async function resumoMes() {
+  const A = NO_RES.filter(a => abas().includes(a)), cab = `<div class="fh"><h2 id="ftit" tabindex="-1">Resumo de ${esc(perNome().toLowerCase())}</h2><button type="button" data-sai aria-label="Fechar">${svg(IC.ruim)}</button></div>`; dlg.innerHTML = cab + '<div class="vazio">Lendo os dados de todas as áreas…</div>'; if (!dlg.open) dlg.showModal();
+  await Promise.all([...new Set(A.flatMap(precisa))].map(ler)); if (!dlg.open) return;
+  const c = ctx(), L = A.map(a => ({ a, K: KP.filter(k => k.aba === a && ve(k) && !FORA_RES.has(k.id)).map(k => ({ k, x: roda(k, c) })) })), ruim = L.flatMap(g => g.K).filter(({ x }) => estado(x) === 'ruim');
+  const lin = ({ k, x }) => x.falta ? [k.n, 'Falta o dado', x.falta.oq, k.alvo] : [k.n, x.v == null ? x.txt || 'Sem dado' : x.f(x.v), [x.sub === 'hoje' ? '' : x.sub, k.hoje && 'situação de hoje', x.parcial && 'dado parcial'].filter(Boolean).join('; '), k.alvo];
+  const tb = (t, R, h) => `<div class="blo"><h3>${t}</h3><div class="tb"><table><thead><tr>${h.map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${R.map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`, hh = ['Indicador', 'Número', 'Detalhe', 'Alvo'];
+  dlg.innerHTML = cab + `<div class="fc"><p>Para a análise crítica: todas as áreas numa folha, sem salários.</p><button type="button" class="b p" id="rpdf" style="margin-top:12px;width:100%">Baixar em PDF</button><div id="resm">${ruim.length ? tb('Fora do alvo', ruim.map(lin), hh) : '<div class="blo"><h3>Nada fora do alvo</h3></div>'}${L.map(g => tb(ABAS[g.a], g.K.map(lin), hh)).join('')}${tb('Também no mês', tambem(c), hh.slice(0, 3))}</div></div>`; dlg.scrollTop = 0; $('#ftit').focus({ preventScroll: true });
+  $('#rpdf').onclick = async ev => { const b = ev.target; b.disabled = true; b.textContent = 'Gerando…'; try { if (!window.PrevRel) await new Promise((ok, no) => { const e = document.createElement('script'); e.src = '../rel.js?v=4'; e.onload = ok; e.onerror = no; document.head.appendChild(e); }); await window.PrevRel.painelPdf($('#resm'), { titulo: 'Resumo do mês para análise crítica', arquivo: 'Resumo do mes ' + E.fil.per, filtros: resumo() }); } catch (er) { console.error(er); aviso('Não foi possível gerar o PDF. Confira a internet.', { mal: 1 }); } b.disabled = false; b.textContent = 'Baixar em PDF'; };
+}
 /* base de um indicador */
 const dlg = $('#folha'); let kAb = '';
 function abre(id, todos) {
@@ -219,7 +235,7 @@ function abre(id, todos) {
 const sai = () => { GRAF.solta(); if (dlg.open) dlg.close(); };
 dlg.addEventListener('close', GRAF.solta);
 document.addEventListener('click', e => { if (e.target === dlg) return sai(); const b = e.target.closest('button'); if (!b || !db) return; const d = b.dataset, y = scrollY;
-  if (d.a) { E.aba = d.a; tela(1); } else if (d.k) abre(d.k); else if ('sai' in d) sai(); else if ('rel' in d) location.reload(); else if (b.id === 'bf') { E.fab = !E.fab; b.setAttribute('aria-expanded', E.fab); b.nextElementSibling.classList.toggle('ab', E.fab); } else if (b.id === 'limpa') { Object.keys(CF).forEach(k => { E.fil[k] = ''; }); tela(); }
+  if (d.a) { E.aba = d.a; tela(1); } else if (d.k) abre(d.k); else if ('sai' in d) sai(); else if ('rel' in d) location.reload(); else if (b.id === 'bres') resumoMes(); else if (b.id === 'bf') { E.fab = !E.fab; b.setAttribute('aria-expanded', E.fab); b.nextElementSibling.classList.toggle('ab', E.fab); } else if (b.id === 'limpa') { Object.keys(CF).forEach(k => { E.fil[k] = ''; }); tela(); }
   else if (d.rk) { E.rk = d.rk; tela().then(() => { scrollTo(0, y); const n = $(`[data-rk="${d.rk}"]`); if (n) n.focus({ preventScroll: true }); }); } else if (d.mais === 'dlg') abre(kAb, 1); else if (d.mais === 'sal') { E.tudo.sal = 1; $('#st').innerHTML = salTab(ctx()); } else if (d.mais === 'fic') { E.tudo.fic = 1; $('#fl').innerHTML = funcLista(); } });
 document.addEventListener('change', e => { const f = e.target.dataset && e.target.dataset.f; if (!f) return; E.fil[f] = e.target.value; E.tudo = {}; const y = scrollY; tela().then(() => { scrollTo(0, y); const n = $(`[data-f="${f}"]`); if (n) n.focus({ preventScroll: true }); }); });
 document.addEventListener('input', e => { if (e.target.id === 'bsi') { E.bs = e.target.value; $('#st').innerHTML = salTab(ctx()); } if (e.target.id === 'bfi') { E.bf = e.target.value; $('#fl').innerHTML = funcLista(); } });
@@ -229,6 +245,7 @@ document.addEventListener('input', e => { if (e.target.id === 'bsi') { E.bs = e.
   GEST = ['admin', 'gestao', 'gerente'].includes(p); RH = m === 'rh' || (!m && p === 'rh') || p === 'rh'; TST = p === 'tst'; ALM = p === 'almox'; FIN = p === 'admin'; SAL = EU.verSalarios === true; RANK = EU.verRanking === true;
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok';
   if (!GEST && !RH && !TST && !ALM) { $('#abas').hidden = true; $('#tela').innerHTML = '<div class="card pad"><p>O seu perfil não vê o painel da gestão.</p><a class="b p" style="margin-top:12px" href="../?areas=1">Ver as minhas áreas</a></div>'; return; }
-  tela(1);
+  /* endereço que o antigo Painel da direção usa para chegar aqui */
+  const res = location.hash === '#resumo' && GEST; if (res) { E.aba = 'ger'; history.replaceState(null, '', location.pathname); } await tela(1); if (res) resumoMes();
 })();
 })();

@@ -186,13 +186,14 @@ button.br{cursor:pointer}
 <body>
 <header><div class="hwrap">
   <div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3a2a00" stroke-width="2.2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></div>
-  <div><div class="htitle">Indicadores</div><div class="hsub">KPIs por área e pessoa</div></div>
+  <div><div class="htitle">Folha e relatórios de pessoas</div><div class="hsub">Folha, horas, salários e desligamentos</div></div>
   <div class="conn" id="conn">Conectando…</div>
   <button id="tovoltar" type="button" title="Voltar à página anterior" onclick="(function(){var e=new CustomEvent('prev-voltar',{cancelable:true});if(!window.dispatchEvent(e))return;if(history.length>1)history.back();else location.href='../';})()">‹ Voltar</button><a id="toportal" href="../" title="Voltar ao portal PREVINE">⌂ Portal</a>
   <button id="usermenu" hidden type="button"><b></b><span>Sair</span></button>
 </div></header>
 <main>
-  <div class="seg" id="ind-seg"><button data-t="pes" class="on">Pessoas</button><button data-t="trein">Treinamentos</button><button data-t="pad">Padrões</button><button data-t="ferr">Ferramentas</button><button data-t="epi">EPI</button></div>
+  <!-- Treinamentos, Padrões, Ferramentas e EPI saíram daqui: são as mesmas contas das telas de cada módulo e do Painel da gestão. Os de dentro da ficha da pessoa seguem abrindo -->
+  <div class="seg" id="ind-seg"><button data-t="pes" class="on">Pessoas</button><button data-t="trein" hidden>Treinamentos</button><button data-t="pad" hidden>Padrões</button><button data-t="ferr" hidden>Ferramentas</button><button data-t="epi" hidden>EPI</button></div>
   <div class="top2"><select id="ind-area" aria-label="Área"></select><select id="ind-per" aria-label="Período"><option value="30">30 dias</option><option value="90">90 dias</option><option value="180" selected>6 meses</option><option value="365">12 meses</option><option value="all">Tudo</option></select>
     <span class="note" id="ind-at" style="margin-left:auto"></span><button class="btn sm ghost" id="ind-re" type="button">Atualizar</button></div>
   <div id="ind-body"></div>

@@ -4,8 +4,6 @@
 (() => {
 if (!window.NOVO) return;
 const { $, $$, esc, str, norm, pl, ic, ini, tag, busca, chips, sec, vazio, aviso, abrir, fechar, menus, fmtD } = window.UI, P = window.PEND;
-/* quando o painel novo substituir de vez o da direção, trocar para true: o antigo sai do menu e o endereço dele continua abrindo */
-const PAINEL_UNICO = false;
 
 /* ---------- menu: cada tela uma vez, com nome do dia a dia. [endereço, nome, para que serve, ícone, módulo que libera (se for outro), condição] ---------- */
 const GES = ['admin', 'gerente', 'gestao'], CAUT = ['almox', ...GES], MENU = [
@@ -13,13 +11,13 @@ const GES = ['admin', 'gerente', 'gestao'], CAUT = ['almox', ...GES], MENU = [
     ['#pend', 'Pendências', 'O que espera por você', 'sino', '', d => d.papel !== 'almox'], ['balcao/#pend', 'Pendências', 'Assinaturas, CA, estoque e devoluções', 'sino', 'balcao/', d => d.papel === 'almox'],
     ['balcao/#entregar', 'Entregar EPI', 'Pessoa, itens e assinatura', 'epi', 'balcao/'], ['ferramentas/#retirada', 'Retirar ferramenta', 'Empréstimo com assinatura', 'ent', 'ferramentas/', d => CAUT.includes(d.papel)], ['ferramentas/#devolucao', 'Devolver ferramenta', 'O que está com as pessoas', 'volta', 'ferramentas/', d => CAUT.includes(d.papel)], ['balcao/#estoque', 'Estoque de EPI', 'Itens, CA, mínimo e contagem', 'caixa', 'balcao/'], ['assinaturas/#hist', 'Assinaturas e histórico', 'O que você enviou e o que já foi assinado', 'rel'], ['aluno/', 'Meus cursos e assinaturas', 'Seus cursos, padrões, EPI e documentos', 'cap', '', d => d.aluno === true]]],
   ['rh', 'Pessoas e RH', [
-    ['pessoas/', 'Pessoas', 'Cadastro e ficha de cada um', 'gente'], ['admissao/', 'Admissão', 'Quem está entrando e em que passo', 'mais'], ['desligamento/', 'Desligamento', 'Checklist de saída', 'volta'], ['vagas/', 'Vagas fixas', 'Posições abertas e reposição', 'func'], ['pasta/', 'Pasta do funcionário', 'Documentos de cada pessoa', 'pasta'], ['avaliacao/', 'Avaliação de desempenho', 'Experiência e avaliação anual', 'ok'], ['apadrinhamento/', 'Apadrinhamento', 'Novato com padrinho', 'gente'], ['cadastro/', 'Celular, e-mail e termo', 'Quem confirmou e quem falta', 'cel'], ['indicadores/', 'Indicadores de pessoas', 'Folha, horas, turnover e faltas', 'graf'], ['ranking/', 'Ranking de faltas e atrasos', 'Acesso restrito, dado pelo nome', 'graf']]],
+    ['pessoas/', 'Pessoas', 'Cadastro e ficha de cada um', 'gente'], ['admissao/', 'Admissão', 'Quem está entrando e em que passo', 'mais'], ['desligamento/', 'Desligamento', 'Checklist de saída', 'volta'], ['vagas/', 'Vagas fixas', 'Posições abertas e reposição', 'func'], ['pasta/', 'Pasta do funcionário', 'Documentos de cada pessoa', 'pasta'], ['avaliacao/', 'Avaliação de desempenho', 'Experiência e avaliação anual', 'ok'], ['apadrinhamento/', 'Apadrinhamento', 'Novato com padrinho', 'gente'], ['cadastro/', 'Celular, e-mail e termo', 'Quem confirmou e quem falta', 'cel'], ['indicadores/', 'Folha e relatórios de pessoas', 'Folha, horas, desligamentos e listas', 'graf'], ['ranking/', 'Ranking de faltas e atrasos', 'Acesso restrito, dado pelo nome', 'graf']]],
   ['sst', 'Segurança do trabalho', [
     ['treinamentos/', 'Treinamentos', 'NRs, cursos, turmas e padrões', 'cap'], ['campo/', 'DDS, inspeções e auditorias', 'Fazer no celular, com assinatura', 'esc'], ['ocorrencias/', 'Ocorrências e ações', 'Acidente, quase-acidente e risco', 'sino'], ['matriz/', 'Matriz por função', 'O que cada função exige', 'func'], ['carteirinhas/', 'Carteirinhas', 'Etiqueta de bloqueio e CRC', 'qr'], ['compras/', 'Previsão de compra de EPI', 'Quanto comprar e para quando', 'compra'], ['ferramentas/', 'Ferramentas e EPI, tela completa', 'Cadastros, notas, kits e relatórios', 'aj']]],
   ['op', 'Operação e contratos', [
     ['alocacao/', 'Alocação e medição', 'OM do dia, roleta e ponto', 'cal'], ['pedidos/', 'Pedidos e medições', 'Boletins, notas e saldo a medir', 'rel'], ['propostas/', 'Propostas', 'Orçamento técnico e comercial', 'doc'], ['financeiro/', 'Resumo financeiro', 'O que vence e o que precisa do seu ok', 'din'], ['frota/', 'Frota e combustível', 'Consumo, gasto e preventivas', 'carro']]],
   ['ges', 'Gestão e documentos', [
-    ['painel/', 'Painel da gestão', 'Indicadores de cada área, com filtros', 'graf'], ['documentos/', 'Documentação', 'Procedimentos, laudos e contratos', 'doc'], ['legais/', 'Requisitos legais e licenças', 'O que vence na empresa', 'esc'], ...(PAINEL_UNICO ? [] : [['direcao/', 'Resumo do mês em PDF', 'O antigo Painel da direção, para a análise crítica', 'rel']]), ['inventario/', 'Arquivos do Drive', 'Andamento da organização das pastas', 'pasta'], ['acessos/', 'Registro de acessos', 'Quem viu dados restritos', 'rel'], ['?usuarios=1', 'Usuários e acessos', 'Quem entra e o que cada um vê', 'gente', '', d => ['admin', 'gestao'].includes(d.papel)], ['aluno/', 'Portal do aluno', 'A entrada dos funcionários', 'cap', '', d => d.aluno !== true]]]
+    ['painel/', 'Painel da gestão', 'Indicadores de cada área, com filtros', 'graf'], ['documentos/', 'Documentação', 'Procedimentos, laudos e contratos', 'doc'], ['legais/', 'Requisitos legais e licenças', 'O que vence na empresa', 'esc'], ['inventario/', 'Arquivos do Drive', 'Andamento da organização das pastas', 'pasta'], ['acessos/', 'Registro de acessos', 'Quem viu dados restritos', 'rel'], ['?usuarios=1', 'Usuários e acessos', 'Quem entra e o que cada um vê', 'gente', '', d => ['admin', 'gestao'].includes(d.papel)], ['aluno/', 'Portal do aluno', 'A entrada dos funcionários', 'cap', '', d => d.aluno !== true]]]
 ];
 const DEGRUPO = { rh: 'rh', sst: 'sst', op: 'op', fin: 'op', com: 'op', doc: 'ges', ges: 'ges', aluno: 'ges' };
 /* por perfil: ordem dos grupos, os dois atalhos do meio da barra do celular e os quatro botões grandes. Só aparece o que está liberado; o próximo da lista entra no lugar */
@@ -31,7 +29,7 @@ const PERFIL = {
   superv: { ordem: ['dia', 'sst', 'op', 'rh', 'ges'], barra: ['campo/', 'ocorrencias/'], botoes: ['campo/', 'ocorrencias/', 'pessoas/', 'alocacao/'] },
   outro: { ordem: ['dia', 'op', 'ges', 'sst', 'rh'], barra: [], botoes: ['alocacao/', 'propostas/', 'documentos/', 'treinamentos/', 'indicadores/'] }
 };
-const CURTO = { 'balcao/#entregar': 'Entregar', 'balcao/#estoque': 'Estoque', 'painel/': 'Painel', 'campo/': 'Auditar', 'ocorrencias/': 'Ocorrências', 'alocacao/': 'Alocação', 'documentos/': 'Documentos', 'indicadores/': 'Indicadores' };
+const CURTO = { 'balcao/#entregar': 'Entregar', 'balcao/#estoque': 'Estoque', 'painel/': 'Painel', 'campo/': 'Auditar', 'ocorrencias/': 'Ocorrências', 'alocacao/': 'Alocação', 'documentos/': 'Documentos', 'indicadores/': 'Folha' };
 const S = { v: 'inicio', q: '', f: 'tudo', eu: null, D: {}, mim: null, area: {}, erro: new Set(), menu: [] };
 let db = null, d = null, conf = null;
 const rhAdm = () => papelMod(d, 'admissao') === 'rh' || d.papel === 'rh', chave = () => PERFIL[d.papel] ? d.papel : GES.includes(d.papel) ? 'ges' : rhAdm() ? 'rh' : 'outro';
@@ -39,7 +37,7 @@ function montaMenu() {
   const disp = modsDisp(d), tem = h => disp.some(m => m.href === h), usado = new Set(['balcao/', 'assinaturas/']), G = {};
   MENU.forEach(([id, t, L]) => { G[id] = { id, t, L: L.filter(([h, , , , m, c]) => { const b = m || h; usado.add(b); return (/^[#?]|^assinaturas/.test(b) || tem(b)) && (!c || c(d)); }).map(([h, n, s, i]) => ({ h, n, s, i, novo: h === 'aluno/' && d.aluno !== true })) }; });
   /* módulo novo que ainda não está no mapa acima: entra no grupo onde index.html o colocou */
-  disp.filter(m => !usado.has(m.href) && !(m.href === 'direcao/')).forEach(m => { const g = GRUPOS.find(x => x.hrefs.includes(m.href)); G[DEGRUPO[g && g.id] || 'ges'].L.push({ h: m.href, n: m.nome, s: str(m.desc).split(/[:.]/)[0], i: 'doc' }); });
+  disp.filter(m => !usado.has(m.href)).forEach(m => { const g = GRUPOS.find(x => x.hrefs.includes(m.href)); G[DEGRUPO[g && g.id] || 'ges'].L.push({ h: m.href, n: m.nome, s: str(m.desc).split(/[:.]/)[0], i: 'doc' }); });
   S.menu = conf.ordem.map(k => G[k]).filter(g => g.L.length);
 }
 const telas = () => S.menu.flatMap(g => g.L), tela = h => telas().find(x => x.h === h), alvo = x => x.novo ? ' target="_blank" rel="noopener"' : '';
