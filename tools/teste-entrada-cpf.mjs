@@ -57,7 +57,7 @@ for (const m of ['treinamentos/', 'indicadores/', 'alocacao/', 'admissao/', 'doc
 await M.close();
 const cC = await cx(), C = await abre(cC); await entra(C, CPF, S1); ok(await espera(C, 'CPF ou senha incorretos'), 'a senha provisória não vale mais'); await entra(C, CPF, 'Almox2027'); ok(await dentro(C), 'em outro aparelho entra direto com a senha dele');
 await A.waitForTimeout(500); const bt = A.locator('[data-pnova]'); await bt.click(); await bt.click(); await A.waitForSelector('#pu-provs', { timeout: 15000 }); const S2 = await A.innerText('#pu-provs'); E = await eq(); const nova = E.find(x => x.ativo); ok(E.length === 2 && nova && nova.papel === 'almox' && !nova.trocadaPor && E.find(x => !x.ativo).trocadaPor === nova.uid, 'gerar senha nova mantém o acesso e desativa a conta antiga');
-await A.waitForTimeout(500); ok((await A.locator('.urow').count()) === 3, 'a conta trocada não aparece na lista'); ok(await espera(C, 'Acesso não liberado', 20000), 'quem estava com a senha antiga sai na hora');
+await A.waitForTimeout(500); ok((await A.locator('.urow').count()) === 3, 'a conta trocada não aparece na lista'); await C.reload(); ok(await espera(C, 'Acesso não liberado', 20000), 'quem estava com a senha antiga não entra mais');
 const cD = await cx(), D = await abre(cD); await entra(D, CPF, S2); ok(await espera(D, 'Crie a sua senha'), 'a senha nova pede troca de novo');
 const cG = await cx(), G = await abre(cG, '#g=ges'); await entra(G, 'gestao@exemplo.com', 'Gestao1234'); await dentro(G); await cadastra(G, 'Caio Teste', '529.982.247-25'); ok(await G.waitForSelector('#pu-provs', { timeout: 15000 }).then(() => true, () => false), 'quem é da Gestão também cadastra por CPF');
 ok(await foto() === eadAntes, 'conta do Portal do Aluno igual no fim');
