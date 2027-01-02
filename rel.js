@@ -1,7 +1,7 @@
 /* PREVINE · relatórios do portal (Excel e PDF) com o cabeçalho da empresa e o número de controle do documento.
    Todo relatório exportado pelo portal passa por aqui. O código, a revisão, o elaborador e o aprovador vêm do
    modelo registrado na Documentação (config/modelos[<chave>]); enquanto não for registrado, sai o código provisório abaixo.
-   Uso: await PrevRel.exportar({ modelo:'rel_funcionarios', titulo, cols:[{t:'Nome', tipo:'txt'|'int'|'num'|'brl'|'h'|'pct'|'data', w}], linhas:[[...]], filtros:'…', arquivo:'Funcionarios', formato:'xlsx'|'pdf', totais:true }) */
+   Uso: await PrevRel.exportar({ modelo:'rel_funcionarios', titulo, cols:[{t:'Nome', tipo:'txt'|'int'|'num'|'brl'|'h'|'pct'|'data', w}], linhas:[[...]], filtros:'…', arquivo:'Funcionarios', formato:'xlsx'|'pdf', totais:true, entregar:(blob, nome) => … (opcional: recebe o arquivo em vez de baixar) }) */
 (function () {
   'use strict';
   const EMP = { nome: 'PREVINE INSTALAÇÃO E MANUTENÇÃO ELÉTRICA LTDA', cnpj: '03.052.261/0001-43', end: 'Av. Homero Leite, 198, Saudade, Barra Mansa – RJ' };
@@ -64,7 +64,7 @@
     const nota = ws.getCell(fim + (o.totais ? 2 : 1), 1); nota.value = `${o.linhas.length} registro(s). ${o.nota || ''}Documento controlado: ${M.codigo} rev. ${M.rev}. Cópia impressa não é controlada.`; nota.font = { italic: true, size: 8, color: { argb: 'FF777777' } };
     ws.pageSetup = { orientation: cols.length > 7 ? 'landscape' : 'portrait', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.6, header: 0.2, footer: 0.3 }, printTitlesRow: '1:7' };
     ws.headerFooter = { oddFooter: `&L&8${M.codigo} rev. ${M.rev} · ${s(o.titulo || M.nome)}&R&8Página &P de &N` };
-    const buf = await wb.xlsx.writeBuffer(); baixar(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nomeArq(o.arquivo || o.titulo, 'xlsx'));
+    const buf = await wb.xlsx.writeBuffer(); (o.entregar || baixar)(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nomeArq(o.arquivo || o.titulo, 'xlsx'));
   }
 
   async function pdf(o, M) {
@@ -101,7 +101,7 @@
     const n = doc.internal.getNumberOfPages();
     for (let p = 1; p <= n; p++) { doc.setPage(p); doc.setDrawColor(...AZUL_RGB); doc.line(Lm, H - 10, R, H - 10); doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(90);
       doc.text(`${M.codigo} rev. ${M.rev} · ${o.linhas.length} registro(s) · emitido em ${em} · cópia impressa não é controlada`, Lm, H - 6.5); doc.text(`Página ${p} de ${n}`, R, H - 6.5, { align: 'right' }); }
-    baixar(doc.output('blob'), nomeArq(o.arquivo || o.titulo, 'pdf'));
+    (o.entregar || baixar)(doc.output('blob'), nomeArq(o.arquivo || o.titulo, 'pdf'));
   }
 
   async function exportar(o) {

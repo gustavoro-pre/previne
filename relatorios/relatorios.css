@@ -1,0 +1,8 @@
+/* Relatórios, por cima de ui.css */
+.mcol{margin-top:6px}.area h2{margin:22px 0 8px}
+.fil{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:14px}.fil .camp{margin:0}.fil .camp.todo{grid-column:1/-1}
+.res{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:20px 0 10px}.res h2{flex:1 1 auto}.res .nota{margin:0}
+.tab{background:#fff;border:1px solid var(--line);border-radius:var(--r);overflow:auto;max-height:66vh;display:none}.tab table{font-size:14px}.tab th{position:sticky;top:0;background:#f4f6fa;z-index:1;white-space:nowrap}.tab td{vertical-align:top;min-width:84px;max-width:320px;overflow-wrap:anywhere}.tab td.d{white-space:nowrap}.tab tfoot td{font-weight:700;border-top:2px solid var(--line);border-bottom:0}.tab tbody tr:hover{background:#f7f9fd}
+.pe .b{flex:none;padding:0 16px}
+@media(min-width:700px){.fil{grid-template-columns:repeat(4,minmax(0,1fr))}.fil .camp.todo{grid-column:auto}.tab{display:block}.cartoes{display:none}.mcol{columns:2;column-gap:20px;margin-top:20px}.mcol .area{break-inside:avoid;padding-bottom:20px}.mcol .area h2{margin-top:0}}
+@media(max-width:380px){.pe .b{padding:0 12px}}

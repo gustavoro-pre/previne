@@ -84,21 +84,21 @@ function telaSemModulo() {
     <a class="btn primary big" href="${new URL('./', import.meta.url).href}" style="margin-top:14px;display:block;text-align:center;text-decoration:none">Voltar ao portal</a>`);
 }
 /* perfil da pessoa no módulo aberto: Administrador vale para tudo; 'papel' é o perfil de Ferramentas & EPI; os demais módulos ficam em 'modulos' */
-function papelNoModulo(d) {
+function papelNoModulo(d, mod = MOD) {
   if (d.papel === 'admin') return 'admin';
   if (d.papel === 'funcionario') return 'nenhum';
-  if (MOD === 'portal' || MOD === 'ferramentas') return d.papel || 'nenhum';
-  const m = (d.modulos || {})[MOD];
+  if (mod === 'portal' || mod === 'ferramentas') return d.papel || 'nenhum';
+  const m = (d.modulos || {})[mod];
   if (m) return m;
   /* sem perfil definido no módulo: Gestão vale para tudo; Gerente, TST e RH herdam o que já faziam com treinamentos */
-  if (MOD === 'pastas') return ['gestao', 'gerente', 'rh'].includes(d.papel) ? 'rh' : d.papel === 'tst' ? 'sst' : 'nenhum';
+  if (mod === 'pastas') return ['gestao', 'gerente', 'rh'].includes(d.papel) ? 'rh' : d.papel === 'tst' ? 'sst' : 'nenhum';
   if (d.papel === 'gestao') return 'gestao';
-  if (MOD === 'treinamentos') return ({ gerente: 'gestor', tst: 'tst', rh: 'rh' })[d.papel] || 'nenhum';
-  if (MOD === 'indicadores') return d.papel === 'gerente' ? 'todos' : 'nenhum';
-  if (MOD === 'alocacao') return d.papel === 'gerente' ? 'adm' : 'nenhum';
-  if (MOD === 'admissao') return ['rh', 'gerente'].includes(d.papel) ? 'rh' : 'nenhum';
-  if (MOD === 'documentos') return d.papel === 'gerente' ? 'editor' : ['tst', 'rh'].includes(d.papel) ? 'consulta' : 'nenhum';
-  if (MOD === 'propostas') return d.papel === 'gerente' ? 'comercial' : 'nenhum';
+  if (mod === 'treinamentos') return ({ gerente: 'gestor', tst: 'tst', rh: 'rh' })[d.papel] || 'nenhum';
+  if (mod === 'indicadores') return d.papel === 'gerente' ? 'todos' : 'nenhum';
+  if (mod === 'alocacao') return d.papel === 'gerente' ? 'adm' : 'nenhum';
+  if (mod === 'admissao') return ['rh', 'gerente'].includes(d.papel) ? 'rh' : 'nenhum';
+  if (mod === 'documentos') return d.papel === 'gerente' ? 'editor' : ['tst', 'rh'].includes(d.papel) ? 'consulta' : 'nenhum';
+  if (mod === 'propostas') return d.papel === 'gerente' ? 'comercial' : 'nenhum';
   return 'nenhum';
 }
 /* perfis que abrem só algumas páginas do grupo Ferramentas & EPI e Segurança; os outros continuam como sempre */
@@ -404,12 +404,13 @@ onAuthStateChanged(auth, async u => {
   /* registro de acesso a dados sensíveis (LGPD): quem viu salário, contracheque, carta-convite… (1 registro por item a cada 10 min) */
   const LOGV = {}; const logAcesso = (oque, ref, det) => { try { const k = oque + '|' + (ref || ''); if (LOGV[k] && Date.now() - LOGV[k] < 6e5) return; LOGV[k] = Date.now();
     setDoc(doc(collection(fs, 'acessos')), { uid: u.uid, nome: ME.nome, email: u.email || '', modulo: MOD, oque: String(oque || ''), ref: String(ref || ''), det: String(det || '').slice(0, 200), em: new Date().toISOString() }).catch(() => {}); } catch (e) {} };
-  window.__FB = { modulo: MOD, perfil: d, papel: pm, papelGeral: d.papel, uid: u.uid, nome: ME.nome, email: u.email, logAcesso, podePagina, termoId: v => (d.aluno === true ? d.funcionarioId : 'u_' + u.uid) + '_v' + v, criarUsuario, darAcesso, ligarCadastro, tirarDaEquipe, senhaPorCpf, criarAluno, reenviarConvite, atualizarUsuario, ativarPush, pushStatus, users: () => USERS, sair: () => signOut(auth).then(() => location.reload()) };
+  window.__FB = { modulo: MOD, perfil: d, papel: pm, papelGeral: d.papel, uid: u.uid, nome: ME.nome, email: u.email, logAcesso, podePagina, papelEm: m => papelNoModulo(d, m), termoId: v => (d.aluno === true ? d.funcionarioId : 'u_' + u.uid) + '_v' + v, criarUsuario, darAcesso, ligarCadastro, tirarDaEquipe, senhaPorCpf, criarAluno, reenviarConvite, atualizarUsuario, ativarPush, pushStatus, users: () => USERS, sair: () => signOut(auth).then(() => location.reload()) };
   const usersFonte = ['portal', 'ferramentas', 'treinamentos'].includes(MOD) && !soNomes(d) ? collection(fs, 'usuarios') : doc(fs, 'usuarios/' + u.uid);
   onSnapshot(usersFonte, s => { USERS = {}; (s.docs || [s]).forEach(x => { if (x.exists && !x.exists()) return; USERS[x.id] = x.data(); }); const m = USERS[u.uid]; if (m && (m.ativo === false || m.papel !== window.__FB.papelGeral || JSON.stringify(m.modulos || {}) !== JSON.stringify(d.modulos || {}) || (m.verSalarios === true) !== (d.verSalarios === true) || (m.verRanking === true) !== (d.verRanking === true))) location.reload(); window.dispatchEvent(new Event('fb-users')); }, () => {});
   const um = document.getElementById('usermenu'); if (um) { um.hidden = false; um.querySelector('b').textContent = ME.nome.split(' ')[0]; um.onclick = () => { if (confirmSair()) window.__FB.sair(); }; }
   hideGate(); resolveReady();
   /* de quando é o dado de cada tela (faixa abaixo do cabeçalho); se falhar, a tela segue sem ela */
+  if (/[?&](rel|aba)=/.test(location.search)) import('./relatorios/guia.js').catch(() => {}); /* veio dos Relatórios: leva até o botão de baixar */
   import('./atual.js').then(m => m.iniciar({ db: DB, FB: window.__FB })).catch(e => console.warn('atual', e));
 });
 function telaErro() {
