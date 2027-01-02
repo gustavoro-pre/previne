@@ -19,6 +19,8 @@ for (const c of COLS) {
   const em = admin.firestore.Timestamp.now();
   const s = await db.collection(c).get(); lidas += s.size;
   const arr = s.docs.map(d => { const o = limpa(d.data()); delete o._upd; o.id = d.id; return o; });
+  /* lista curta para escolher uma pessoa na tela: só quem está ativo, sem documento nem contato */
+  if (c === 'funcionarios') { await db.doc('lista/pessoas').set({ em, L: arr.filter(f => f.ativo !== false && f.nome).map(f => ({ id: f.id, nome: String(f.nome), funcao: String(f.funcao || ''), matricula: String(f.matricula || ''), area: String(f.area || ''), subarea: String(f.subarea || '') })) }); gravadas++; }
   const gz = zlib.gzipSync(Buffer.from(JSON.stringify(arr)), { level: 9 });
   const partes = Math.max(1, Math.ceil(gz.length / PARTE));
   let ant = 0; try { const m = await db.doc('cache/' + c).get(); lidas++; ant = (m.exists && m.data().partes) || 0; } catch (e) {}

@@ -181,7 +181,7 @@ function collRef(path, cons) {
     where: (f, op, v) => collRef(path, cons.concat(where(f, op, v))),
     orderBy: (f, d) => collRef(path, cons.concat(orderBy(f, d || 'asc'))),
     limit: n => collRef(path, cons.concat(limit(n))),
-    get: () => getDocs(q()).then(s => wQuery(s, path), e => { throw mapErr(e); }),
+    get: () => path === 'funcionarios' && !cons.length && usaNomes() ? nomes().then(L => ({ docs: L.map(x => ({ id: x.id, exists: true, data: () => x })), size: L.length, empty: !L.length })) : getDocs(q()).then(s => wQuery(s, path), e => { throw mapErr(e); }),
     onSnapshot: (next, err) => onSnapshot(q(), { includeMetadataChanges: true }, s => next(wQuery(s, path)), e => err && err(mapErr(e))),
     doc: id => docRef(id ? path + '/' + id : doc(c).path),
     add: async d => { const r = docRef(doc(c).path); await r.set(d); return r; }
@@ -195,9 +195,14 @@ async function gunzipJson(partes) {
   const tot = partes.reduce((a, b) => a + b.length, 0), u = new Uint8Array(tot); let o = 0; partes.forEach(b => { u.set(b, o); o += b.length; });
   const st = new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip')); return JSON.parse(await new Response(st).text());
 }
+/* quem não trabalha com a ficha das pessoas recebe só a lista de nomes, funções e áreas (lista/pessoas, gravada pelo robô de madrugada). Mesma conta das regras do banco */
+const soNomes = d => !!d && ['superv', 'nenhum'].includes(d.papel) && !['treinamentos', 'alocacao', 'admissao', 'indicadores', 'pastas'].some(m => !['', 'nenhum', undefined].includes((d.modulos || {})[m]));
+const usaNomes = () => soNomes((window.__FB || {}).perfil);
+const nomes = () => getDoc(doc(fs, 'lista/pessoas')).then(s => (s.exists() && s.data().L || []).map(x => Object.assign({ ativo: true }, x)), e => { throw mapErr(e); });
 /* cached(col, next, err): entrega a lista completa (objetos com id) e chama next de novo a cada mudança. Devolve função para parar. */
 function cached(col, next0, err, opts) {
   const next = (L, i) => next0(semTeste(col, L), i);
+  if (col === 'funcionarios' && usaNomes()) { let vai = true; nomes().then(L => vai && next(L, { origem: 'nomes', pronto: true }), e => err && err(e)); return () => { vai = false; }; }
   let parar = [], vivo = true; const fallback = () => { if (!vivo) return; const u = onSnapshot(collection(fs, col), { includeMetadataChanges: true }, s => next(s.docs.map(d => Object.assign({}, d.data(), { id: d.id })), { origem: 'colecao', pronto: true, fromCache: s.metadata.fromCache }), e => err && err(mapErr(e))); parar.push(u); };
   (async () => {
     let meta; try { const m = await getDoc(doc(fs, 'cache/' + col)); if (!m.exists()) return fallback(); meta = m.data(); } catch (e) { return fallback(); }
@@ -396,7 +401,7 @@ onAuthStateChanged(auth, async u => {
   const LOGV = {}; const logAcesso = (oque, ref, det) => { try { const k = oque + '|' + (ref || ''); if (LOGV[k] && Date.now() - LOGV[k] < 6e5) return; LOGV[k] = Date.now();
     setDoc(doc(collection(fs, 'acessos')), { uid: u.uid, nome: ME.nome, email: u.email || '', modulo: MOD, oque: String(oque || ''), ref: String(ref || ''), det: String(det || '').slice(0, 200), em: new Date().toISOString() }).catch(() => {}); } catch (e) {} };
   window.__FB = { modulo: MOD, perfil: d, papel: pm, papelGeral: d.papel, uid: u.uid, nome: ME.nome, email: u.email, logAcesso, podePagina, termoId: v => (d.aluno === true ? d.funcionarioId : 'u_' + u.uid) + '_v' + v, criarUsuario, darAcesso, ligarCadastro, tirarDaEquipe, senhaPorCpf, criarAluno, reenviarConvite, atualizarUsuario, ativarPush, pushStatus, users: () => USERS, sair: () => signOut(auth).then(() => location.reload()) };
-  const usersFonte = ['portal', 'ferramentas', 'treinamentos'].includes(MOD) ? collection(fs, 'usuarios') : doc(fs, 'usuarios/' + u.uid);
+  const usersFonte = ['portal', 'ferramentas', 'treinamentos'].includes(MOD) && !soNomes(d) ? collection(fs, 'usuarios') : doc(fs, 'usuarios/' + u.uid);
   onSnapshot(usersFonte, s => { USERS = {}; (s.docs || [s]).forEach(x => { if (x.exists && !x.exists()) return; USERS[x.id] = x.data(); }); const m = USERS[u.uid]; if (m && (m.ativo === false || m.papel !== window.__FB.papelGeral || JSON.stringify(m.modulos || {}) !== JSON.stringify(d.modulos || {}) || (m.verSalarios === true) !== (d.verSalarios === true) || (m.verRanking === true) !== (d.verRanking === true))) location.reload(); window.dispatchEvent(new Event('fb-users')); }, () => {});
   const um = document.getElementById('usermenu'); if (um) { um.hidden = false; um.querySelector('b').textContent = ME.nome.split(' ')[0]; um.onclick = () => { if (confirmSair()) window.__FB.sair(); }; }
   hideGate(); resolveReady();
