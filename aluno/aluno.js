@@ -45,12 +45,12 @@ function telaLogin(semAuto) {
   $('#lf').onsubmit = async e => { e.preventDefault(); const b = $('#lf .btn'); b.disabled = true; gmsg('Entrando…'); try { await API.entrar($('#lm').value.trim(), $('#ls').value); } catch (er) { b.disabled = false; gmsg(er.message || 'Não foi possível entrar.', true); } };
 }
 function telaTrocar() {
-  showGate(`<h1>Crie a sua senha</h1><p class="gsub">Crie uma senha só sua, com 6 ou mais letras ou números. A partir de agora só ela abre o seu acesso: os números do CPF não abrem mais.</p>
-    <form id="tf">${API.temSenhaAtual() ? '' : '<label for="t0">Senha com que você entrou agora (os 5 primeiros números do CPF ou a que o RH passou)</label><input id="t0" type="password" autocomplete="current-password" required>'}<label for="t1">Nova senha</label><input id="t1" type="password" autocomplete="new-password" minlength="6" required>
+  showGate(`<h1>Crie a sua senha</h1><p class="gsub">${A.perfil.aluno === true ? 'Crie uma senha só sua, com 8 ou mais caracteres, letra e número. Ela vale para os cursos e para o portal da equipe.' : 'Crie uma senha só sua, com 6 ou mais letras ou números. A partir de agora só ela abre o seu acesso: os números do CPF não abrem mais.'}</p>
+    <form id="tf">${API.temSenhaAtual() ? '' : '<label for="t0">Senha com que você entrou agora (' + (A.perfil.aluno === true ? 'a provisória que você recebeu' : 'os 5 primeiros números do CPF ou a que o RH passou') + ')</label><input id="t0" type="password" autocomplete="current-password" required>'}<label for="t1">Nova senha</label><input id="t1" type="password" autocomplete="new-password" minlength="6" required>
     <label for="t2">Repita a nova senha</label><input id="t2" type="password" autocomplete="new-password" minlength="6" required>
     <button class="btn primary" type="submit">Salvar senha</button></form><p class="msg"></p>`);
   $('#tf').onsubmit = async e => { e.preventDefault(); const a = $('#t1').value, b = $('#t2').value;
-    if (a.length < 6) return gmsg('Use pelo menos 6 caracteres.', true); if (a !== b) return gmsg('As senhas não são iguais.', true); if (/^\d{6}$/.test(a) && new Set(a).size < 3) return gmsg('Senha fácil demais. Escolha outra.', true);
+    if (A.perfil.aluno === true && (a.length < 8 || !/[a-zA-Z]/.test(a) || !/\d/.test(a))) return gmsg('Use 8 ou mais caracteres, com letra e número.', true); if (a.length < 6) return gmsg('Use pelo menos 6 caracteres.', true); if (a !== b) return gmsg('As senhas não são iguais.', true); if (/^\d{6}$/.test(a) && new Set(a).size < 3) return gmsg('Senha fácil demais. Escolha outra.', true);
     if (API.senhaRepetida(a, $('#t0') ? $('#t0').value : '') || a === str(A.perfil.login)) return gmsg('Não use o CPF, a matrícula nem a senha provisória. Escolha uma senha só sua.', true);
     gmsg('Salvando…'); try { await API.trocarSenha(a, A.uid, $('#t0') ? $('#t0').value : '', A.perfil.funcionarioId); A.perfil.trocarSenha = false; A.pedirFoto = true; gate.hidden = true; carregar(); } catch (er) { gmsg(er.message, true); } };
 }
@@ -63,7 +63,7 @@ function iniciar() {
     if (!u) { $('#out').hidden = true; return telaLogin(); }
     if (LINK.c && LINK.c.l) { API.sair(); return; }
     if (!u.perfil) return telaBloq(u.erro || 'Seu acesso não foi encontrado. Fale com o RH.');
-    if (u.perfil.papel !== 'funcionario') return telaBloq('Esta página é para os funcionários fazerem os cursos. A equipe usa o portal PREVINE. <a href="../">Ir para o portal</a>');
+    if (u.perfil.papel !== 'funcionario' && u.perfil.aluno !== true) return telaBloq('Esta página é para os funcionários fazerem os cursos. A equipe usa o portal PREVINE. <a href="../">Ir para o portal</a>');
     if (u.perfil.ativo === false) return telaBloq('Seu acesso foi desativado. Fale com o RH.');
     A.uid = u.uid; A.perfil = u.perfil; $('#out').hidden = false;
     if (u.perfil.trocarSenha) return telaTrocar(); /* também na entrada pelo link da admissão: a senha provisória nunca fica valendo */
@@ -109,7 +109,7 @@ function home() {
   const ult = {}; A.trs.filter(r => str(r.inicio) <= hoje()).forEach(r => { const k = r.norma || r.tipoNome; if (!ult[k] || str(ult[k].termino) < str(r.termino)) ult[k] = r; });
   const val = r => !r.validade ? '<span class="badge b-mut">Sem validade</span>' : r.validade < hoje() ? `<span class="badge b-bad">Vencido ${fmtD(r.validade)}</span>` : `<span class="badge b-ok">Válido até ${fmtD(r.validade)}</span>`;
   const tAss = treinosParaAssinar();
-  app.innerHTML = `<h1 id="ini">Olá, ${esc(str(A.f.nome || A.perfil.nome).split(' ')[0])}</h1><p class="note" style="margin:0">${esc([A.f.matricula, A.f.funcao].filter(Boolean).join(' · '))}</p>
+  app.innerHTML = `<h1 id="ini">Olá, ${esc(str(A.f.nome || A.perfil.nome).split(' ')[0])}</h1><p class="note" style="margin:0">${esc([A.f.matricula, A.f.funcao].filter(Boolean).join(' · '))}</p>${A.perfil.papel !== 'funcionario' ? '<a class="btn ghost" id="h-eq" href="../" style="display:block;text-align:center;text-decoration:none;margin:10px 0">Ir para o portal da equipe</a>' : ''}
     ${FALTA.foto() ? '<div class="card" style="border-color:var(--warn,#f2a900)"><b>📷 ' + (A.semFoto === 'outra' ? 'Tire outra foto' : 'Falta a sua foto') + '</b><p class="note" style="margin:4px 0 8px">' + (A.semFoto === 'outra' ? 'A que você mandou não serviu. ' : '') + 'Ela vai para o seu cadastro e para a sua etiqueta de bloqueio e, depois, vai servir para o ponto por foto.</p><button class="btn primary" style="margin:4px 0" id="h-foto" type="button">Tirar a foto</button></div>' : ''}
     ${cartaoGuardadas()}${cartaoAss('e')}${cartaoAss('f')}
     ${cartaoCadastro()}

@@ -5,17 +5,25 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, updat
 let SENHA_ATUAL = '';
 import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, getDocsFromServer, where, increment, writeBatch, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
-const app = initializeApp(FIREBASE_CONFIG, 'aluno');
-const auth = getAuth(app);
-const fs = getFirestore(app);
+let app = initializeApp(FIREBASE_CONFIG, 'aluno'), auth = getAuth(app), fs = getFirestore(app);
 setPersistence(auth, browserLocalPersistence).catch(() => {});
+/* cadastro único: quem é da equipe e também faz cursos usa a mesma entrada do portal (a conta guardada na raiz), e não entra duas vezes.
+   Um link que já traz o login é sempre da pessoa do link: fica na entrada própria desta página. */
+let base = null; const daRaiz = () => base || (base = initializeApp(FIREBASE_CONFIG)), umaSo = p => !!p && (p.papel === 'funcionario' || p.aluno === true);
+const usaRaiz = () => { app = daRaiz(); auth = getAuth(app); fs = getFirestore(app); };
+const escolhe = (async () => {
+  let link = false; try { link = (typeof LINK !== 'undefined' && !!(LINK.c && LINK.c.l)) || !!localStorage.getItem('alunoAuto'); } catch (_) {} if (link) return;
+  const a = getAuth(daRaiz()); await a.authStateReady(); const u = a.currentUser; if (!u) return; const k = 'umaConta';
+  let p; try { const s = await getDoc(doc(getFirestore(base), 'usuarios/' + u.uid)); p = s.exists() ? s.data() : null; } catch (e) { if (lsGet(k) === u.uid) usaRaiz(); return; }
+  if (umaSo(p) && p.ativo !== false) { lsSet(k, u.uid); usaRaiz(); } else lsDel(k);
+})().catch(() => {});
 const errPt = e => ({
     'auth/too-many-requests': 'Muitas tentativas. Aguarde alguns minutos.', 'auth/network-request-failed': 'Sem internet.', 'auth/weak-password': 'Senha fraca: use pelo menos 6 caracteres.',
   'auth/requires-recent-login': 'Digite a senha provisória que o RH passou e tente de novo.', 'auth/wrong-password': 'Senha provisória incorreta.', 'auth/invalid-credential': 'Senha provisória incorreta.', 'auth/user-disabled': 'Acesso desativado. Fale com o RH.', 'permission-denied': 'Sem permissão. Fale com o RH.'
 }[e && e.code] || ((e && e.message) || String(e)));
 const lista = async q => (await getDocs(q)).docs.map(d => Object.assign({ id: d.id }, d.data()));
 const um = async p => { const s = await getDoc(doc(fs, p)); return s.exists() ? Object.assign({ id: s.id }, s.data()) : null; };
-const NAO = 'CPF ou senha incorretos. Na primeira vez, a senha são os 5 primeiros números do seu CPF. Se você já criou a sua, use a que criou. Esqueceu? Fale com o RH.';
+const NAO = 'CPF ou senha incorretos. Na primeira vez, a senha são os 5 primeiros números do seu CPF. Se você já criou a sua, ou recebeu uma do administrador, use essa. Esqueceu? Fale com o RH.';
 /* senha inicial: a pessoa digita os 5 primeiros números do CPF. O Firebase exige 6 ou mais, então a conta guarda o CPF inteiro como senha provisória e a troca é feita aqui */
 const inicial = (cpf, s) => { const c = String(cpf || '').replace(/\D/g, ''), d = String(s || '').trim(); return c.length === 11 && /^\d{5}$/.test(d) && c.startsWith(d) ? c : s; };
 const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (_) { return ''; } }, lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} }, lsDel = k => { try { localStorage.removeItem(k); } catch (_) {} };
@@ -27,8 +35,8 @@ const chaveDe = m => String(m || '').toLowerCase().normalize('NFD').replace(/[̀
 
 window.API = {
   errPt,
-  onUser(cb) {
-    onAuthStateChanged(auth, async u => {
+  async onUser(cb) {
+    await escolhe; onAuthStateChanged(auth, async u => {
       if (!u) return cb(null);
       try { const p = await um('usuarios/' + u.uid); cb({ uid: u.uid, perfil: p }); } catch (e) { cb({ uid: u.uid, perfil: null, erro: errPt(e) }); }
     });
@@ -39,7 +47,9 @@ window.API = {
     let lg; try { lg = await um('login/' + k); } catch (e) { throw { message: errPt(e) }; }
     if (!lg || !lg.email) throw { message: NAO };
     const s = inicial(k, senha);
-    try { await signInWithEmailAndPassword(auth, lg.email, s); SENHA_ATUAL = s; } catch (e) { throw { message: /invalid-credential|wrong-password|user-not-found/.test((e && e.code) || '') ? NAO : errPt(e) }; }
+    try { const u = (await signInWithEmailAndPassword(auth, lg.email, s)).user; SENHA_ATUAL = s;
+      /* da equipe: passa para a entrada do portal, que serve às duas coisas */
+      if (app !== base) { const p = await um('usuarios/' + u.uid).catch(() => null); if (p && p.aluno === true) { const a = getAuth(daRaiz()); await setPersistence(a, browserLocalPersistence).catch(() => {}); await signInWithEmailAndPassword(a, lg.email, s); await signOut(auth); location.reload(); } } } catch (e) { throw { message: /invalid-credential|wrong-password|user-not-found/.test((e && e.code) || '') ? NAO : errPt(e) }; }
   },
   temSenhaAtual: () => !!SENHA_ATUAL,
   /* a senha nova não pode ser a provisória nem um pedaço do CPF (com ou sem pontos e traço) */

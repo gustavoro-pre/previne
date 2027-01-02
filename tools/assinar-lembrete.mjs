@@ -45,12 +45,12 @@ export async function lembrar({ db, push, canais = [], fontes = Object.values(FO
     const s = await db.doc('funcionarios/' + fid).get(), f = s.exists ? s.data() : null; if (!f || f.ativo === false) { R.desligadas++; continue; }
     const velha = desde(L) < hoje && !L.every(x => x.teste); if (velha) { atrasadas++; L.filter(x => x.desde < hoje).forEach(x => tipos.add(x.tipo)); }
     if (!soTeste && L.some(x => x.avisos.some(d => dia(d) === hoje))) { R.jaAvisadas++; continue; }
-    const us = usuarios.filter(u => u.papel === 'funcionario' && u.funcionarioId === fid), via = [], em = new Date(agora).toISOString();
+    const us = usuarios.filter(u => (u.papel === 'funcionario' || u.aluno === true) && u.funcionarioId === fid), via = [], em = new Date(agora).toISOString();
     for (const t of toks.filter(t => us.some(u => u.id === t.uid))) if ((!enviar || await push(t, { title: 'Falta a sua assinatura', body: L.map(x => x.curto).join(', ') + '. Toque para conferir e assinar.', url: '/aluno/' + (L.length === 1 ? L[0].hash : ''), tag: 'assinar' })) && !via.includes('celular')) { via.push('celular'); R.celular++; }
     for (const c of [...vivos]) { const para = c.destino(f); if (!para || L.some(x => x.falhou.some(d => dia(d) === hoje))) continue;
       if (R[c.nome] >= c.max) { R.deixadas++; continue; } /* o resto vai na próxima rodada, mais tarde no mesmo dia */
       if (enviar && R[c.nome]) await c.espera();
-      const r = enviar ? await c.enviar({ para, ...mensagem(f.nome, L, hoje, us.some(u => u.trocarSenha)) }) : 'ok';
+      const r = enviar ? await c.enviar({ para, ...mensagem(f.nome, L, hoje, us.some(u => u.trocarSenha && !u.aluno)) }) : 'ok';
       if (r === 'ok') { R[c.nome]++; via.push(c.nome); } else if (r === 'destino') { R.recusados++; for (const x of L) await x.gravar({ avisoFalhaEm: em, _upd: carimbo() }); } else { vivos.delete(c); R.fora.push(c.nome); } }
     if (!via.length) { R.semCanal++; if (velha) semAviso++; continue; }
     if (enviar) for (const x of L) await x.gravar({ avisoEm: em, avisoVia: via.join('+'), _upd: carimbo() });
