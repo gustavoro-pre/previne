@@ -62,7 +62,7 @@ function entrega(blob, nome) {
 }
 async function gera(formato, b) {
   const r = S.r, L = S.L; if (!L || !L.length) return aviso('Não há linhas para baixar com estes filtros.', { mal: 1 }); const t = b.textContent; $$('[data-fmt]').forEach(x => { x.disabled = true; }); b.textContent = 'Gerando…';
-  try { await window.PrevRel.exportar({ modelo: r.modelo, titulo: r.n, arquivo: norm(r.n).replace(/[()]/g, '').replace(/^./, x => x.toUpperCase()), cols: colunas(r).map(([t, tipo, fora], i) => ({ t, soma: !fora, tipo: tipo || 'txt', w: largura(t, tipo, L, i), wrap: !tipo })), linhas: L, filtros: filtroTxt(), totais: !!r.soma, formato, entregar: entrega }); }
+  try { await window.PrevRel.exportar({ modelo: r.modelo, titulo: r.n, arquivo: r.n.normalize('NFD').replace(/[\u0300-\u036f()]/g, ''), cols: colunas(r).map(([t, tipo, fora], i) => ({ t, soma: !fora, tipo: tipo || 'txt', w: largura(t, tipo, L, i), wrap: !tipo })), linhas: L, filtros: filtroTxt(), totais: !!r.soma, formato, entregar: entrega }); }
   catch (e) { console.error(e); aviso(navigator.onLine ? 'Não deu para gerar o arquivo. Tente de novo.' : 'Sem internet não dá para gerar o arquivo.', { mal: 1 }); }
   $$('[data-fmt]').forEach(x => { x.disabled = false; }); b.textContent = t;
 }
