@@ -8,7 +8,7 @@ const O = 'https://sapfiori.arcelormittal.com.br/sap/opu/odata/chrs/COW_COMMON_S
 const n1 = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z ]+/g, ' ').split(/\s+/).filter(x => x && !['DA', 'DE', 'DO', 'DAS', 'DOS', 'E'].includes(x));
 const c = credencial(3), L = limpador(c), igual = (a, b) => !!a && a.trim().toLowerCase() === (b || '').trim().toLowerCase();
 const mesmo1 = igual(c.u, process.env.FIORI_USUARIO_1), mesmo2 = igual(c.u, process.env.FIORI_USUARIO_2); console.log('usuário igual ao 1:', sn(mesmo1), '· igual ao 2:', sn(mesmo2), '· senha igual à 2:', sn(c.s && c.s === (process.env.FIORI_SENHA_2 || '').trim()));
-if (mesmo1 || c.falta.length) { console.log('parei: não entrei no Fiori'); process.exit(0); }
+if (mesmo1 || mesmo2 || c.falta.length) { console.log('parei: não entrei no Fiori'); process.exit(0); }
 const base = JSON.parse((await lerRestritoBuffer('crc-base-ativos.json')).toString('utf8'));
 const b = await chromium.launch(), cont = { login: 0, cortadas: 0, fora: 0, lista: [] }, rede = [], telas = [], lote = {}, docs = {}; let r = 'erro', quem = null, atual = '', us = '', forn = '', autor = [], nomes = [], log = {};
 const ctx = await novoContexto(b); await travaLeitura(ctx, cont); const p = await ctx.newPage();
@@ -17,7 +17,7 @@ p.on('response', async x => { const u = x.url(); if (!titular || !/\/sap\/opu\/o
   const k = [...t.matchAll(/AuthContractorSet\('(\d{8})'\)/g)].map(m => m[1]); if (k.length > autor.length) autor = [...new Set(k)]; forn ||= (t.match(/"Lifnr":"0*(\d{5,10})"/) || [])[1] || '';
   rede.push({ tela: atual, m: x.request().method(), url: L(u), st: x.status(), t: L(t).slice(0, /metadata/.test(u) && x.ok() ? 100 : 30000) }); });
 let titular = false;
-const pega = async u => ctx.request.get(u, { timeout: 60000, headers: { UsridLu: us, PernrLu: '00000000', Accept: 'application/json' } }).catch(() => null);
+const pega = async (u, tipo) => ctx.request.get(u, { timeout: 60000, headers: { UsridLu: us, PernrLu: '00000000', ...(tipo ? { Accept: tipo } : {}) } }).catch(() => null);
 const filtro = x => encodeURIComponent(`UsridLu eq '${us}' and PernrLu eq '00000000' and ProxyLu eq ''${x || ''}`);
 try {
   r = await entrar(p, c, cont); console.log('resultado:', r);
@@ -30,7 +30,7 @@ try {
         telas.push({ t, txt: txt.slice(0, 4000) }); console.log('tela', t, neg ? '· sem autorização' : rs.some(x => x.st >= 400) ? '· erro do serviço' : rs.length ? '· abriu' : '· sem resposta'); }
       console.log('operador lido:', sn(us), '· terceiros liberados:', autor.length);
       if (us && autor.length) {
-        const x = await pega(`${O}RepContractorStatusDSet?${Q}&$format=json&$select=Pernr,Ename,Ebeln,Statu,Statx,Acttx&$filter=${filtro(` and Lifnr eq '${forn}'`)}`); nomes = ((x && x.ok() ? await x.json().catch(() => null) : null)?.d?.results || []).map(({ __metadata, ...y }) => y); console.log('nomes:', new Set(nomes.map(y => y.Pernr)).size);
+        const x = await pega(`${O}RepContractorStatusDSet?${Q}&$format=json&$select=Pernr,Ename,Ebeln,Statu,Statx,Acttx&$filter=${filtro(` and Lifnr eq '${forn}'`)}`, 'application/json'); nomes = ((x && x.ok() ? await x.json().catch(() => null) : null)?.d?.results || []).map(({ __metadata, ...y }) => y); console.log('nomes:', new Set(nomes.map(y => y.Pernr)).size);
         const falta = JSON.parse((await lerRestritoBuffer('crc-base-ativos.json')).toString('utf8')).ativos, por = new Map(nomes.map(y => [y.Pernr, y.Ename])), alvos = [];
         for (const a of falta) { const pn = a.matAM[0], na = n1(a.nome), z0 = pn && por.get(pn) ? n1(por.get(pn)) : null; if (pn && (!por.has(pn) || z0[0] === na[0])) continue; for (const [k, v] of por) { const z = n1(v); if (k !== pn && z[0] === na[0] && z.length > 1 && z.slice(1).every(w => na.includes(w))) alvos.push({ id: a.id, pn: k }); } }
         for (const t of alvos.slice(0, 40)) { const y = await pega(`${O}ContractorIdPassSet(UsridLu='${encodeURIComponent(us)}',PernrLu='00000000',ProxyLu='',AttaId='${t.pn}')/$value?${Q}`), bf = y ? await y.body().catch(() => Buffer.alloc(0)) : Buffer.alloc(0); if (bf.subarray(0, 5).toString() === '%PDF-') lote[t.pn] = bf.toString('base64'); await new Promise(z => setTimeout(z, 300)); }
