@@ -24,7 +24,7 @@ function falta(f) {
 }
 const GR = { ativos: 'Ativos', entrando: 'Em admissão', saindo: 'Em saída', sairam: 'Desligados', falta: 'Falta dado' };
 /* quem está em admissão e ainda não tem cadastro aparece pela própria admissão */
-const soAdm = () => S.adm.filter(a => a.status === 'aberto' && !(a.funcionarioId && pessoa(a.funcionarioId)));
+const soAdm = () => S.adm.filter(a => a.status === 'aberto' && !(a.funcionarioId && pessoa(a.funcionarioId)) && !S.func.some(f => f.admissaoId === a.id));
 function grupo(g) {
   const L = S.func.filter(f => g === 'falta' ? est(f) !== 'sairam' && falta(f).length : g === 'ativos' ? ['ativos', 'saindo'].includes(est(f)) : est(f) === g);
   return (g === 'entrando' ? L.concat(soAdm().map(a => ({ id: 'adm:' + a.id, adm: a, nome: str(a.nome) || 'Sem nome ainda', funcao: a.funcao, area: a.area, unidade: a.unidade, ativo: false, situacao: 'Em admissão' }))) : L);
@@ -88,7 +88,7 @@ const C = {
 };
 function ficha(f) {
   if (f.adm) { const a = f.adm; return cab(f, 'ainda sem cadastro') + sec('Admissão em andamento', '', `<div class="card pad">${dl([['Aberta em', fmtD(a.abertoEm || a.criadoEm)], ['Área', [a.area, a.subarea].filter(Boolean).join(', ')], ['Unidade', a.unidade, 'Não informado']])}<a class="b p g" style="margin-top:16px" href="../admissao/?a=${encodeURIComponent(a.id)}">Abrir a admissão</a></div>`); }
-  const L = ABAS(); if (!L.some(x => x[0] === S.aba)) S.aba = 'resumo'; const a = emAdm(f) && S.adm.find(x => x.funcionarioId === f.id);
+  const L = ABAS(); if (!L.some(x => x[0] === S.aba)) S.aba = 'resumo'; const a = emAdm(f) && S.adm.find(x => x.funcionarioId === f.id || x.id === f.admissaoId);
   return cab(f) + (a && RH() ? `<a class="b p g" style="margin-top:12px" href="../admissao/?a=${encodeURIComponent(a.id)}">Abrir a admissão</a>` : '') + chips(L, 'aba', S.aba) + C[S.aba](f);
 }
 const cab = (f, sub) => `<div class="card"><div class="row" style="padding:14px 16px"><span class="ini" style="width:56px;height:56px;font-size:19px">${esc(ini(f.nome))}</span><span class="m"><h1 style="font-size:21px">${esc(f.nome)}</h1><small>${esc([f.funcao || 'Sem função', sub || (f.matricula ? 'matrícula ' + f.matricula : 'sem matrícula')].join(' · '))}</small></span>${tagEst(f)}</div></div>`;
