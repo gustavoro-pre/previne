@@ -33,6 +33,7 @@ Esses arquivos ficam só na sessão; numa sessão nova podem não existir.
   Ficha cadastral: FOR-RH-001, elaborado por Gustavo Rogel de Almeida, aprovado por Claudio José de Almeida.
 
 ## Módulos (pastas)
+- `kpi.js`: todo KPI abre a base. Ao criar um KPI novo, use `kpiAbre(kpi('Título', n), () => ['Como se chega ao número', [[nome, detalhe, valor, endereço], …]])`; a lista tem que fechar com o número. Use só os dados que a tela já leu, para não mostrar a mais do que o perfil pode ver. Em `indicadores/` o padrão é o `kpiG` (base embaixo do quadro).
 - `ferramentas/` e `treinamentos/` (mesmo app; `build.py`), `aluno/` (portal do aluno), `indicadores/` (pessoas, folha, salários, horas, contracheques),
   `alocacao/`, `documentos/` (documentação ISO, `config/modelos`), `propostas/` (técnica e comercial em .docx), `admissao/`, `crm/` (só esqueleto, não publicado).
 - `rel.js`: exportação Excel/PDF com cabeçalho padrão. `fb.js`: login e wrapper do Firestore. `index.html`: portal (avisos de de acordo, usuários).
