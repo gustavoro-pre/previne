@@ -77,7 +77,7 @@ const vt = secao('turmas', `<div id="tu-host"></div>
   <p class="note" style="margin-top:0">Treinamentos dados pela ArcelorMittal ou por terceiros, com o certificado anexado. Entram na matriz e nos alertas de vencimento.</p>
   <input id="ex-q" placeholder="Buscar participante, treinamento, entidade" autocomplete="off"><div class="chips" id="ex-ch"></div><div id="ex-list" class="list"></div>`);
 const subT = $('#sub-trein'); subT.classList.remove('sub'); subT.hidden = false; $('#tu-host').appendChild(subT);
-secao('padroes', `<div class="head"><h2>Padrões e checklists</h2><button class="btn accent" id="pd-links" type="button">Enviar para assinar</button><button class="btn ghost" id="pd-exp" type="button">Exportar situação</button><button class="btn ghost" id="pd-chk" type="button">Trazer checklists da Documentação</button><button class="btn ghost" id="pd-ficha" type="button">Ficha de presença em branco</button><button class="btn primary" id="pd-new" type="button">+ Novo padrão</button></div>
+secao('padroes', `<div class="head"><h2>Padrões e checklists</h2><button class="btn accent" id="pd-links" type="button">Enviar para assinar</button><button class="btn ghost" id="pd-exp" type="button">Exportar situação</button><button class="btn ghost" id="pd-chk" type="button">Trazer checklists da Documentação</button><button class="btn ghost" id="pd-ficha" type="button">Ficha de presença em branco</button><a class="btn primary" href="../documentos/padrao.html" id="pd-subir" style="text-decoration:none">Subir padrão</a><button class="btn ghost" id="pd-new" type="button">+ Cadastrar à mão</button></div>
   <div class="kpis k5" id="pd-kpis" style="margin-bottom:12px"></div>
   <div class="filters"><select id="pd-area"></select><input id="pd-q" placeholder="Buscar código ou título" style="width:auto;flex:1;min-width:160px;padding:7px 10px"></div>
   <div id="pd-list"></div>`);
@@ -113,7 +113,7 @@ const _aplicar = aplicarPapel;
 aplicarPapel = function () {
   _aplicar();
   const w = papelAtual() !== 'consulta';
-  ['#pd-new', '#nv-new', '#cu-new', '#ex-new', '#ar-new', '#ti-new', '#ti-mod', '#t-new', '#u-new', '#u-imp'].forEach(s => { const b = $(s); if (b) b.hidden = !w || (['#ar-new'].includes(s) && !podeT('rh', 'tst')) || (['#ti-new', '#ti-mod', '#u-new', '#u-imp'].includes(s) && !podeT('rh', 'tst')); });
+  ['#pd-new', '#pd-subir', '#nv-new', '#cu-new', '#ex-new', '#ar-new', '#ti-new', '#ti-mod', '#t-new', '#u-new', '#u-imp'].forEach(s => { const b = $(s); if (b) b.hidden = !w || (['#ar-new'].includes(s) && !podeT('rh', 'tst')) || (['#ti-new', '#ti-mod', '#u-new', '#u-imp'].includes(s) && !podeT('rh', 'tst')); });
   ['#u-qr', '#u-docs', '#t-tipos'].forEach(s => { const b = $(s); if (b) b.hidden = true; });
 };
 

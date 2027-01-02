@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Subir padrão · PREVINE</title>
+<meta name="theme-color" content="#14213d">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../icon-192.png">
+<link rel="apple-touch-icon" href="../icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../ui.css?v=1">
+<style>
+/* só desta tela; o resto vem do ui.css */
+.solta{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;width:100%;min-height:210px;padding:24px 16px;border:2px dashed #9aa5ba;border-radius:16px;background:#fff;text-align:center}.solta.on{border-color:var(--amb);background:var(--amb2)}.solta .ico{width:64px;height:64px;border-radius:18px;background:var(--amb2);color:#6b4700}.solta .ico svg{width:32px;height:32px}.solta b{font-size:20px}.solta small{color:var(--mut);font-size:15px}
+.ver{display:flex;gap:14px;align-items:flex-start;padding:16px;border-radius:var(--r);border:1px solid var(--line);background:#fff}.ver .ico{width:52px;height:52px}.ver h2{font-size:20px;line-height:1.2}.ver p{margin-top:6px}
+.ver.ok{background:var(--ok2);border-color:#b5dfc6}.ver.ok .ico{background:#fff;color:var(--ok)}.ver.warn{background:var(--amb2);border-color:#eed08a}.ver.warn .ico{background:#fff;color:var(--warn)}.ver.az{background:var(--azul2);border-color:#c3d4f0}.ver.az .ico{background:#fff}.ver.bad{background:var(--bad2);border-color:#f2b8b3}.ver.bad .ico{background:#fff;color:var(--bad)}
+.cmp th:first-child,.cmp td:first-child{color:var(--mut);font-size:14px;white-space:nowrap;padding-right:4px}.cmp td{vertical-align:top;overflow-wrap:anywhere}.cmp .dif{background:#fff8e1;font-weight:650}
+.camp textarea{min-height:76px;border:1px solid #b9c2d2;border-radius:11px;background:#fff;padding:10px 12px;font:inherit;font-weight:400;font-size:16px;width:100%;resize:vertical}.camp small{font-weight:400;color:var(--mut);font-size:14px}
+.g2{display:grid;gap:0 16px}.op{display:flex;gap:10px;align-items:center;min-height:48px;padding:0 14px;border-bottom:1px solid var(--line);font-size:16px}.op:last-child{border-bottom:0}.op input{width:24px;height:24px;flex:none;accent-color:var(--ink)}
+.bts{display:grid;gap:10px;margin-top:16px}.linha{display:flex;gap:10px;align-items:center;color:var(--mut)}.gira{width:22px;height:22px;border-radius:50%;border:3px solid #d3d9e4;border-top-color:var(--azul);animation:g 1s linear infinite;flex:none}@keyframes g{to{transform:rotate(360deg)}}
+.camin{counter-reset:p;display:grid;gap:12px;padding:0;margin:0;list-style:none}.camin li{display:flex;gap:12px;align-items:flex-start}.camin li::before{counter-increment:p;content:counter(p);flex:none;width:32px;height:32px;border-radius:50%;background:var(--azul2);color:var(--azul);font-weight:700;display:grid;place-items:center}.camin li.ok::before{content:"✓";background:var(--ok2);color:var(--ok)}
+.larg{max-width:860px;margin:0 auto}@media(min-width:700px){.g2{grid-template-columns:1fr 1fr}.bts.dois2{grid-template-columns:1fr 1fr}}
+.g2{align-items:start}
+</style>
+</head>
+<body>
+<div id="app">
+  <nav id="lado" aria-label="Menu"></nav>
+  <div>
+    <header id="topo"><span class="logo" hidden></span><button id="volta" type="button" aria-label="Voltar"></button><h1 id="tit">Subir padrão</h1><span class="conn" id="conn">Conectando…</span><button id="usermenu" hidden type="button"><b></b><span>Sair</span></button></header>
+    <main id="tela"><div class="vazio">Carregando…</div></main>
+  </div>
+</div>
+<nav id="baixo" aria-label="Menu"></nav>
+<div id="jan" hidden></div>
+<div id="aviso" role="status"><span></span><button type="button" hidden>Desfazer</button></div>
+<div id="gate"></div>
+<script src="../logo.js"></script>
+<script src="../termo.js?v=1"></script>
+<script src="../ui.js?v=1"></script>
+<script src="compara.js?v=1"></script>
+<script>
+window.__FBMODE = true; window.__MODULO = 'documentos';
+window.claude = { use: n => new Promise(r => { const go = () => window.__fbUse ? r(window.__fbUse(n)) : setTimeout(go, 50); go(); }) };
+</script>
+<script type="module" src="../fb.js"></script>
+<script src="padrao.js?v=1"></script>
+</body>
+</html>
