@@ -392,7 +392,9 @@ function renderPush() {
 }
 /* ---------- dar acesso: escolhe a pessoa do cadastro (ou, para quem é de fora, nome e e-mail) ---------- */
 let ARMA = 0; /* botão esperando a confirmação: a lista não é redesenhada nesse meio tempo */
-const armar = (b, t) => { b.textContent = t; clearTimeout(ARMA); ARMA = setTimeout(() => { ARMA = 0; renderUsers(); }, 8000); return true; }, desarmar = () => { clearTimeout(ARMA); ARMA = 0; };
+const armar = (b, t) => { b.textContent = t; clearTimeout(ARMA); ARMA = setTimeout(() => { ARMA = 0; redesenhar(); }, 8000); return true; }, desarmar = () => { clearTimeout(ARMA); ARMA = 0; };
+/* quando os dados mudam sozinhos: não apaga o que está sendo preenchido nem a confirmação */
+const redesenhar = () => { if (!QUEM.f && !QUEM.fora && !ARMA) renderUsers(); };
 let QUEM = {}, FUNCS = null, PROV = null; /* PROV: senha provisória, aparece uma vez, só nesta tela, e não fica guardada */
 const nrm = v => str(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
 const cpfMeio = c => /^\d{11}$/.test(str(c)) ? '***.' + str(c).slice(3, 6) + '.' + str(c).slice(6, 9) + '-**' : '';
@@ -475,11 +477,11 @@ function renderUsers() {
   db.doc('config/empresa').onSnapshot(s => { const e = s.exists ? s.data() : {}; if (e.nome) $('#p-emp').textContent = e.nome;
     if (/^data:image\/(png|jpeg);base64,/.test(str(e.logo))) { const l = $('header .logo'); l.classList.add('img'); l.innerHTML = `<img src="${e.logo}" alt="Logo">`; } }, () => {});
   db.collection('funcionarios').limit(1).get().then(() => { const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; }, () => {});
-  db.collection('areas').onSnapshot(q => { AREAS = q.docs.map(x => Object.assign({ id: x.id }, x.data())).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')); renderUsers(); }, () => {});
+  db.collection('areas').onSnapshot(q => { AREAS = q.docs.map(x => Object.assign({ id: x.id }, x.data())).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')); redesenhar(); }, () => {});
   /* quem é do almoxarifado começa no balcão; em Menu → Todas as áreas do app, volta para cá (?areas=1) */
   if ((window.__FB || {}).papelGeral === 'almox' && !GRP && !/[?&]areas=1/.test(location.search)) return location.replace('balcao/');
   renderMods(); renderUsers(); renderPush(); pedirTermo(db);
-  window.addEventListener('fb-users', () => { if (!QUEM.f && !QUEM.fora && !ARMA) renderUsers(); }); /* não apaga o que está sendo preenchido */
+  window.addEventListener('fb-users', redesenhar);
   /* aviso de de acordo pendente: certificados em que o usuário é instrutor, RT ou TST e ainda não deu o de acordo */
   const F = window.__FB || {};
   if (temModulo(F.perfil, 'treinamentos')) db.collection('treinamentos').where('termino', '>=', new Date(Date.now() - 180 * 864e5).toISOString().slice(0, 10)).onSnapshot(q => { // só os recentes: o de acordo é dado logo após o curso
