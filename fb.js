@@ -198,7 +198,11 @@ async function gunzipJson(partes) {
 /* quem não trabalha com a ficha das pessoas recebe só a lista de nomes, funções e áreas (lista/pessoas, gravada pelo robô de madrugada). Mesma conta das regras do banco */
 const soNomes = d => !!d && ['superv', 'nenhum'].includes(d.papel) && !['treinamentos', 'alocacao', 'admissao', 'indicadores', 'pastas'].some(m => !['', 'nenhum', undefined].includes((d.modulos || {})[m]));
 const usaNomes = () => soNomes((window.__FB || {}).perfil);
-const nomes = () => tempo(getDocFromServer(doc(fs, 'lista/pessoas')), 8000).catch(() => getDocFromCache(doc(fs, 'lista/pessoas'))).then(s => (s.exists() && s.data().L || []).map(x => Object.assign({ ativo: true }, x)), e => { throw mapErr(e); });
+/* com duas abas abertas, uma delas pode ficar uns segundos sem o banco: tenta de novo antes de dizer que não achou */
+const nomes = async () => { const r = doc(fs, 'lista/pessoas'); let er = { code: 'unavailable' };
+  for (let n = 0; n < 4; n++) { if (n) await new Promise(k => setTimeout(k, 1200));
+    for (const ler of navigator.onLine ? [() => tempo(getDocFromServer(r), 6000), () => getDocFromCache(r)] : [() => getDocFromCache(r)]) try { const s = await ler(); if (s.exists()) return (s.data().L || []).map(x => Object.assign({ ativo: true }, x)); } catch (e) { er = e; if (e && e.code === 'permission-denied') throw mapErr(e); } }
+  throw mapErr(er); };
 /* cached(col, next, err): entrega a lista completa (objetos com id) e chama next de novo a cada mudança. Devolve função para parar. */
 function cached(col, next0, err, opts) {
   const next = (L, i) => next0(semTeste(col, L), i);
