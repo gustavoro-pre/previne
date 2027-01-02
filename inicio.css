@@ -1,0 +1,18 @@
+/* Início e menu (inicio.js), por cima de ui.css */
+.avis{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.avis .m{flex:1 1 200px}#avisos .avis:not([hidden]){margin-bottom:16px}
+.push{margin-top:20px;font-size:14px;color:var(--mut)}
+/* peças do termo e dos avisos, que o index.html desenha com os nomes de classe antigos */
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 18px;border-radius:12px;border:1px solid #c6cddb;background:#fff;font-weight:650;color:var(--ink)}.btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}.btn:disabled{opacity:.6}
+.note{font-size:14px;color:var(--mut)}
+.modal{position:fixed;inset:0;z-index:45;background:rgba(10,16,30,.55);display:flex;align-items:center;justify-content:center;padding:12px}.sheet{background:#fff;border-radius:18px;width:100%;max-width:640px;max-height:94vh;overflow:auto;padding:18px 16px}
+.sheet input:not([type=checkbox]){min-height:50px;border:1px solid #b9c2d2;border-radius:11px;padding:0 12px;font-size:16px}
+#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:60;background:var(--ink);color:#fff;border-radius:14px;padding:14px 18px;opacity:0;pointer-events:none;max-width:92vw;transition:opacity .2s}#toast.show{opacity:1}#toast.bad{background:var(--bad)}
+.acoes.dois2{grid-template-columns:repeat(2,minmax(0,1fr))}.rec{display:flex;flex-wrap:wrap;gap:8px}.b.s{min-height:44px}
+.row.pr{text-decoration:none;color:inherit}.row.pr .b.s{flex:none}button.row.pr{cursor:pointer}
+.nums.areas{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.nums button{min-height:76px}
+.area{scroll-margin-top:72px}
+@media(max-width:699px){.row.pr .ico{display:none}}
+@media(min-width:700px){#toast{bottom:28px}.mcol{columns:2;column-gap:20px;margin-top:22px}.mcol .area{break-inside:avoid;margin:0;padding-bottom:22px}.mcol .area h2{margin-top:0}}
+@media(min-width:1100px){.row.pr .ico{display:grid}}
+.sheet canvas{border:0}
+.nota a{display:inline-block;min-height:44px;padding:10px 0}

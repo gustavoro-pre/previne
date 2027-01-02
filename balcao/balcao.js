@@ -3,7 +3,7 @@
    A mais, só campos novos: entregas.baixa (quanto saiu do estoque) e epis.cont (última contagem por estoque).
    Desfazer não apaga: marca a entrega com teste: true, o marcador que todas as telas, relatórios e lembretes já deixam de fora, mais desfeita, quando e por quem. */
 (() => {
-const { $, $$, esc, str, norm, num, hoje, maisDias, diaLocal, dias, fmtD, hora, pl, ic, ini, tag, busca, chips, sec, vazio, aviso, erro, abrir, fechar, quadro, camera, menus } = window.UI;
+const { $, $$, esc, str, norm, num, hoje, maisDias, diaLocal, dias, fmtD, hora, pl, ic, ini, tag, busca, chips, sec, vazio, aviso, erro, abrir, fechar, quadro, camera, menus } = window.UI, EPI = window.PEND.EPI;
 const MOT = { inicial: 'Entrega inicial', desgaste: 'Desgaste normal', validade: 'Fim da vida útil', higiene: 'Higienização', dano: 'Dano em serviço', tamanho: 'Tamanho inadequado', mau_uso: 'Mau uso', perda: 'Perda ou extravio' };
 const TERMO = n => `Declaro que recebi ${n ? '(' + n + ') ' : ''}gratuitamente os EPIs listados acima, em perfeito estado, e que fui orientado sobre seu uso correto, guarda, conservação e higienização, conforme a NR-6. Comprometo-me a usá-los apenas para a finalidade a que se destinam e a comunicar qualquer alteração que os torne impróprios para uso.`;
 const TERMO_FERR = n => `Declaro que recebi ${n ? '(' + n + ') ' : ''}as ferramentas listadas acima em perfeito estado de conservação e funcionamento, comprometendo-me a utilizá-las somente para o serviço, zelar pela sua guarda e devolvê-las ao almoxarifado no prazo combinado ou quando solicitado. Estou ciente de que perda ou dano por mau uso deverá ser comunicado imediatamente.`;
@@ -19,22 +19,16 @@ const novato = f => emAdm(f) || (!!f.admissao && dias(f.admissao) <= 30);
 const kitFuncs = k => [k.funcao].concat(Array.isArray(k.funcoesAlt) ? k.funcoesAlt : []).map(norm).filter(Boolean);
 const kitsDe = f => S.kits.filter(k => !k.adicional && norm(f.funcao) && kitFuncs(k).includes(norm(f.funcao))).concat(S.kits.filter(k => k.adicional && f[k.adicional]));
 function lista(f) { const m = new Map(); kitsDe(f).forEach(k => (Array.isArray(k.epis) ? k.epis : []).forEach(x => { if (x && x.epiId && !m.has(x.epiId) && epi(x.epiId)) m.set(x.epiId, num(x.qtd) || 1); })); return m; }
-const semLista = f => !kitsDe(f).some(k => !k.adicional && (k.epis || []).length);
+const semLista = f => EPI.semLista(f, S.kits);
 let _u = null; const ultimas = () => { if (_u) return _u; _u = {}; S.ent.forEach(e => { if (str(e.id).startsWith('hist_')) return; const k = _u[e.funcionarioId] || (_u[e.funcionarioId] = {}); if (!k[e.epiId] || str(k[e.epiId].data) < str(e.data)) k[e.epiId] = e; }); return _u; };
 const vencida = u => !!u && !!str(u.proximaTroca) && u.proximaTroca < hoje();
 const trocar = f => { const u = ultimas()[f.id] || {}; return Object.values(u).filter(e => vencida(e) && epi(e.epiId)).map(e => e.epiId); };
-/* validade do CA: a base do Ministério do Trabalho (ca.json) corrige o cadastro na hora, sem gravar; se o cadastro foi conferido depois do arquivo, ele vale */
-const caKey = c => str(c).replace(/\D/g, '').replace(/^0+/, '');
-function caDe(p) {
-  const c = { v: str(p.validadeCA), s: str(p.caSituacao) }, r = S.ca && S.ca.ca[caKey(p.ca)]; if (!r || p.semCA) return c; const b = { v: str(r[0]), s: str(r[1]) };
-  if (b.s && !/^(V[ÁA]LIDO|VENCIDO)$/i.test(b.s.trim())) return b; const conf = str(p.caConferidoEm || p.criadoEm).slice(0, 10);
-  return c.v && b.v && c.v > b.v && conf > str(S.ca.dataArquivo) ? { v: c.v, s: 'VÁLIDO' } : { v: b.v || c.v, s: b.s || c.s };
-}
-function caSt(p) { if (p.semCA) return 'semca'; const c = caDe(p); if (c.s && !/^V[ÁA]LIDO/i.test(c.s)) return 'vencido'; if (!caKey(p.ca)) return 'falta'; if (!c.v) return 'sem'; return c.v < hoje() ? 'vencido' : c.v <= maisDias(60) ? 'vence' : 'ok'; }
+/* validade do CA, mínimo, atraso e assinatura que falta: a mesma conta do Início, em pendencias.js */
+const caDe = p => EPI.caDe(p, S.ca), caSt = p => EPI.caSt(p, S.ca);
 const caTxt = p => { const s = caSt(p); return s === 'semca' ? 'Não exige CA' : s === 'falta' ? 'Falta o número do CA' : 'CA ' + esc(p.ca) + (s === 'vencido' ? ' vencido' : s === 'vence' ? ', vence em ' + fmtD(caDe(p).v) : ''); };
-const saldo = (p, id) => id ? num((p.saldos || {})[id]) : num(p.estoque), total = p => num(p.estoque) + Object.values(p.saldos || {}).reduce((a, v) => a + num(v), 0);
+const saldo = (p, id) => id ? num((p.saldos || {})[id]) : num(p.estoque), total = EPI.total;
 const estNome = id => id ? str((S.est.find(e => e.id === id) || {}).nome) || 'Estoque removido' : 'Estoque geral';
-const baixos = () => S.epis.filter(p => num(p.estoqueMin) > 0 && total(p) < num(p.estoqueMin));
+const baixos = () => EPI.baixos(S.epis);
 const regra = id => (S.regras.epi || {})[id] || {}, liberado = (p, f) => { const L = regra(p.id).funcoes; return !Array.isArray(L) || !L.length || L.some(x => norm(x) === norm(f.funcao)); };
 const pedeAut = (p, f) => !!regra(p.id).aut || !liberado(p, f), decisao = id => S.dec.find(d => d.id === id);
 const autOk = (f, p) => { const us = new Set(S.ent.map(e => e.autorizacaoId).filter(Boolean)); return S.sol.find(s => s.kind !== 'ferramenta' && s.funcionarioId === f.id && s.epiId === p.id && (decisao(s.id) || {}).status === 'aprovada' && !us.has(s.id)); };
@@ -44,14 +38,9 @@ const tamDe = (p, f) => { const k = tipoTam(p); return !k || k === 'luva' ? '' :
 const acesso = f => { const U = window.__FB && window.__FB.users ? window.__FB.users() : {}; return Object.values(U).find(u => (u.papel === 'funcionario' || u.aluno === true) && u.funcionarioId === f.id && u.ativo !== false) || null; };
 const tel = f => { const t = str(f && (f.telefone || f.celular || f.fone)).replace(/\D/g, ''); return t.length >= 10 ? (t.length <= 11 ? '55' + t : t) : ''; };
 const posse = fid => S.caut.filter(c => c.status === 'aberta' && c.funcionarioId === fid).reduce((a, c) => a + (c.itens || []).filter(i => i && !i.devolvido && !i.devolvidoEm).length, 0);
-const atrasadas = () => S.caut.filter(c => c.status === 'aberta' && str(c.previsaoDevolucao) && str(c.previsaoDevolucao) < hoje());
+const atrasadas = () => EPI.atrasadas(S.caut);
 const entHoje = () => { const M = new Map(); S.ent.filter(e => diaLocal(e.data) === hoje() && !str(e.id).startsWith('hist_')).forEach(e => { const g = M.get(e.numero) || { n: e.numero, data: e.data, fid: e.funcionarioId, nome: e.funcionarioNome, L: [] }; g.L.push(e); M.set(e.numero, g); }); return [...M.values()].sort((a, b) => str(b.data).localeCompare(str(a.data))); };
-function faltaAss() {
-  const M = new Map(), por = (e, k, q) => { if (e.assinStatus !== 'pendente') return; const g = M.get(e.funcionarioId) || { fid: e.funcionarioId, epi: [], caut: [], desde: str(q) }; g[k].push(e); if (str(q) < g.desde) g.desde = str(q); M.set(e.funcionarioId, g); };
-  S.ent.forEach(e => por(e, 'epi', e.data)); S.caut.forEach(c => por(c, 'caut', c.retiradaEm));
-  return [...M.values()].map(g => { const a = g.epi[0] || g.caut[0], f = pessoa(g.fid); return Object.assign(g, { f, nome: str(f && f.nome || a.funcionarioNome), dias: Math.max(0, dias(g.desde)) }); }).sort((a, b) => a.desde.localeCompare(b.desde) || a.nome.localeCompare(b.nome, 'pt'));
-}
-const funSemLista = () => { const M = new Map(); S.func.filter(f => f.ativo !== false && semLista(f)).forEach(f => { const k = str(f.funcao).trim() || 'Sem função no cadastro'; M.set(k, (M.get(k) || 0) + 1); }); return [...M].sort((a, b) => b[1] - a[1]); };
+const faltaAss = () => EPI.faltaAss(S.ent, S.caut, S.func), funSemLista = () => EPI.funSemLista(S.func, S.kits);
 const ha = n => n <= 0 ? 'hoje' : n === 1 ? 'ontem' : 'há ' + n + ' dias';
 
 /* ---------- pendências ---------- */
@@ -93,7 +82,7 @@ const T = {
       <div class="nums" style="margin-top:10px"><button type="button" data-v="hoje"><b>${H.length}</b>${H.length === 1 ? 'entrega hoje' : 'entregas hoje'}</button><button type="button" data-v="entregar" class="${tv ? 'bad' : ''}"><b>${tv}</b>${tv === 1 ? 'pessoa com troca vencida' : 'pessoas com troca vencida'}</button><button type="button" data-v="estoque" data-fil="baixo" class="${baixos().length ? 'bad' : ''}"><b>${baixos().length}</b>${baixos().length === 1 ? 'item no fim' : 'itens no fim'}</button></div>`)}</div>`; },
     res: () => { $('#resto').hidden = !!S.q.trim(); return S.q.trim() ? resP(S.q) : ''; } },
   entregar: { tit: () => S.e && S.e.passo === 4 ? 'Entrega registrada' : 'Entregar EPI', volta: () => S.e && S.e.passo < 4, html() { return S.e ? [null, null, passo2, passo3, passo4][S.e.passo]() : passo1(); }, res: () => S.e ? resItens() : S.q.trim() ? resP(S.q) : resTroca() },
-  pend: { tit: () => 'Pendências', html() { const P = pends(); return `<div class="card">${P.map(linhaPend).join('') || vazio('Tudo em dia.')}</div>`; } },
+  pend: { tit: () => pode('almox') ? 'Pendências' : 'Pendências de EPI', html() { const P = pends(); return `${pode('almox') ? '' : `<p class="nota" style="margin:0 0 12px">Aqui é só EPI e ferramenta. <a href="../#pend" style="display:inline-block;padding:10px 0;min-height:44px">Ver todas as suas pendências</a></p>`}<div class="card">${P.map(linhaPend).join('') || vazio('Tudo em dia.')}</div>`; } },
   hoje: { tit: () => 'Entregas de hoje', volta: () => 1, html() { const H = entHoje(); return `<div class="card">${H.map(g => `<div class="row larg"><span class="ini">${esc(ini(g.nome))}</span><span class="m"><b>${esc(g.nome)}</b><small>${hora(g.data)} · ${g.L.map(e => num(e.qtd) + ' ' + esc(e.epiNome)).join(', ')}</small></span>${g.L.some(e => e.assinStatus === 'pendente') ? tag('Falta assinar', 'warn') : ''}${podeDesfazer(g.L) ? `<button class="b s" type="button" data-desfaz="${esc(g.n)}">Desfazer</button>` : ''}</div>`).join('') || vazio('Nenhuma entrega hoje.')}</div><p class="nota">Dá para desfazer no mesmo dia. O registro fica guardado como desfeito, com quem desfez e a hora.</p>`; } },
   estoque: { tit: () => 'Estoque', html() { const n = { baixo: baixos().length, semca: S.epis.filter(p => caSt(p) === 'falta').length, ca: S.epis.filter(p => ['vencido', 'vence'].includes(caSt(p))).length };
     return `<div style="display:flex;gap:10px;flex-wrap:wrap"><div style="flex:1 1 260px">${busca('Nome do item ou CA', 'q', { qr: 1, v: S.q })}</div><button class="b p" type="button" style="min-height:56px;flex:1 0 auto" data-v="contar">Contar estoque</button></div>
@@ -238,7 +227,7 @@ let larg = innerWidth; addEventListener('resize', () => { if ((larg < 700) !== (
 (async () => {
   $('#volta').innerHTML = ic('vt'); db = await window.claude.use('db'); const F = window.__FB; S.papel = F.papel; S.uid = F.uid;
   if (!pode(...ENTREGA)) { $('#tit').textContent = 'Balcão de EPI'; $('#tela').innerHTML = `<div class="card pad"><p>O seu perfil não entrega EPI.</p><a class="b p" style="margin-top:12px" href="../?areas=1">Ver as minhas áreas</a></div>`; return; }
-  const h = location.hash.slice(1); S.v = T[h] ? h : 'inicio'; let t = 0; const sched = () => { clearTimeout(t); t = setTimeout(pinta, 120); };
+  const h = location.hash.slice(1), vf = new URLSearchParams(location.search).get('ver'); S.v = T[h] ? h : 'inicio'; if (vf && S.v === 'estoque') { S.f = vf; history.replaceState(null, '', location.pathname + '#estoque'); } let t = 0; const sched = () => { clearTimeout(t); t = setTimeout(pinta, 120); };
   const vivo = i => { if (!i.pronto || i.fromCache) return; const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; };
   [['func', 'funcionarios'], ['epis', 'epis'], ['kits', 'kits'], ['ent', 'entregas'], ['caut', 'cautelas']].forEach(([k, c]) => db.cached(c, (L, i) => { S[k] = L.filter(x => x.teste !== true); S.ok[k] = true; vivo(i); sched(); }, e => { S.ok[k] = true; const x = $('#conn'); x.textContent = 'Erro de conexão'; x.className = 'conn err'; console.error(e); sched(); }));
   const col = (k, c) => db.collection(c).onSnapshot(s => { S[k] = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); if (k === 'est' && S.estq == null) { let v = null; try { v = localStorage.getItem('estEntrega'); } catch (e) {} const me = (F.users() || {})[F.uid] || {}; v = me.estoqueId || v || ''; S.estq = !v || S.est.some(e => e.id === v) ? v : ''; } sched(); }, e => console.warn(e));
