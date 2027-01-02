@@ -86,5 +86,41 @@
   /* mudanças de salário ou de cargo de uma pessoa, mês a mês */
   function mudancas(L) { const S = L.filter(x => salario(x) > 0).sort((a, b) => str(a.comp).localeCompare(str(b.comp))), o = []; S.forEach((x, i) => { const a = S[i - 1]; if (a && (Math.abs(salario(x) - salario(a)) >= 1 || norm(x.cargo) !== norm(a.cargo))) o.push({ comp: x.comp, de: salario(a), para: salario(x), cargoDe: str(a.cargo), cargo: str(x.cargo) }); }); return o; }
 
-  window.CONTAS = { str, num, norm, hoje, dia, mes, mais, entre, fimMes, ateMes, meses, soma, mediana, vinculo, quadro, ativoEm, ativos, entradas, saidas, turnover, casa, vaga, PRAZO_MOB, integrado, diasMob, experiencias, obrigatorios, apto, padroes, META, auditor, auditorias, naFolha, salario, encargos, beneficios, heH, heV, mudancas };
+  /* ---------- medição: horas da roleta (ou do ponto) x horas medidas, a mesma conta da tela Medição (alocacao/med.js).
+     Só entram os dias até o último medido que o app conhece (ate): o que veio depois ainda não foi importado, e não é falta de medição ---------- */
+  const ultMed = docs => { let u = ''; docs.forEach(d => Object.entries(d.dias || {}).forEach(([dd, x]) => { if (x && num((x.med || {}).h) && d.mes + '-' + dd > u) u = d.mes + '-' + dd; })); return u; };
+  function medicao(docs, pessoa, ate) {
+    const o = { ht: 0, hm: 0, falta: 0, val: 0, dias: 0, rep: 0, ult: '', P: {}, A: {} };
+    docs.forEach(d => { const f = pessoa(d), a = (f && str(f.area)) || 'Sem área', k = f ? f.id : 'pn' + d.pn, p = o.P[k] = o.P[k] || { f, nome: f ? f.nome : d.nome, ht: 0, hm: 0, falta: 0, val: 0, dias: 0 }, ar = o.A[a] = o.A[a] || { ht: 0, hm: 0, falta: 0, val: 0, dias: 0 };
+      Object.entries(d.dias || {}).forEach(([dd, x]) => { if (!x || (ate && d.mes + '-' + dd > ate)) return; const t = num((x.rol || {}).h) || num((x.pto || {}).h), pres = !!t || !!(x.rol && x.rol.e), m = num((x.med || {}).h), v = num((x.med || {}).val), fa = pres ? Math.max(0, t - m) : 0, nd = pres && !m ? 1 : 0; [o, p, ar].forEach(y => { y.ht += t; y.hm += m; y.falta += fa; y.val += v; y.dias += nd; }); o.rep += num((x.med || {}).nRep); if (m && d.mes + '-' + dd > o.ult) o.ult = d.mes + '-' + dd; }); });
+    return o;
+  }
+
+  /* ---------- pedidos e boletins ---------- */
+  const valBm = (p, b) => num(b.valor) || (num(b.pct) && num(p.valor) ? num(p.valor) * num(b.pct) / 100 : 0);
+  const boletins = L => L.flatMap(p => (p.bms || []).map(b => ({ p, b, v: valBm(p, b), desde: dia(b.deAcordoEm || b.enviadoEm) || (b.comp ? fimMes(mes(b.comp)) : '') })));
+  const saldo = p => Math.max(0, num(p.valor) - soma(p.bms || [], b => valBm(p, b)));
+
+  /* ---------- EPI e ferramentas ---------- */
+  const atual = e => !str(e.id).startsWith('hist_') && e.status !== 'cancelada', valEnt = e => num(e.custo) * (num(e.qtd) || 1), evitavel = e => e.motivo === 'mau_uso' || e.motivo === 'perda';
+  const kitDe = (f, kits) => new Set(kits.filter(k => (!k.adicional && norm(f.funcao) && [k.funcao].concat(k.funcoesAlt || []).map(norm).includes(norm(f.funcao))) || (k.adicional && f[k.adicional])).flatMap(k => (k.epis || []).map(x => x.epiId)));
+  /* kit de cada um: o que nunca recebeu e o que passou da data de troca. tem = a função dele tem kit cadastrado */
+  function kitDia(P, kits, epis, ent) {
+    const U = {}, N = {}, h = hoje(); epis.forEach(e => { N[e.id] = e.nome; }); ent.filter(atual).forEach(e => { const k = U[e.funcionarioId] = U[e.funcionarioId] || {}; if (!k[e.epiId] || str(k[e.epiId].data) < str(e.data)) k[e.epiId] = e; });
+    return P.map(f => { const u = U[f.id] || {}, K = [...kitDe(f, kits)].filter(id => N[id]), nunca = K.filter(id => !u[id]).map(id => N[id]), venc = Object.values(u).filter(e => str(e.proximaTroca) && dia(e.proximaTroca) < h).map(e => str(e.epiNome)); return { f, tem: K.length > 0, nunca, venc, ok: !nunca.length && !venc.length }; });
+  }
+  const caSit = p => { if (p.semCA) return 'semca'; if (p.caSituacao && !/^V[ÁA]LIDO/i.test(str(p.caSituacao))) return 'vencido'; const v = dia(p.validadeCA); return !v ? 'sem' : v < hoje() ? 'vencido' : v <= mais(hoje(), 60) ? 'vence' : 'ok'; };
+  const fora = caut => caut.filter(c => c.status === 'aberta').flatMap(c => (c.itens || []).filter(i => i && !i.devolvido && !i.devolvidoEm).map(i => ({ c, i, dias: c.previsaoDevolucao ? entre(c.previsaoDevolucao, hoje()) : 0 })));
+  const perdas = caut => caut.flatMap(c => (c.itens || []).filter(i => i.devolvido && ['mau_uso', 'danificado', 'extraviado'].includes(i.estadoDevolucao)).map(i => ({ c, i, data: dia(i.devolvidaEm) })));
+
+  /* ---------- frota: a mesma conta e o mesmo plano de preventivas da tela Frota (frota/manut.js) ---------- */
+  const daFrota = a => a.status === 'auto' || a.status === 'classificado', manOk = m => m.status !== 'pendente' && m.placa, gasto = a => num(a.valor) || num(a.valorComb);
+  function rodado(ab, placa, M) { let ant = null, t = 0; ab.filter(a => daFrota(a) && a.placa === placa && num(a.km)).sort((a, b) => str(a.data).localeCompare(str(b.data)) || num(a.km) - num(b.km)).forEach(a => { if (ant && num(a.km) > ant && M.includes(mes(a.data))) t += num(a.km) - ant; ant = num(a.km); }); return t; }
+  const PLANO = { pes: [['Óleo do motor', 15e3, 6], ['Filtro de óleo', 15e3, 6], ['Filtro de combustível', 15e3, 6], ['Filtro de ar', 3e4, 12], ['Filtro do Arla', 8e4, 24], ['Óleo do câmbio', 8e4, 24], ['Óleo do diferencial', 8e4, 24], ['Lubrificação (graxa)', 5e3, 1], ['Freios', 2e4, 6]], lev: [['Óleo do motor', 1e4, 12], ['Filtro de óleo', 1e4, 12], ['Filtro de ar', 2e4, 24], ['Filtro de combustível', 2e4, 24], ['Filtro de cabine', 15e3, 12], ['Correia', 6e4, 48], ['Freios', 2e4, 12]] };
+  function preventivas(v, ab, man) {
+    const L = man.filter(m => manOk(m) && m.placa === v.id), km = Math.max(0, ...ab.filter(a => a.placa === v.id).map(a => num(a.km)), ...L.map(m => num(m.km))), pl = Array.isArray(v.plano) && v.plano.length ? v.plano : PLANO[/Ônibus|Caminhão/.test(str(v.tipo)) || /Diesel/.test(str(v.combustivel)) ? 'pes' : 'lev'].map(x => ({ item: x[0], km: x[1], meses: x[2] }));
+    return pl.map(x => { const u = L.filter(m => (m.itens || []).some(i => i.cat === x.item)).sort((a, b) => str(b.data).localeCompare(str(a.data)))[0]; if (!u) return { v, item: x.item, st: 'sem' }; const fk = num(x.km) && num(u.km) && km ? num(u.km) + num(x.km) - km : null, dt = new Date(dia(u.data) + 'T12:00:00Z'); dt.setUTCMonth(dt.getUTCMonth() + num(x.meses)); const fd = num(x.meses) ? entre(hoje(), dt.toISOString()) : null; return { v, item: x.item, ult: u, fk, fd, st: (fk != null && fk <= 0) || (fd != null && fd <= 0) ? 'venc' : 'ok' }; });
+  }
+
+  window.CONTAS = { ultMed, medicao, valBm, boletins, saldo, atual, valEnt, evitavel, kitDia, caSit, fora, perdas, daFrota, manOk, gasto, rodado, preventivas, str, num, norm, hoje, dia, mes, mais, entre, fimMes, ateMes, meses, soma, mediana, vinculo, quadro, ativoEm, ativos, entradas, saidas, turnover, casa, vaga, PRAZO_MOB, integrado, diasMob, experiencias, obrigatorios, apto, padroes, META, auditor, auditorias, naFolha, salario, encargos, beneficios, heH, heV, mudancas };
 })();

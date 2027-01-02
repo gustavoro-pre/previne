@@ -363,6 +363,7 @@ window.claude = { use: n => new Promise(r => { const go = () => window.__fbUse ?
 </script>
 <script type="module" src="../fb.js"></script>
 <script src="../rel.js?v=4" defer></script>
+<script src="../kpi.js?v=1"></script>
 <script>
 "use strict";
 const MODO = window.__MODULO || 'ferramentas'; /* ferramentas | treinamentos: o mesmo app atende os dois módulos */
@@ -649,9 +650,9 @@ function renderPainel() {
   const tv = trocasVencidas();
   const ca = S.epis.filter(p => ['vencido', 'vence'].includes(caState(p))).sort((a, b) => str(a.validadeCA).localeCompare(str(b.validadeCA)));
   const est = S.epis.filter(p => num(p.estoqueMin) > 0 && num(p.estoque) < num(p.estoqueMin));
-  $('#kpis').innerHTML = kpi('Ferramentas', F.length, '', brl0(valor) + ' em patrimônio') + kpi('Emprestadas', F.filter(f => f.status === 'emprestada').length, 'info') +
-    kpi('Itens em atraso', lateItens, lateItens ? 'bad' : '') + kpi('Trocas de EPI vencidas', tv.length, tv.length ? 'bad' : '') +
-    kpi('CA vencido / vencendo', ca.length, ca.length ? 'warn' : '') + kpi('EPI abaixo do mínimo', est.length, est.length ? 'warn' : '');
+  $('#kpis').innerHTML = kpiAbre(kpi('Ferramentas', F.length, '', brl0(valor) + ' em patrimônio'), () => ['Todas as cadastradas, menos as baixadas. O patrimônio não soma as extraviadas.', F.map(f => [kpiAbre.j(f.codigo, f.descricao), kpiAbre.j(f.categoria, f.marca), brl(num(f.valor))])]) + kpiAbre(kpi('Emprestadas', F.filter(f => f.status === 'emprestada').length, 'info'), () => ['Ferramentas em cautela agora.', F.filter(f => f.status === 'emprestada').map(f => { const c = abertas().find(c => pend(c).some(i => i.ferramentaId === f.id)); return [kpiAbre.j(f.codigo, f.descricao), c ? 'Com ' + str(c.funcionarioNome) : '', c ? 'Até ' + fmtD(c.previsaoDevolucao) : '']; })]) +
+    kpiAbre(kpi('Itens em atraso', lateItens, lateItens ? 'bad' : ''), () => ['Itens de cautelas com a data de devolução vencida.', late.flatMap(c => pend(c).map(i => [kpiAbre.j(i.codigo, i.descricao), 'Com ' + str(c.funcionarioNome), 'Era ' + fmtD(c.previsaoDevolucao)]))]) + kpiAbre(kpi('Trocas de EPI vencidas', tv.length, tv.length ? 'bad' : ''), () => ['Última entrega de cada EPI com a data de troca já passada.', tv.map(x => kpiAbre.p(x.f, 'Era ' + fmtD(x.e.proximaTroca), x.e.epiNome))]) +
+    kpiAbre(kpi('CA vencido / vencendo', ca.length, ca.length ? 'warn' : ''), () => ['EPIs com CA vencido ou que vence nos próximos 60 dias.', ca.map(p => [p.nome, 'CA ' + (p.ca || '—'), (caState(p) === 'vencido' ? 'Vencido ' : 'Vence ') + fmtD(p.validadeCA)])]) + kpiAbre(kpi('EPI abaixo do mínimo', est.length, est.length ? 'warn' : ''), () => ['EPIs com estoque menor que o mínimo do cadastro.', est.map(p => [p.nome, 'CA ' + (p.ca || '—'), num(p.estoque) + ' de ' + num(p.estoqueMin)])]);
   $('#onb').innerHTML = (allReady() && (!S.ferr.length || !S.func.length)) ? `<div class="card onb"><b>Primeiros passos</b>
     <p>Cadastre ferramentas, EPIs e funcionários (dá para colar do Excel) e monte os kits por função.</p>
     <button class="btn accent" data-go="cadastros" data-sub="ferramentas">Cadastrar</button></div>` : '';
@@ -2016,9 +2017,9 @@ function renderRel() {
   const comKit = funcs.filter(f => kitEpisF(f).size);
   const naoConf = new Set(tv.map(x => x.f.id).concat(ki.map(x => x.f.id)));
   const conf = comKit.length ? Math.round(100 * comKit.filter(f => !naoConf.has(f.id)).length / comKit.length) : 100;
-  $('#rp-kpis').innerHTML = kpi('Gasto com EPI', brl0(gasto), '', ents.length + ' entregas') + kpi('Por mau uso ou perda', brl0(gEvit), gEvit ? 'bad' : '', gasto ? Math.round(100 * gEvit / gasto) + '% do gasto' : '') +
-    kpi('Perdas de ferramentas', brl0(perdaF), perdaF ? 'bad' : '', ocs.filter(o => o.tipo !== 'desgaste').length + ' ocorrências') + kpi('Gasto EPI por pessoa/mês', brl0(funcs.length ? gasto / funcs.length / Math.max(1, (cut ? num(RP.per) : Math.max(30, daysBetween(ents.reduce((m, e) => !m || e.data < m ? e.data : m, ''), todayStr()))) / 30.4) : 0), '', funcs.length + ' funcionários') +
-    kpi('Conformidade NR-6', conf + '%', conf >= 95 ? 'ok' : conf >= 80 ? 'warn' : 'bad', 'kit em dia');
+  $('#rp-kpis').innerHTML = kpiAbre(kpi('Gasto com EPI', brl0(gasto), '', ents.length + ' entregas'), () => ['Custo × quantidade de cada entrega do período e do filtro.', ents.filter(val).sort((a, b) => val(b) - val(a)).map(e => kpiAbre.p({ id: e.funcionarioId, nome: e.funcionarioNome }, brl(val(e)), kpiAbre.j(e.epiNome, MOT[e.motivo], fmtD(e.data))))]) + kpiAbre(kpi('Por mau uso ou perda', brl0(gEvit), gEvit ? 'bad' : '', gasto ? Math.round(100 * gEvit / gasto) + '% do gasto' : ''), () => ['Entregas do período com motivo mau uso ou perda.', evit.slice().sort((a, b) => val(b) - val(a)).map(e => kpiAbre.p({ id: e.funcionarioId, nome: e.funcionarioNome }, brl(val(e)), kpiAbre.j(e.epiNome, MOT[e.motivo], fmtD(e.data))))]) +
+    kpiAbre(kpi('Perdas de ferramentas', brl0(perdaF), perdaF ? 'bad' : '', ocs.filter(o => o.tipo !== 'desgaste').length + ' ocorrências'), () => ['Valor das ferramentas devolvidas com mau uso ou extraviadas no período.', ocs.filter(o => o.tipo !== 'desgaste').sort((a, b) => b.valor - a.valor).map(o => [kpiAbre.j(o.it.codigo, o.it.descricao), kpiAbre.j(o.c.funcionarioNome, o.tipo === 'extraviado' ? 'Extraviada' : 'Mau uso', fmtD(o.it.devolvidaEm)), brl(o.valor)])]) + kpiAbre(kpi('Gasto EPI por pessoa/mês', brl0(funcs.length ? gasto / funcs.length / Math.max(1, (cut ? num(RP.per) : Math.max(30, daysBetween(ents.reduce((m, e) => !m || e.data < m ? e.data : m, ''), todayStr()))) / 30.4) : 0), '', funcs.length + ' funcionários'), () => ['Gasto do período ÷ ' + funcs.length + ' ativos do filtro ÷ meses do período. Abaixo, quanto foi para cada pessoa.', kpiAbre.g(ents, e => e.funcionarioNome, val, brl, o => kpiAbre.s(o.n, 'entrega', 'entregas'))]) +
+    kpiAbre(kpi('Conformidade NR-6', conf + '%', conf >= 95 ? 'ok' : conf >= 80 ? 'warn' : 'bad', 'kit em dia'), () => [`${comKit.filter(f => !naoConf.has(f.id)).length} com o kit em dia ÷ ${comKit.length} que têm kit na função.`, comKit.slice().sort((a, b) => naoConf.has(b.id) - naoConf.has(a.id) || str(a.nome).localeCompare(str(b.nome), 'pt')).map(f => { const t = tv.filter(x => x.f.id === f.id).length, k = (ki.find(x => x.f.id === f.id) || { miss: [] }).miss.length; return kpiAbre.p(f, naoConf.has(f.id) ? 'Pendente' : 'Em dia', kpiAbre.j(t && kpiAbre.s(t, 'troca vencida', 'trocas vencidas'), k && kpiAbre.s(k, 'item nunca recebido', 'itens nunca recebidos')) || str(f.funcao)); })]);
 
   /* agregados */
   const months = []; { const start = cut ? cut.slice(0, 7) : (ents.map(e => str(e.data).slice(0, 7)).sort()[0] || todayStr().slice(0, 7)); let d = new Date(start + '-01T12:00:00'); const end = todayStr().slice(0, 7); while (ymd(d).slice(0, 7) <= end && months.length < 36) { months.push(ymd(d).slice(0, 7)); d.setMonth(d.getMonth() + 1); } }
@@ -2108,7 +2109,7 @@ function renderRel() {
     if (vtRows.length) mkChart('ch-vida', barCfg(vtRows.map(r => (r.k.length > 22 ? r.k.slice(0, 21) + '…' : r.k) + ' (' + r.n + ')'), [{ label: 'Dias de uso (média)', color: '#2a78d6', data: vtRows.map(r => r.media) }], { horizontal: true }));
   }).catch(() => { $$('#rp-body .chartbox').forEach(b => b.innerHTML = '<div class="note">Gráfico indisponível (sem conexão com a biblioteca). As tabelas abaixo têm os mesmos números.</div>'); });
 }
-function pickPessoa() { const v = norm($('#rp-pes').value); const f = v ? S.func.find(x => norm(x.nome) === v) || S.func.find(x => norm(x.matricula) === v) : null; if (f) { RPP.id = f.id; $('#rp-pes').value = f.nome; renderRel(); } else if (!v && RPP.id) { RPP.id = ''; renderRel(); } }
+function pickPessoa() { const v = norm($('#rp-pes').value); const f = v ? S.func.find(x => norm(x.nome) === v) || S.func.find(x => norm(x.matricula) === v) : null; if (f && f.id === RPP.id && $('#rp-pes').value === f.nome) return; if (f) { RPP.id = f.id; $('#rp-pes').value = f.nome; renderRel(); } else if (!v && RPP.id) { RPP.id = ''; renderRel(); } }
 $('#rp-pes').addEventListener('change', pickPessoa);
 $('#rp-pes').addEventListener('input', () => { const v = norm($('#rp-pes').value); if (S.func.some(x => norm(x.nome) === v) || !v) pickPessoa(); });
 $('#rp-pes-x').onclick = () => { $('#rp-pes').value = ''; RPP.id = ''; renderRel(); };
@@ -2129,11 +2130,11 @@ function relPessoa(f) {
   const ocVal = ocs.filter(o => o.tipo !== 'desgaste').reduce((a, o) => a + o.valor, 0);
   const tv = trocasVencidas().filter(x => x.f.id === f.id); const ki = (kitsIncompletos().find(x => x.f.id === f.id) || { miss: [] }).miss;
   const late = abertas().filter(c => c.funcionarioId === f.id && isLate(c));
-  $('#rp-kpis').innerHTML = kpi('Gasto com EPI', brl0(gasto), '', ents.length + ' entregas') +
-    kpi('Índice vs média da função', idx ? idx.toFixed(2).replace('.', ',') : '—', idx >= 1.3 ? 'bad' : idx && idx <= 1.1 ? 'ok' : '', 'média ' + esc(f.funcao || '') + ': ' + brl0(media)) +
-    kpi('Mau uso ou perda (EPI)', evit.length, evit.length >= 3 ? 'bad' : '', brl0(gEvit)) +
-    kpi('Ocorrências c/ ferramentas', ocs.filter(o => o.tipo !== 'desgaste').length, ocVal ? 'bad' : '', brl0(ocVal) + ' perdidos') +
-    kpi('Pendências NR-6', tv.length + ki.length, tv.length + ki.length ? 'bad' : 'ok', tv.length + ' trocas vencidas · ' + ki.length + ' nunca recebidos');
+  $('#rp-kpis').innerHTML = kpiAbre(kpi('Gasto com EPI', brl0(gasto), '', ents.length + ' entregas'), () => ['Custo × quantidade de cada entrega do período.', ents.filter(val).sort((a, b) => val(b) - val(a)).map(e => [e.epiNome, kpiAbre.j(MOT[e.motivo], fmtD(e.data)), brl(val(e))])]) +
+    kpiAbre(kpi('Índice vs média da função', idx ? idx.toFixed(2).replace('.', ',') : '—', idx >= 1.3 ? 'bad' : idx && idx <= 1.1 ? 'ok' : '', 'média ' + esc(f.funcao || '') + ': ' + brl0(media)), () => ['Gasto desta pessoa ÷ média da função no período.', pares.map(x => ({ x, v: gastoDe(x.id) })).sort((a, b) => b.v - a.v).map(o => kpiAbre.p(o.x, brl(o.v)))]) +
+    kpiAbre(kpi('Mau uso ou perda (EPI)', evit.length, evit.length >= 3 ? 'bad' : '', brl0(gEvit)), () => ['Entregas do período com motivo mau uso ou perda.', evit.map(e => [e.epiNome, kpiAbre.j(MOT[e.motivo], fmtD(e.data)), brl(val(e))])]) +
+    kpiAbre(kpi('Ocorrências c/ ferramentas', ocs.filter(o => o.tipo !== 'desgaste').length, ocVal ? 'bad' : '', brl0(ocVal) + ' perdidos'), () => ['Ferramentas devolvidas com mau uso ou extraviadas no período.', ocs.filter(o => o.tipo !== 'desgaste').sort((a, b) => b.valor - a.valor).map(o => [kpiAbre.j(o.it.codigo, o.it.descricao), kpiAbre.j(o.c.funcionarioNome, o.tipo === 'extraviado' ? 'Extraviada' : 'Mau uso', fmtD(o.it.devolvidaEm)), brl(o.valor)])]) +
+    kpiAbre(kpi('Pendências NR-6', tv.length + ki.length, tv.length + ki.length ? 'bad' : 'ok', tv.length + ' trocas vencidas · ' + ki.length + ' nunca recebidos'), () => ['Trocas vencidas e itens do kit que a pessoa nunca recebeu.', tv.map(x => [x.e.epiNome, 'Troca vencida', 'Era ' + fmtD(x.e.proximaTroca)]).concat(ki.map(id => [(S.epis.find(p => p.id === id) || {}).nome || 'EPI removido', 'Nunca recebido']))]);
   // consumo por EPI vs média da função
   const porEpi = {}; ents.forEach(e => { const k = e.epiNome; const x = porEpi[k] || (porEpi[k] = { q: 0, v: 0, mot: {} }); x.q += num(e.qtd) || 1; x.v += val(e); if (e.motivo !== 'inicial') x.mot[e.motivo] = (x.mot[e.motivo] || 0) + 1; });
   const mediaQ = k => { if (!pares.length) return 0; return S.ent.filter(e => e.epiNome === k && inP(e.data) && pares.some(p => p.id === e.funcionarioId)).reduce((a, e) => a + (num(e.qtd) || 1), 0) / pares.length; };

@@ -282,6 +282,8 @@ if (typeof window !== 'undefined') (() => {
     const B = $('#body'); if (!B) return;
     if (M.docs === null && !M.carregando) { carregar(); }
     const L = M.docs ? linhas() : []; const r = resumo(L);
+    /* base dos números: a mesma soma do resumo(), por pessoa */
+    const mB = (c, f, fmt, dd) => [c, L.map(p => { let v = 0; const ds = []; p.dias.forEach(z => { const x = f(z); if (x) { v += x; ds.push(z.dd); } }); return { p, v, ds }; }).filter(x => x.v).sort((a, b) => b.v - a.v || a.p.nome.localeCompare(b.p.nome, 'pt')).map(({ p, v, ds }) => kpiAbre.p({ id: p.f && p.f.id, nome: p.nome }, fmt ? fmt(v) : kpiAbre.s(v, 'dia', 'dias'), dd ? 'Dias ' + ds.join(', ') : 'PN ' + p.pn))], hB = v => h2(v) + ' h';
     const imp = PODE ? `<div class="row" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
       <button class="btn sm primary" data-medimp="med">Importar medição (portalRDO)</button>
       <button class="btn sm ghost" data-medimp="rol">Importar roleta</button>
@@ -300,11 +302,11 @@ if (typeof window !== 'undefined') (() => {
       <input type="file" id="med-file" multiple accept=".csv,.txt,.xlsx,.xls" hidden></div>
     ${M.carregando ? '<div class="card">Carregando…</div>' : !L.length ? `<div class="card"><p class="cs" style="margin:0">Nenhum dado de medição em ${esc(M.mes)}${M.busca || M.loc ? ' com esse filtro' : ''}. ${PODE ? 'Importe o acompanhamento do portalRDO e a roleta do mês.' : ''}</p></div>` : `
     <div class="kpis">
-      ${kpi('Funcionários', r.func)}${kpi('Dias trabalhados', r.dt)}
-      ${kpi('<span style="color:' + COR.ok + '">■</span> Medidos', r.ok)}${kpi('<span style="color:' + COR.menor + '">■</span> A menor', r.menor)}
-      ${kpi('<span style="color:' + COR.nao + '">■</span> Não medidos', r.nao)}${kpi('<span style="color:' + COR.sempres + '">■</span> Sem presença', r.sempres)}
-      ${kpi('Horas trabalhadas', h2(r.ht))}${kpi('Horas medidas', h2(r.hm))}${kpi('% medido', pct(r.hm, r.ht))}
-      ${kpi('Horas a medir', h2(r.falta))}${kpi('Reprovados', r.nRep + ' · ' + h2(r.hRep) + ' h')}${PODE ? kpi('Valor medido', brl(r.val)) : ''}
+      ${kpiAbre(kpi('Funcionários', r.func), () => ['Pessoas deste mês e deste filtro.', L.map(p => kpiAbre.p({ id: p.f && p.f.id, nome: p.nome }, 'PN ' + p.pn, p.li ? kpiAbre.j(p.li.area, p.li.unidade) : ''))])}${kpiAbre(kpi('Dias trabalhados', r.dt), () => mB('Dias com presença na roleta ou no ponto.', z => z.pres ? 1 : 0))}
+      ${kpiAbre(kpi('<span style="color:' + COR.ok + '">■</span> Medidos', r.ok), () => mB('Dias com o medido igual ao trabalhado, dentro da tolerância.', z => z.st === 'ok' ? 1 : 0, null, true))}${kpiAbre(kpi('<span style="color:' + COR.menor + '">■</span> A menor', r.menor), () => mB('Dias em que o medido ficou abaixo do trabalhado.', z => z.st === 'menor' ? 1 : 0, null, true))}
+      ${kpiAbre(kpi('<span style="color:' + COR.nao + '">■</span> Não medidos', r.nao), () => mB('Dias trabalhados sem lançamento no Portal RDO.', z => z.st === 'nao' ? 1 : 0, null, true))}${kpiAbre(kpi('<span style="color:' + COR.sempres + '">■</span> Sem presença', r.sempres), () => mB('Dias medidos sem roleta e sem ponto.', z => z.st === 'sempres' ? 1 : 0, null, true))}
+      ${kpiAbre(kpi('Horas trabalhadas', h2(r.ht)), () => mB('Horas da roleta; sem roleta, vale o ponto.', z => z.pres ? z.trab : 0, hB))}${kpiAbre(kpi('Horas medidas', h2(r.hm)), () => mB('Horas lançadas no Portal RDO.', z => z.med, hB))}${kpiAbre(kpi('% medido', pct(r.hm, r.ht)), () => [`${h2(r.hm)} h medidas ÷ ${h2(r.ht)} h trabalhadas. Quem tem menos medido vem primeiro.`, L.map(p => ({ p, a: p.dias.reduce((s, z) => s + z.med, 0), b: p.dias.reduce((s, z) => s + (z.pres ? z.trab : 0), 0) })).filter(x => x.b).sort((x, y) => x.a / x.b - y.a / y.b).map(x => kpiAbre.p({ id: x.p.f && x.p.f.id, nome: x.p.nome }, pct(x.a, x.b), `${h2(x.a)} de ${h2(x.b)} h`))])}
+      ${kpiAbre(kpi('Horas a medir', h2(r.falta)), () => mB('Horas trabalhadas que faltam no Portal RDO.', z => z.pres ? z.falta : 0, hB, true))}${kpiAbre(kpi('Reprovados', r.nRep + ' · ' + h2(r.hRep) + ' h'), () => mB('Horas reprovadas no Portal RDO, por pessoa.', z => (z.x.med || {}).hRep || 0, hB, true))}${PODE ? kpiAbre(kpi('Valor medido', brl(r.val)), () => mB('Valor dos lançamentos no Portal RDO, por pessoa.', z => (z.x.med || {}).val || 0, brl)) : ''}
     </div>
     <div class="seg" id="med-sub" style="margin-top:12px">${Object.entries(SUBS).map(([k, t]) => `<button data-medsub="${k}" class="${M.sub === k ? 'on' : ''}">${t}</button>`).join('')}</div>
     <div class="card" style="overflow:auto">${({ mapa: vMapa, func: vFunc, om: vOm, local: vLocal, faltam: vFaltam, rep: vRep, prev: vPrev, div: vDiv, desc: vDesc, seq: vSeq, troca: vTroca, apt: vApt, atr: vAtr })[M.sub](L)}</div>`}`;

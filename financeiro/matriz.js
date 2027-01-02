@@ -147,6 +147,12 @@
   const MULT = [1, 1.5, 1.7, 2, 0.2], TIP = ['Hora normal', 'HE1 (1,5)', 'HE2 (1,7)', 'HE3 (2,0)', 'Adicional noturno (0,2)'];
   const kpiH = (t, n, k) => `<div class="kpi ${k || ''}"><div class="n" style="font-size:19px">${n}</div><div class="t">${t}</div></div>`;
   const hh = m => (Math.round(m / 6) / 10).toLocaleString('pt-BR') + ' h';
+  /* quanto o dia ficou acima do ponto: a mesma separação de causas de renderEM */
+  function acima(c) {
+    const esp = +c.esp || 0, lan = (+c.s || 0) + (+c.r || 0), dif = lan - esp; if (!esp || !lan || c.eb !== 'ponto' || dif < 0) return 0;
+    if (c.et && c.mt) { const s4 = v => v.slice(0, 4).reduce((a, b) => a + b, 0); if ([0, 1, 2, 3, 4].reduce((a, i) => a + Math.abs(c.mt[i] - c.et[i]), 0) - Math.abs(s4(c.mt) - s4(c.et)) - Math.abs(c.mt[4] - c.et[4]) > 30) return 0; }
+    return dif;
+  }
   function renderEM() {
     const P = (DOC.pessoas || []).filter(p => passa({ nome: p.nome, om: p.om, login: p.login }));
     const T = { em: [0, 0, 0, 0, 0], mm: [0, 0, 0, 0, 0], ev: [0, 0, 0, 0, 0], mv: [0, 0, 0, 0, 0] };
@@ -172,6 +178,7 @@
         } else { if (dif >= 0) { B.mais[0]++; B.mais[1] += dif; } else { B.menos[0]++; B.menos[1] += dif; } }
       }
       if (q.esp || q.med) POR.push(q); }
+    const pB = (c, k) => [c, POR.filter(q => q[k]).sort((a, b) => b[k] - a[k]).map(q => [q.nome, 'OM ' + q.om, brl(q[k])])], lB = (rot, b) => [rot, kpiAbre.s(b[0], 'dia', 'dias'), brl(b[1])];
     const mes = (DOC.mes || '').split('-').reverse().join('/');
     const linT = (rot, e, m, ev, mv) => `<tr><td>${rot}</td><td class="n">${hh(e)}</td><td class="n">${brl(ev)}</td><td class="n">${hh(m)}</td><td class="n">${brl(mv)}</td><td class="n">${brl(mv - ev)}</td></tr>`;
     const tabT = `<div class="tbwrap"><table class="tb"><thead><tr><th>Tipo de hora</th><th class="n">Esperado</th><th class="n">Esperado (R$)</th><th class="n">Medido no portal</th><th class="n">Medido (R$)</th><th class="n">Diferença (R$)</th></tr></thead><tbody>` +
@@ -197,7 +204,7 @@
     const tabP = `<h3>Por funcionário</h3><div class="tbwrap"><table class="tb"><thead><tr><th>Funcionário</th><th>OM</th><th class="n">Esperado HN</th><th class="n">Esperado HE</th><th class="n">Esperado adicional</th><th class="n">Medido HN</th><th class="n">Medido HE</th><th class="n">Medido adicional</th><th class="n">Esperado (R$)</th><th class="n">Medido (R$)</th><th class="n">Diferença (R$)</th></tr></thead><tbody>` +
       POR.sort((a, b) => (b.med - b.esp) - (a.med - a.esp)).map(q => `<tr><td>${esc(q.nome)}<br><span class="t2">${esc(q.login)}</span></td><td><span class="code">${esc(q.om)}</span></td><td class="n">${hh(q.em[0])}</td><td class="n">${hh(q.em[1] + q.em[2] + q.em[3])}</td><td class="n">${hh(q.em[4])}</td><td class="n">${hh(q.mm[0])}</td><td class="n">${hh(q.mm[1] + q.mm[2] + q.mm[3])}</td><td class="n">${hh(q.mm[4])}</td><td class="n">${brl(q.esp)}</td><td class="n">${brl(q.med)}</td><td class="n">${brl(q.med - q.esp)}</td></tr>`).join('') + '</tbody></table></div>';
     EL.innerHTML = `<div class="card"><div class="ct">Esperado x medido ${esc(mes)}</div><p class="cs" style="margin-top:6px">Esperado = as horas pagas no ponto do RHiD em cada dia (quando o ponto não tem batida, a jornada da escala), divididas pela regra: até a jornada é hora normal, o que passa é hora extra, sábado HE2, domingo e feriado HE3, e a faixa das 22h às 5h com adicional noturno. Medido = o que o portal gravou de cada tipo. A diferença deve ser só o que foi lançado acima do ponto pela regra dos 30 min; o resto aparece em vermelho.</p></div>${subTabs()}${filtroBarra()}
-      <div class="kpis">${kpiH('Esperado', brl(espT), 'info')}${kpiH('Medido no portal', brl(medT))}${kpiH('Acima do ponto (30 min)', brl(B.mais[1]), 'ok')}${kpiH('Outras diferenças', brl(outros), Math.abs(outros) > 1 ? 'bad' : '')}${kpiH('HE na roleta fora do ponto', brl(hrV), hrV ? 'warn' : '')}</div>
+      <div class="kpis">${kpiAbre(kpiH('Esperado', brl(espT), 'info'), () => pB('Horas do ponto em cada dia × valor da hora; sem batida, vale a escala.', 'esp'))}${kpiAbre(kpiH('Medido no portal', brl(medT)), () => pB('Valor gravado no Portal RDO, por pessoa.', 'med'))}${kpiAbre(kpiH('Acima do ponto (30 min)', brl(B.mais[1]), 'ok'), () => ['Dias em que o lançado passou do ponto, pela regra dos 30 minutos.', P.map(p => { let v = 0, n = 0; Object.values(p.d || {}).forEach(c => { const x = acima(c); if (x) { v += x; n++; } }); return [p.nome, kpiAbre.s(n, 'dia', 'dias'), v]; }).filter(x => x[2]).sort((a, b) => b[2] - a[2]).map(x => [x[0], x[1], brl(x[2])])])}${kpiAbre(kpiH('Outras diferenças', brl(outros), Math.abs(outros) > 1 ? 'bad' : ''), () => ['Soma destas cinco causas. O detalhe de cada uma está na tela.', [lB('Lançado abaixo do ponto', B.menos), lB('Tipo de hora diferente do ponto', B.tipo), lB('Ponto sem batida, comparado com a escala', B.escala), lB('Falta lançar', B.semLanc), lB('Lançado fora da escala e sem ponto', B.semEsp)]])}${kpiAbre(kpiH('HE na roleta fora do ponto', brl(hrV), hrV ? 'warn' : ''), () => ['Valor estimado das horas na roleta antes da entrada ou depois da saída do ponto.', HR.slice().sort((a, b) => (+b.valor || 0) - (+a.valor || 0)).map(x => [x.nome, kpiAbre.j(x.dia, 'roleta ' + x.roleta, 'ponto ' + x.ponto), brl(x.valor)])])}</div>
       <h3>Por tipo de hora</h3>${tabT}<h3>De onde vem a diferença</h3>${tabB}${tabM}${tabR}${tabP}`;
     ligaFiltro();
   }
@@ -240,6 +247,7 @@
       t.s += +c.s || 0; t.r += +c.r || 0; t.esp += +c.esp || 0; if (c.e === 'X') t.falta++; if (c.e === 'MP' || c.e === 'RP') t.menor++; } }
     for (const t of Object.values(TD)) for (const k in T) T[k] += t[k];
     const kpi = (t, n, k, s) => `<div class="kpi ${k || ''}"><div class="n" style="font-size:19px">${n}</div><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ''}</div>`;
+    const mB = (c, f, fmt, dd) => [c, L.map(P => { let v = 0; const ds = []; Object.entries(P.d || {}).forEach(([d, c]) => { const x = f(c); if (x) { v += x; ds.push(+d); } }); return { P, v, ds }; }).filter(x => x.v).sort((a, b) => b.v - a.v).map(({ P, v, ds }) => [P.nome, 'OM ' + P.om + (dd ? ' · dias ' + ds.sort((a, b) => a - b).join(', ') : ''), fmt(v)])], nd = v => kpiAbre.s(v, 'dia', 'dias');
     const cab = dias.map(d => { const w = dt(mes, d).getDay(); return `<th class="${fer[d] ? 'fe' : (w === 0 || w === 6) ? 'we' : ''}" title="${esc(fer[d] || '')}">${d}<br><span style="font-weight:400">${SEM[w]}</span></th>`; }).join('');
     let corpo = '', g = null;
     for (const P of L) {
@@ -256,7 +264,7 @@
         <select id="rmMes" style="width:auto;padding:8px">${(window.__rdoMeses || [mes]).map(m => `<option ${m === mes ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
         <p class="cs" style="margin-top:6px">Dados lidos até ${esc((DOC.dadosAte || '').split('-').reverse().join('/'))} (${esc(DOC.fonte || '')}). Atualizado em ${esc(new Date(DOC.geradoEm || 0).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }))}. Verde só quando o medido no portal é igual ou maior que o pago pelo ponto do RHiD.</p></div>
       ${subTabs()}
-      <div class="kpis">${kpi('Esperado pela escala', brl(T.esp))}${kpi('Lançado sem restrição', brl(T.s), 'ok')}${kpi('Lançado com restrição', brl(T.r), 'warn')}${kpi('Lançado total', brl(T.s + T.r), 'info')}${kpi('Medido menor que o pago', T.menor + ' dias', T.menor ? 'warn' : '')}${kpi('Falta lançar', T.falta + ' dias', T.falta ? 'bad' : '')}</div>
+      <div class="kpis">${kpiAbre(kpi('Esperado pela escala', brl(T.esp)), () => mB('Valor que a escala de cada pessoa daria no mês.', c => +c.esp || 0, brl))}${kpiAbre(kpi('Lançado sem restrição', brl(T.s), 'ok'), () => mB('Lançamentos do Portal RDO sem restrição, por pessoa.', c => +c.s || 0, brl))}${kpiAbre(kpi('Lançado com restrição', brl(T.r), 'warn'), () => mB('Lançamentos do Portal RDO com restrição, por pessoa.', c => +c.r || 0, brl))}${kpiAbre(kpi('Lançado total', brl(T.s + T.r), 'info'), () => mB('Com e sem restrição, por pessoa.', c => (+c.s || 0) + (+c.r || 0), brl))}${kpiAbre(kpi('Medido menor que o pago', T.menor + ' dias', T.menor ? 'warn' : ''), () => mB('Dias em que o medido ficou abaixo do que o ponto pagou.', c => c.e === 'MP' || c.e === 'RP' ? 1 : 0, nd, true))}${kpiAbre(kpi('Falta lançar', T.falta + ' dias', T.falta ? 'bad' : ''), () => mB('Dias com trabalho e sem lançamento no Portal RDO.', c => c.e === 'X' ? 1 : 0, nd, true))}</div>
       <div class="filters" style="margin-top:12px"><div class="chips" style="margin:0">${[['', 'Todos'], ['4200', '4200 Siderurgia'], ['4300', '4300 Trefilaria']].map(([v, t]) => `<button type="button" class="chip ${F.login === v ? 'on' : ''}" data-lg="${v}">${t}</button>`).join('')}</div>
         <input id="rmBusca" placeholder="Buscar nome ou OM" value="${esc(F.busca)}" style="width:auto;flex:1;min-width:160px;padding:7px 10px">
         <label style="display:flex;gap:6px;align-items:center;margin:0;color:var(--ink)"><input type="checkbox" id="rmPend" ${F.pend ? 'checked' : ''}>Só quem tem pendência</label></div>
