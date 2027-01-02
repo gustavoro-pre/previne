@@ -24,6 +24,6 @@ jobs:
           git config user.name "atualizador-caepi"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for f in ca.json ca caepi_status.json; do if [ -e "$f" ]; then git add -A "$f"; fi; done
-          if git diff --cached --quiet; then echo "Sem mudancas"; else git commit -m "Atualiza base de CAs" && git push; fi
+          if git diff --cached --quiet; then echo "Sem mudancas"; else git commit -m "Atualiza base de CAs" && git pull --rebase -q && git push; fi
       - name: Avisar se a base ficou atrasada
         run: python3 caepi_update.py aviso

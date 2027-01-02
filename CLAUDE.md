@@ -293,3 +293,8 @@ Pedidos novos de 27/11 22h10:
 - `roleta-drive.mjs` com `BUSCAR=sim` procura a roleta fora da pasta oficial. Desligado até o ok do Gustavo, porque acrescenta dias à lista de descontos do RH.
 - Roleta automática (28/12, Gustavo: "Importar e segurar"): `roleta-drive.yml` com `BUSCAR: 'sim'` lê também a roleta que o RH salva na pasta dele (.xlsx e .slk). Antes de gravar, guarda na pasta restrita a cópia do mês (`copia-medicao-AAAA-MM-…`) e o registro do que troca ou apaga (`roleta-trocas-…`); arquivo que apagaria mais de 5% das passagens do período fica segurado; depois de gravar, lê de volta. `simular=sim` só conta.
 - Descontos por saída da usina de 01/12/2026 em diante ficam segurados até o Gustavo conferir: `med_cfg/desc_rh` { segura: 'AAAA-MM-DD', ok: { 'pn|data': true } }; sem o documento, segura desde 01/12. Vale na aba Descontos e no e-mail semanal ao RH. Liberar só com a aprovação dele.
+
+## Feito em 02/01/2027: validade dos CAs pela base oficial do dia (pedido do Gustavo: "Ligar todo dia")
+- `caepi_update.py` (caepi.yml, uma vez por dia) lê a base que a consulta oficial do Ministério do Trabalho gera na hora (um download, sem consultar CA por CA). Se a base de hoje já entrou, a rodada seguinte não baixa de novo (`forcar=sim` baixa).
+- O arquivo do FTP, parado em 16/07/2026, ficou de reserva: só entra se for mais novo que a base do app. CA suspenso ou cancelado em qualquer uma das duas bloqueia.
+- Falhou ou veio incompleta: fica a última base boa. Com 2 dias de atraso a rodada falha de propósito, e a conferência diária dos robôs avisa.
