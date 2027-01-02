@@ -41,7 +41,7 @@ const autOk = (f, p) => { const us = new Set(S.ent.map(e => e.autorizacaoId).fil
 const autEsp = (f, p) => S.sol.find(s => s.kind !== 'ferramenta' && s.funcionarioId === f.id && s.epiId === p.id && !decisao(s.id));
 const tipoTam = p => { const n = norm(p.categoria) + ' ' + norm(p.nome); return /calcad|botin|bota\b|sapato/.test(n) ? 'tamCalcado' : /\bcalca\b/.test(n) ? 'tamCalca' : /vest|roupa|unif|camis|jaleco|macac|blus|jaquet|japona/.test(n) ? 'tamCamisa' : /luva/.test(n) ? 'luva' : ''; };
 const tamDe = (p, f) => { const k = tipoTam(p); return !k || k === 'luva' ? '' : str(f[k] || (k === 'tamCalcado' ? '' : f.tamRoupa)).trim(); };
-const acesso = f => { const U = window.__FB && window.__FB.users ? window.__FB.users() : {}; return Object.values(U).find(u => u.papel === 'funcionario' && u.funcionarioId === f.id && u.ativo !== false) || null; };
+const acesso = f => { const U = window.__FB && window.__FB.users ? window.__FB.users() : {}; return Object.values(U).find(u => (u.papel === 'funcionario' || u.aluno === true) && u.funcionarioId === f.id && u.ativo !== false) || null; };
 const tel = f => { const t = str(f && (f.telefone || f.celular || f.fone)).replace(/\D/g, ''); return t.length >= 10 ? (t.length <= 11 ? '55' + t : t) : ''; };
 const posse = fid => S.caut.filter(c => c.status === 'aberta' && c.funcionarioId === fid).reduce((a, c) => a + (c.itens || []).filter(i => i && !i.devolvido && !i.devolvidoEm).length, 0);
 const atrasadas = () => S.caut.filter(c => c.status === 'aberta' && str(c.previsaoDevolucao) && str(c.previsaoDevolucao) < hoje());
@@ -57,7 +57,7 @@ const ha = n => n <= 0 ? 'hoje' : n === 1 ? 'ontem' : 'há ' + n + ' dias';
 /* ---------- pendências ---------- */
 function pends() {
   const L = [], add = (k, i, t, s, a, x) => L.push({ k, i, t, s, a, x });
-  if (!S.termo) add('warn', 'doc', 'Falta você assinar o termo sobre os seus dados', 'Uma vez só', 'Ler e assinar', { href: '../?areas=1' });
+  if (!S.termo) add('warn', 'doc', 'Falta você assinar o termo sobre os seus dados', 'Uma vez só', 'Ler e assinar', { href: (window.__FB.perfil || {}).aluno === true ? '../aluno/' : '../?areas=1' });
   S.sol.filter(x => !decisao(x.id) && x.funcionarioNome).forEach(x => { const ferr = x.kind === 'ferramenta', t = ferr ? [x.codigo, x.tipoFerr].filter(Boolean).join(' ') : num(x.qtd) > 1 ? num(x.qtd) + ' ' + x.epiNome : str(x.epiNome);
     add('warn', 'esc', (decide() ? 'Autorizar ' : 'Aguarda a gerência: ') + esc(t) + ' para ' + esc(x.funcionarioNome), [x.excecao ? 'Fora da lista de ' + esc(x.funcao || 'sua função') : 'Item que pede autorização', MOT[x.motivo] || '', 'pedido ' + ha(dias(x.em))].filter(Boolean).join(' · '), '', { aut: x.id }); });
   faltaAss().forEach(g => add(g.dias >= 3 ? 'bad' : 'warn', 'epi', esc(g.nome) + ' ainda não assinou', [g.epi.length ? g.epi.slice(0, 3).map(e => esc(e.epiNome)).join(', ') + (g.epi.length > 3 ? ' e mais ' + (g.epi.length - 3) : '') : '', g.caut.length ? pl(g.caut.reduce((a, c) => a + (c.itens || []).length, 0), 'ferramenta', 'ferramentas') : ''].filter(Boolean).join(' · ') + ' · ' + ha(g.dias), '', { ass: g.fid }));
@@ -74,7 +74,7 @@ const botPend = p => p.x.ass ? `<div style="display:flex;gap:8px;flex-wrap:wrap"
   : p.x.href ? `<a class="b s" href="${esc(p.x.href)}">${p.a}</a>` : p.x.item ? `<button class="b s" type="button" data-item="${esc(p.x.item)}">${p.a}</button>` : `<button class="b s" type="button" data-v="${p.x.v}" data-fil="${p.x.f || ''}">${p.a}</button>`;
 const linhaPend = p => `<div class="row pr larg"><span class="ico">${ic(p.i)}</span><span class="m"><b>${p.t}</b><small${p.k === 'bad' ? ' class="ruim"' : ''}>${p.s}</small></span>${botPend(p)}</div>`;
 function msgAss(g) { const a = g.f && acesso(g.f), q = [g.epi.length ? pl(g.epi.length, 'item de EPI', 'itens de EPI') : '', g.caut.length ? pl(g.caut.reduce((s, c) => s + (c.itens || []).length, 0), 'ferramenta', 'ferramentas') : ''].filter(Boolean).join(' e ');
-  return `Olá, ${g.nome.split(' ')[0]}! Aqui é da PREVINE. Você ${g.epi.length ? 'recebeu' : 'retirou'} ${q} (${fmtD(g.desde)}) e falta a sua assinatura.\nAbra o link, confira e assine:\n${ALUNO}${!g.caut.length ? '#e=1' : !g.epi.length ? '#f=1' : ''}\n` + (a && a.trocarSenha ? 'Entre com o seu CPF. Na primeira vez, a senha são os 5 primeiros números do CPF.' : 'Entre com o seu CPF e a sua senha. Esqueceu? Fale com o RH.'); }
+  return `Olá, ${g.nome.split(' ')[0]}! Aqui é da PREVINE. Você ${g.epi.length ? 'recebeu' : 'retirou'} ${q} (${fmtD(g.desde)}) e falta a sua assinatura.\nAbra o link, confira e assine:\n${ALUNO}${!g.caut.length ? '#e=1' : !g.epi.length ? '#f=1' : ''}\n` + (a && a.trocarSenha && a.aluno ? 'Entre com o seu CPF e a senha que o administrador passou. Em seguida você cria a sua.' : a && a.trocarSenha ? 'Entre com o seu CPF. Na primeira vez, a senha são os 5 primeiros números do CPF.' : 'Entre com o seu CPF e a sua senha. Esqueceu? Fale com o RH.'); }
 const zap = fid => { const g = faltaAss().find(x => x.fid === fid); return g && g.f && g.f.ativo !== false && acesso(g.f) ? `<a class="b s" target="_blank" rel="noopener" data-zap="${esc(fid)}" href="https://wa.me/${tel(g.f)}?text=${encodeURIComponent(msgAss(g))}">${ic('cel')}WhatsApp</a>` : ''; };
 
 /* ---------- telas ---------- */
@@ -134,7 +134,7 @@ function passo3() {
   const e = S.e, f = pessoa(e.pid), a = acesso(f), aqui = e.modo === 'aqui';
   return passos(3) + cabP(f) + `<div class="ent">${sec('O que está levando', '', `<div class="card">${Object.entries(e.it).map(([id, s]) => { const p = epi(id) || {}; return `<div class="row"><span class="m"><b>${esc(p.nome)}</b><small>${[p.semCA ? '' : 'CA ' + esc(p.ca || 'não informado'), s.tam ? 'tamanho ' + esc(s.tam) : '', MOT[s.mot]].filter(Boolean).join(' · ')}</small></span><b style="font-size:20px">${s.q}</b></div>`; }).join('')}</div>`)}
     ${sec('Assinatura', '', `<div class="seg"><button type="button" class="${aqui ? 'on' : ''}" aria-pressed="${aqui}" data-modo="aqui">Assina aqui</button><button type="button" class="${aqui ? '' : 'on'}" aria-pressed="${!aqui}" data-modo="distancia">No celular da pessoa</button></div>${aqui ? `<p class="nota" style="margin:12px 0">${esc(TERMO(f.nome))}</p><canvas id="ass" aria-label="Quadro para assinar"></canvas><button class="b s" type="button" style="margin-top:8px" data-limpa>Limpar</button>`
-      : a ? `<p style="margin:12px 0">A entrega vale a partir de agora. ${esc(f.nome.split(' ')[0])} confere e assina no aplicativo. Até lá, o nome fica em Pendências.</p>${a.trocarSenha ? '<p class="nota">Ainda não entrou no aplicativo. Na primeira vez, a senha são os 5 primeiros números do CPF.</p>' : ''}` : `<div class="alerta mal" style="margin-top:12px">${esc(f.nome.split(' ')[0])} ainda não tem acesso ao aplicativo. Colha a assinatura aqui ou peça o acesso ao RH.</div>`}`)}</div>
+      : a ? `<p style="margin:12px 0">A entrega vale a partir de agora. ${esc(f.nome.split(' ')[0])} confere e assina no aplicativo. Até lá, o nome fica em Pendências.</p>${a.trocarSenha ? '<p class="nota">Ainda não entrou no aplicativo. Na primeira vez, a senha ' + (a.aluno ? 'é a provisória que o administrador passou.' : 'são os 5 primeiros números do CPF.') + '</p>' : ''}` : `<div class="alerta mal" style="margin-top:12px">${esc(f.nome.split(' ')[0])} ainda não tem acesso ao aplicativo. Colha a assinatura aqui ou peça o acesso ao RH.</div>`}`)}</div>
     <div class="pe fixa"><button class="b" type="button" data-volta2 aria-label="Voltar aos itens">${ic('vt')}</button><button class="b p g" type="button" data-conf ${aqui || !a ? 'disabled' : ''}>Confirmar entrega</button></div>`;
 }
 function passo4() {
@@ -244,7 +244,7 @@ let larg = innerWidth; addEventListener('resize', () => { if ((larg < 700) !== (
   const col = (k, c) => db.collection(c).onSnapshot(s => { S[k] = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); if (k === 'est' && S.estq == null) { let v = null; try { v = localStorage.getItem('estEntrega'); } catch (e) {} const me = (F.users() || {})[F.uid] || {}; v = me.estoqueId || v || ''; S.estq = !v || S.est.some(e => e.id === v) ? v : ''; } sched(); }, e => console.warn(e));
   col('sol', 'autorizacoes'); col('dec', 'decisoes'); col('est', 'estoques'); col('sep', 'epi_separacao'); db.doc('config/regras').onSnapshot(d => { S.regras = d.exists ? d.data() || {} : {}; sched(); }, () => {});
   fetch('../ca.json').then(r => r.ok ? r.json() : null).then(j => { if (j && j.ca) { S.ca = j; sched(); } }).catch(() => {});
-  if (window.TERMO && window.TERMO.LIGADO) db.doc('termos_lgpd/u_' + F.uid + '_v' + window.TERMO.V).get().then(s => { S.termo = s.exists; sched(); }, () => {});
+  if (window.TERMO && window.TERMO.LIGADO) db.doc('termos_lgpd/' + F.termoId(window.TERMO.V)).get().then(s => { S.termo = s.exists; sched(); }, () => {});
   addEventListener('fb-users', sched); desenha();
 })();
 })();

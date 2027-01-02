@@ -1093,7 +1093,7 @@ function modoEntrega(m) {
   $('#e-aqui').hidden = m !== 'aqui'; $('#e-dist').hidden = m === 'aqui'; $('#e-submit').textContent = txtEntrega(); avisoDist();
   if (m === 'aqui' && padE.isEmpty()) requestAnimationFrame(() => padE.resize());
 }
-const avisoAcesso = (el, id) => { const f = S.func.find(x => x.id === id), a = f && acessoEpi(f); $(el).innerHTML = !f ? '' : !a ? `<span class="badge b-bad">Sem acesso ao Portal do Aluno</span> Peça o acesso ao RH ou colha a assinatura aqui.` : a.trocarSenha ? 'Ainda não entrou no Portal do Aluno: na primeira vez, a senha são os 5 primeiros números do CPF.' : 'Já usa o Portal do Aluno.'; };
+const avisoAcesso = (el, id) => { const f = S.func.find(x => x.id === id), a = f && acessoEpi(f); $(el).innerHTML = !f ? '' : !a ? `<span class="badge b-bad">Sem acesso ao Portal do Aluno</span> Peça o acesso ao RH ou colha a assinatura aqui.` : a.trocarSenha ? 'Ainda não entrou no Portal do Aluno: na primeira vez, a senha ' + (a.aluno ? 'é a provisória que o administrador passou.' : 'são os 5 primeiros números do CPF.') : 'Já usa o Portal do Aluno.'; };
 const avisoDist = () => avisoAcesso('#e-dist-av', E.func);
 $('#e-modo').addEventListener('click', e => { const b = e.target.closest('[data-modo]'); if (b) modoEntrega(b.dataset.modo); });
 /* ferramenta: a pessoa assina a retirada (a cautela), na hora ou pelo celular. A devolução continua no balcão, com assinatura opcional, porque quem confere o estado é o almoxarifado */
@@ -1127,7 +1127,7 @@ const lembTxt = g => { const u = [[g.avisoEm, 'automático, por ' + viaTxt(g.avi
 const nEpi = n => n === 1 ? '1 item de EPI' : n + ' itens de EPI', nFerr = n => n === 1 ? '1 ferramenta' : n + ' ferramentas', oQue = g => [g.epi.length ? nEpi(g.epi.length) : '', g.ferr.length ? nFerr(g.ferr.length) : ''].filter(Boolean).join(' e ');
 function msgAss(g) {
   const a = g.f && acessoEpi(g.f), ds = [...new Set(g.tudo.map(e => fmtD(diaLocal(e.quando))))];
-  return `Olá, ${g.nome.split(' ')[0]}! Aqui é da PREVINE. Você ${g.epi.length ? 'recebeu' : 'retirou'} ${oQue(g)} (${ds.length > 2 ? ds[0] + ' a ' + ds[ds.length - 1] : ds.join(' e ')}) e falta a sua assinatura.\nAbra o link, confira e assine:\n${ALUNO_LINK}${!g.caut.length ? '#e=1' : !g.epi.length ? '#f=1' : ''}\n` + (a && a.trocarSenha ? 'Entre com o seu CPF. Na primeira vez, a senha são os 5 primeiros números do CPF.' : 'Entre com o seu CPF e a sua senha. Esqueceu? Fale com o RH.');
+  return `Olá, ${g.nome.split(' ')[0]}! Aqui é da PREVINE. Você ${g.epi.length ? 'recebeu' : 'retirou'} ${oQue(g)} (${ds.length > 2 ? ds[0] + ' a ' + ds[ds.length - 1] : ds.join(' e ')}) e falta a sua assinatura.\nAbra o link, confira e assine:\n${ALUNO_LINK}${!g.caut.length ? '#e=1' : !g.epi.length ? '#f=1' : ''}\n` + (a && a.trocarSenha && a.aluno ? 'Entre com o seu CPF e a senha que o administrador passou. Em seguida você cria a sua.' : a && a.trocarSenha ? 'Entre com o seu CPF. Na primeira vez, a senha são os 5 primeiros números do CPF.' : 'Entre com o seu CPF e a sua senha. Esqueceu? Fale com o RH.');
 }
 const ate3 = L => L.slice(0, 3).join(', ') + (L.length > 3 ? ` +${L.length - 3}` : '');
 const linhaAss = g => `<div class="item" style="cursor:default;flex-wrap:wrap"><div class="main"><div class="t1">${esc(g.nome)} <span class="t2">· ${esc([g.funcao, g.area].filter(Boolean).join(' · '))}</span></div>
@@ -2838,7 +2838,7 @@ function openTreino(id) {
 const ALUNO_LINK = new URL('../aluno/', location.href).href;
 const b64url = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const TLINK = {}; /* treinoId → { link, msg } gerados nesta tela (a senha provisória fica só na memória) */
-function alunoDoFunc(fid) { const U = (window.__FB && window.__FB.users && window.__FB.users()) || {}; const k = Object.keys(U).find(id => U[id].papel === 'funcionario' && U[id].funcionarioId === fid && U[id].ativo !== false); return k ? Object.assign({ uid: k }, U[k]) : null; }
+function alunoDoFunc(fid) { const U = (window.__FB && window.__FB.users && window.__FB.users()) || {}; const k = Object.keys(U).find(id => (U[id].papel === 'funcionario' || U[id].aluno === true) && U[id].funcionarioId === fid && U[id].ativo !== false); return k ? Object.assign({ uid: k }, U[k]) : null; }
 const telWa = f => { const t = str(f && (f.telefone || f.celular || f.fone)).replace(/\D/g, ''); return t.length >= 10 ? (t.length <= 11 ? '55' + t : t) : ''; };
 /* itens de uma lista de links: treinamento presencial (assina) ou matrícula de curso on-line (curso + prova + assinatura) */
 const TCUR = () => (typeof T !== 'undefined' && T.cursos) ? T.cursos : [];
@@ -2857,7 +2857,7 @@ async function gerarLinkAluno(r, novaSenha) {
     : r.kind === 'g' ? `Olá, ${str(f.nome).split(' ')[0]}! Você tem ${str(r.tipoNome)} para ler e assinar.\nPelo link abaixo ${oque}:\n`
     : `Olá, ${str(f.nome).split(' ')[0]}! Treinamento ${str(r.tipoNome)}${per ? ' (' + per + ')' : ''}.\nPelo link abaixo ${oque}:\n`;
   const alvo = r.kind === 'm' ? 'm' : r.kind === 'p' ? 'p' : r.kind === 'g' ? '' : 't'; const tid = r.alvoId || r.id;
-  if (al && !al.trocarSenha && !novaSenha) {
+  if (al && (al.aluno === true || (!al.trocarSenha && !novaSenha))) { /* quem é da equipe tem uma senha só: o link nunca troca a senha dela */
     const link = ALUNO_LINK + (alvo ? '#' + alvo + '=' + encodeURIComponent(tid) : '');
     return { link, msg: cab + link + `\nEntre com o seu login (${str(al.login || f.matricula)}) e a senha que você criou. Esqueceu? Fale com o RH.`, tipo: 'senha própria' };
   }
@@ -2885,7 +2885,7 @@ function openLinksLista(o) {
     const f = S.func.find(x => x.id === r.funcionarioId); const al = f ? alunoDoFunc(f.id) : null; const L = r.id && TLINK[r.id];
     const ac = !f ? '<span class="note">Sem cadastro: assina a lista em papel</span>' : !al ? 'Sem acesso ao portal (o link cria)' : al.trocarSenha ? 'Acesso criado, ainda não entrou' : 'Já usa o portal';
     const bt = !f || !r.id ? '' : L ? `<a class="btn sm accent" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${telWa(f)}?text=${encodeURIComponent(L.msg)}">WhatsApp</a><button class="btn sm ghost" data-lkc="${esc(r.id)}">Copiar</button>`
-      : r.feito ? '' : `<button class="btn sm primary" data-lkg="${esc(r.id)}">Gerar link</button>${al && !al.trocarSenha ? `<button class="btn sm ghost" data-lkn="${esc(r.id)}" title="Para quem esqueceu a senha">Com nova senha</button>` : ''}`;
+      : r.feito ? '' : `<button class="btn sm primary" data-lkg="${esc(r.id)}">Gerar link</button>${al && !al.trocarSenha && !al.aluno ? `<button class="btn sm ghost" data-lkn="${esc(r.id)}" title="Para quem esqueceu a senha">Com nova senha</button>` : ''}`;
     return `<div class="item" style="cursor:default;flex-wrap:wrap"><div class="main"><div class="t1">${esc(r.nome)}</div><div class="t2">${esc([r.matricula, ac].filter(Boolean).join(' · '))}</div><div style="margin-top:3px">${r.st}${L ? ` <span class="note">link com ${esc(L.tipo)}</span>` : ''}</div></div><div style="display:flex;gap:6px;flex-wrap:wrap">${bt}</div></div>`;
   };
   const falta = itens.filter(r => r.id && r.funcionarioId && !r.feito && !TLINK[r.id]);
@@ -3109,6 +3109,7 @@ const PAPEIS = {
   gerente: ['Gerente', 'Autoriza exceções, edita regras, vê relatórios e todos os cadastros', 'Editor'],
   gestao: ['Gestão', 'Tudo (telas, cadastros, regras, estoques, empresa, relatórios, usuários), exceto aprovar EPI caro ou fora da lista da função e dar perfil de Administrador ou Gerente', 'Editor'],
   almox: ['Almoxarifado', 'Retirada, devolução, entrega de EPI, cadastro de ferramentas e EPIs, etiquetas', 'Colaborador'],
+  superv: ['Supervisão', 'Não usa o módulo Ferramentas & EPI: abre DDS, inspeções e ocorrências', 'Colaborador'],
   tst: ['TST', 'Entrega de EPI, kits e OS, treinamentos, fichas, relatórios; consulta regras', 'Colaborador'],
   rh: ['RH', 'Funcionários, admissão (ficha + OS), treinamentos e relatórios', 'Colaborador'],
   nenhum: ['Sem acesso', 'Não usa o módulo Ferramentas & EPI (pode ter outros módulos)', '']
@@ -3186,7 +3187,7 @@ async function renderUsuarios() {
 function renderUsuariosFB() {
   const ae = document.activeElement; if (ae && ['us-n', 'us-e', 'us-p'].includes(ae.id)) return;
   const U = window.__FB.users(); const me = window.__FB.uid;
-  const ids = Object.keys(U).filter(id => U[id].papel !== 'funcionario').sort((a, b) => (U[a].ativo === false) - (U[b].ativo === false) || str(U[a].nome).localeCompare(str(U[b].nome), 'pt'));
+  const ids = Object.keys(U).filter(id => U[id].papel !== 'funcionario' && !U[id].trocadaPor).sort((a, b) => (U[a].ativo === false) - (U[b].ativo === false) || str(U[a].nome).localeCompare(str(U[b].nome), 'pt'));
   const souGestao = papelAtual() === 'gestao'; const ALTOS = ['admin', 'gerente'];
   const opt = (sel, travado) => Object.entries(PAPEIS).filter(([k]) => travado || !souGestao || !ALTOS.includes(k)).map(([k, v]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${v[0]}</option>`).join('');
   const protegido = u => souGestao && ALTOS.includes(u.papel);
@@ -3246,7 +3247,7 @@ async function liveScan(ctx) {
 }
 
 </script>
-<script src="trein.js?v=15"></script>
+<script src="trein.js?v=16"></script>
 <script>
 /* ================= inicialização ================= */
 show(); renderEpiItens();

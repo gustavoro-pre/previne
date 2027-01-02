@@ -507,7 +507,7 @@ function tTipos() {
 document.addEventListener('click', e => { const b = e.target.closest('[data-tti]'); if (b) openTipo(b.dataset.tti); });
 
 /* ================= ficha do funcionário: áreas, padrões, externos, cursos e acesso do aluno ================= */
-function alunoDe(fid) { const U = (window.__FB && window.__FB.users()) || {}; const k = Object.keys(U).find(id => U[id].papel === 'funcionario' && U[id].funcionarioId === fid && U[id].ativo !== false); return k ? Object.assign({ uid: k }, U[k]) : null; }
+function alunoDe(fid) { const U = (window.__FB && window.__FB.users()) || {}; const k = Object.keys(U).find(id => (U[id].papel === 'funcionario' || U[id].aluno === true) && U[id].funcionarioId === fid && U[id].ativo !== false); return k ? Object.assign({ uid: k }, U[k]) : null; }
 function funcExtraHtml(f) {
   const PADS = T.pad.filter(p => p.ativo !== false && precisa(p, f)).map(p => ({ p, s: padState(p, f.id) }));
   const EX = T.ext.filter(x => x.funcionarioId === f.id).sort((a, b) => str(b.termino).localeCompare(str(a.termino)));
@@ -517,7 +517,7 @@ function funcExtraHtml(f) {
     <div class="head" style="margin:22px 0 8px"><h3 style="margin:0;margin-right:auto">Treinamentos externos</h3>${podeT('rh', 'tst', 'instrutor') ? '<button class="btn sm ghost" id="fx-ext" type="button">+ Externo</button>' : ''}</div><div class="list">${EX.length ? EX.map(extRow).join('') : '<div class="empty">Nenhum.</div>'}</div>
     <h3>Portal do aluno</h3><div class="card">${al ? `<p style="margin:0">Acesso criado · entra com o CPF ou a matrícula <b>${esc(f.matricula)}</b>${al.trocarSenha ? ' · <span class="badge b-warn">ainda não entrou</span>' : ' · <span class="badge b-ok">já entrou</span>'}</p>` : '<p class="note" style="margin:0">Sem acesso ao portal do aluno.</p>'}
     ${MT.length ? '<div style="margin-top:8px">' + MT.map(m => { const c = T.cursos.find(x => x.id === m.cursoId) || {}; return `<div class="ritem"><div class="main"><b>${esc(c.nome || 'Curso removido')}</b><div class="note">${matStatus(m, c)}</div></div><button class="btn sm ghost" data-curso="${esc(c.id)}">Ver curso</button></div>`; }).join('') + '</div>' : ''}
-    ${podeT('rh', 'tst') ? `<div class="actions"><button class="btn ${al ? 'ghost' : 'accent'}" id="fx-al" type="button">${al ? 'Gerar nova senha' : 'Criar acesso ao portal do aluno'}</button>${T.cursos.length ? '<button class="btn ghost" id="fx-lib" type="button">Liberar curso</button>' : ''}</div>` : ''}</div>`;
+    ${podeT('rh', 'tst') ? `<div class="actions">${al && al.aluno === true && al.papel !== 'funcionario' ? '<span class="note" style="align-self:center">É da equipe e usa uma senha só. A nova é gerada em Gestão, em Usuários.</span>' : `<button class="btn ${al ? 'ghost' : 'accent'}" id="fx-al" type="button">${al ? 'Gerar nova senha' : 'Criar acesso ao portal do aluno'}</button>`}${T.cursos.length ? '<button class="btn ghost" id="fx-lib" type="button">Liberar curso</button>' : ''}</div>` : ''}</div>`;
 }
 function funcExtraBind(f) {
   const s = $('#fx-sub'); if (s) s.onclick = () => escolherSubs(f);
