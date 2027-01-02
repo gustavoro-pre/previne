@@ -26,6 +26,7 @@
       P[k] = { x, f: porId[x.funcionarioId] || porCpf[c], dt: dia(x.demData) || (m && isoBR(m[1])) || isoBR(x.situacao) || isoBR(x.obs) || mes(x.comp) + '-28', motivo: str(x.demMotivo) };
     });
     const troca = {}, novos = []; Object.values(P).forEach(({ x, f, dt, motivo }) => { if (f && f.ativo === false && f.demissao) return;
+      if (f && f.ativo !== false && dia(f.admissao) > dt) return; /* saiu e voltou (como PJ, por exemplo): vale o cadastro, que é mais novo que a folha */
       const o = Object.assign({}, f || {}, { id: f ? f.id : 'folha_' + x.cod, nome: (f && f.nome) || x.nome, funcao: (f && f.funcao) || x.cargo, admissao: (f && f.admissao) || isoBR(x.adm), demissao: dt, demissaoMotivo: (f && f.demissaoMotivo) || motivo, reparo: (f && f.reparo) || x.reparo || '', efetivadoEm: (f && f.reparo ? f.efetivadoEm : x.efetivadoEm) || '', ativo: false, soFolha: !f });
       if (f) troca[f.id] = o; else novos.push(o); });
     return F.map(f => troca[f.id] || f).concat(novos);
@@ -56,10 +57,10 @@
   const chave = t => t.norma ? 'N:' + norm(t.norma) : 'T:' + (t.tipoId || t.id);
   function grupos(tt) { const m = new Map(); tt.filter(t => t.ativo !== false).forEach(t => { const k = chave(t); if (!m.has(k)) m.set(k, { k, nome: t.norma || t.nome, tipos: [] }); m.get(k).tipos.push(t); }); return [...m.values()]; }
   const obriga = (g, f) => g.tipos.some(t => { const n = str(t.norma) + ' ' + str(t.nome); return (t.obrig || []).includes(str(f.funcao)) || (!!f.altura && /nr-?\s?35/i.test(n)) || (!!f.quente && /nr-?\s?34/i.test(n)); });
-  /* cada obrigatório de cada pessoa: ok, vence (60 dias), vencido ou nunca. Vale o certificado com a validade mais longa, interno ou de fora */
+  /* cada obrigatório de cada pessoa: ok, vence (60 dias), vencido ou nunca. Vale a validade mais longa, interna ou de fora; certificado sem validade só vale se for o mais novo */
   function obrigatorios(P, tt, tr, ext) {
     const G = grupos(tt), h = hoje(), lim = mais(h, 60), R = {}; tr.concat(ext).forEach(r => { if (dia(r.inicio || r.termino) > h) return; (R[r.funcionarioId] = R[r.funcionarioId] || []).push(r); });
-    return P.flatMap(f => G.filter(g => obriga(g, f)).map(g => { const ids = g.tipos.map(t => t.id), L = (R[f.id] || []).filter(r => ids.includes(r.tipoId) || (r.norma && chave(r) === g.k)), v = L.length ? (L.some(r => !r.validade) ? '9999' : L.map(r => dia(r.validade)).sort().pop()) : '';
+    return P.flatMap(f => G.filter(g => obriga(g, f)).map(g => { const ids = g.tipos.map(t => t.id), L = (R[f.id] || []).filter(r => ids.includes(r.tipoId) || (r.norma && chave(r) === g.k)), ul = L.slice().sort((a, b) => dia(a.termino || a.inicio).localeCompare(dia(b.termino || b.inicio))).pop(), v = !ul ? '' : !ul.validade ? '9999' : L.map(r => dia(r.validade)).sort().pop();
       return { f, nome: g.nome, v: v === '9999' ? '' : v, st: !L.length ? 'nunca' : v < h ? 'vencido' : v <= lim ? 'vence' : 'ok' }; }));
   }
   const apto = O => { const m = new Map(); O.forEach(o => { const x = m.get(o.f.id) || { f: o.f, falta: [] }; if (o.st === 'nunca' || o.st === 'vencido') x.falta.push(o); m.set(o.f.id, x); }); return [...m.values()]; };

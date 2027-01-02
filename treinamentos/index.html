@@ -1764,7 +1764,7 @@ function renderRegras() {
     tipos.forEach(t => { const fs = S.kits.filter(k => (k.ferramentas || []).some(x => norm(x) === norm(t))).map(k => k.funcao); D.tipos[norm(t)] = { nome: t, funcoes: fs.length === funs.length ? [] : fs }; });
     RG.dirty = true; renderRegras(); toast('Preenchido pelos kits. Itens usados por todas as funções ficaram liberados. Revise e salve.', 'ok');
   };
-  $('#rg-save').onclick = async () => { if (!guardWrite()) return; try { await db.doc('config/regras').set({ epi: D.epi, tipos: D.tipos, atualizadoEm: new Date().toISOString(), por: S.uid || '' }); RG.dirty = false; RG.d = null; toast('Regras salvas.', 'ok'); } catch (e) { handleErr(e); } };
+  $('#rg-save').onclick = async () => { if (!guardWrite()) return; try { await db.doc('config/regras').set({ epi: D.epi, tipos: D.tipos, atualizadoEm: new Date().toISOString(), por: S.uid || '' }, { mergeFields: ['epi', 'tipos', 'atualizadoEm', 'por'] }); RG.dirty = false; RG.d = null; toast('Regras salvas.', 'ok'); } catch (e) { handleErr(e); } };
 }
 $('#c-seg').addEventListener('click', e => { if (e.target.closest('[data-sub=regras]')) { RG.d = RG.dirty ? RG.d : null; renderRegras(); } });
 
