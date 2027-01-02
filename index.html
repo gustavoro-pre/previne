@@ -251,7 +251,7 @@ const GRUPOS = [
   { id: 'aluno', icone: '👷', nome: 'Portal do Aluno', desc: 'Onde o funcionário entra com a matrícula para fazer os cursos on-line e assinar padrões e documentos.', hrefs: ['aluno/'] }
 ];
 const EXTRA = [
-  { cond: d => ['admin', 'gerente', 'gestao', 'rh', 'tst'].includes(d.papel) || papelMod(d, 'admissao') === 'rh', icone: '📊', nome: 'Painel da gestão', desc: 'Indicadores de cada área com gráficos e filtros: pessoas, ponto, salários, segurança e a vida de cada funcionário na empresa.', href: 'painel/' },
+  { cond: d => ['admin', 'gerente', 'gestao', 'rh', 'tst', 'almox'].includes(d.papel) || papelMod(d, 'admissao') === 'rh', icone: '📊', nome: 'Painel da gestão', desc: 'Indicadores de cada área com gráficos e filtros: pessoas, ponto, salários, faturamento, segurança, EPI, frota e a vida de cada funcionário na empresa.', href: 'painel/' },
   { cond: d => ['admin', 'gerente', 'gestao', 'rh', 'tst', 'almox'].includes(d.papel) || papelMod(d, 'admissao') === 'rh', icone: '👥', nome: 'Pessoas', desc: 'Todo o cadastro num lugar só: quem trabalha, quem está entrando, quem está saindo e a ficha de cada um.', href: 'pessoas/' },
   { cond: d => ['admin', 'gerente', 'gestao', 'almox', 'tst'].includes(d.papel), icone: '📦', nome: 'Balcão de EPI', desc: 'Entregar EPI em três passos, desfazer, contar o estoque e ver o que falta.', href: 'balcao/' },
   { cond: d => ['admin', 'gestao', 'gerente'].includes(d.papel), icone: '💵', nome: 'Resumo financeiro', desc: 'O que a rotina diária do Conta Azul fez, contas que vencem, vencidas, alertas e o que precisa do seu OK.', href: 'financeiro/' },
