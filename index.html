@@ -183,9 +183,17 @@ a.mod:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(20,33,61,.12)}
 .assbox .go{margin-left:auto;font-size:13px;font-weight:600;color:#1f4e9c;text-decoration:none}
 .mod.grp .mi{background:#e8eef8}.mod.grp .lst{font-size:12px;color:var(--muted)}
 .urow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line)}.urow .main{flex:1;min-width:180px}
+/* só os usuários, aberto pelo menu do início novo */
+.sousu #p-hello,.sousu #p-ass,.sousu #p-gtop,.sousu #p-nota,.sousu #p-mods,.sousu #p-push,.sousu #p-termo{display:none!important}.volta-novo{display:inline-block;margin:14px 0 4px;font-weight:600;color:#1f4e9c;min-height:44px;line-height:44px}
 </style>
+<script>
+/* início novo (inicio.js) ou o antigo, desta página. ?antigo=1 guarda a escolha neste aparelho; ?antigo=0 volta ao novo; ?usuarios=1 abre só os usuários */
+window.NOVO = (() => { const q = location.search; if (/[?&]usuarios=1/.test(q)) return false; let a = ''; try { if (/[?&]antigo=1/.test(q)) localStorage.setItem('inicioAntigo', '1'); if (/[?&]antigo=0/.test(q)) localStorage.removeItem('inicioAntigo'); a = localStorage.getItem('inicioAntigo'); } catch (e) {} return !/[?&]antigo=1/.test(q) && !a; })();
+if (window.NOVO) { document.querySelectorAll('head style').forEach(x => { x.media = 'not all'; }); document.write('<link rel="stylesheet" href="ui.css?v=2"><link rel="stylesheet" href="inicio.css?v=1">'); }
+</script>
 </head>
 <body>
+<div id="antigo">
 <header><div class="hwrap">
   <div class="logo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3a2a00" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg></div>
   <div><div class="htitle">PREVINE ELÉTRICA</div><div class="hsub" id="p-emp">Portal de gestão</div></div>
@@ -193,6 +201,7 @@ a.mod:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(20,33,61,.12)}
   <button id="usermenu" hidden type="button"><b></b><span>Sair</span></button>
 </div></header>
 <main>
+  <a class="volta-novo" href="?antigo=0" id="p-novo">‹ Voltar ao início novo</a>
   <div class="hello" id="p-hello"></div>
   <div id="p-ass" class="assbox" hidden></div>
   <div id="p-termo" class="pushbox" hidden></div>
@@ -205,6 +214,20 @@ a.mod:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(20,33,61,.12)}
     <div id="p-ubody"></div>
   </section>
 </main>
+</div>
+<template id="novo">
+<div id="app">
+  <nav id="lado" aria-label="Menu"></nav>
+  <div>
+    <header id="topo"><span class="logo" hidden></span><h1 id="tit">Início</h1><span class="conn" id="conn">Conectando…</span><button id="usermenu" hidden type="button"><b></b><span>Sair</span></button></header>
+    <main><div id="avisos"><div id="p-termo" class="alerta avis" hidden></div></div><div id="tela"><div class="vazio">Carregando…</div></div><div id="p-push" class="avis push" hidden></div></main>
+  </div>
+</div>
+<nav id="baixo" aria-label="Menu"></nav>
+<div id="jan" hidden></div>
+<div id="aviso" role="status"><span></span><button type="button" hidden>Desfazer</button></div>
+</template>
+<script>if (window.NOVO) { document.getElementById('antigo').replaceWith(document.getElementById('novo').content); } else if (/[?&]usuarios=1/.test(location.search)) document.body.classList.add('sousu');</script>
 <div id="gate"></div>
 <div id="toast"></div>
 <script src="logo.js"></script>
@@ -264,7 +287,7 @@ const EXTRA = [
   { cond: d => d.papel === 'admin', icone: '🔐', nome: 'Registro de acessos', desc: 'Quem viu salários, contracheques, carta-convite e salário de admissão (LGPD). Só o Administrador vê.', href: 'acessos/' },
   { cond: d => temModulo(d, 'treinamentos'), icone: '👷', nome: 'Portal do aluno', desc: 'Onde o funcionário entra com a matrícula para fazer os cursos on-line e assinar os padrões. Envie este link para a equipe.', href: 'aluno/', blank: true }
 ];
-let GRP = (location.hash.match(/^#g=(\w+)/) || [])[1] || '';
+let GRP = /[?&]usuarios=1/.test(location.search) ? 'ges' : (location.hash.match(/^#g=(\w+)/) || [])[1] || '';
 const PENDS = { cert: [], doc: [], adm: [], aut: [], mat: [], emp: [], pra: [] };
 const PAPEIS = {
   admin: ['Administrador', 'Acesso total a todos os módulos, usuários e aprovações'],
@@ -355,7 +378,7 @@ document.addEventListener('click', e => {
   const a = e.target.closest('[data-g]'); if (a) { e.preventDefault(); GRP = a.dataset.g; history.pushState(null, '', '#g=' + GRP); renderMods(); renderUsers(); window.scrollTo(0, 0); return; }
   if (e.target.id === 'p-voltar') { GRP = ''; history.pushState(null, '', location.pathname); renderMods(); }
 });
-window.addEventListener('popstate', () => { GRP = (location.hash.match(/^#g=(\w+)/) || [])[1] || ''; renderMods(); renderUsers(); });
+window.addEventListener('popstate', () => { if (window.NOVO) return; GRP = (location.hash.match(/^#g=(\w+)/) || [])[1] || ''; renderMods(); renderUsers(); });
 /* termo de proteção de dados de quem usa o portal da equipe: pede uma vez por dia e fica no cartão até assinar. Não bloqueia nada */
 async function pedirTermo(db) {
   if (!TERMO.LIGADO) return;
@@ -432,6 +455,7 @@ function renderUsers() {
   $$('#p-ubody [data-pat]').forEach(b => { let armed = false; b.onclick = async () => { const u = U[b.dataset.pat]; if (u.ativo !== false && !armed) { armed = true; b.textContent = 'Confirmar'; return; } try { await F.atualizarUsuario(b.dataset.pat, { ativo: u.ativo === false }); toast(u.ativo === false ? 'Reativado.' : 'Desativado.', 'ok'); } catch (e) { toast('Não foi possível alterar.', 'bad'); } }; });
 }
 (async () => {
+  if (window.NOVO) return; /* quem desenha é inicio.js */
   const db = await claude.use('db');
   db.doc('config/empresa').onSnapshot(s => { const e = s.exists ? s.data() : {}; if (e.nome) $('#p-emp').textContent = e.nome;
     if (/^data:image\/(png|jpeg);base64,/.test(str(e.logo))) { const l = $('header .logo'); l.classList.add('img'); l.innerHTML = `<img src="${e.logo}" alt="Logo">`; } }, () => {});
@@ -480,5 +504,10 @@ function renderUsers() {
     db.collection('decisoes').onSnapshot(q => { DEC = new Set(q.docs.map(x => x.id)); upd(); }, () => {}); }
 })();
 </script>
+<script src="reparo.js?v=1"></script>
+<script src="ui.js?v=1"></script>
+<script src="contas.js?v=3"></script>
+<script src="pendencias.js?v=1"></script>
+<script src="inicio.js?v=1"></script>
 </body>
 </html>
