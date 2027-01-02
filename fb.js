@@ -49,7 +49,7 @@ async function senhaProvisoria(u) {
   try {
     const r = await tempo(fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_CONFIG.apiKey, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: await u.getIdToken() }) }), 10000);
     const x = r.ok && ((await r.json()).users || [])[0]; if (!x || !x.passwordUpdatedAt || !x.createdAt) return null;
-    if (Number(x.passwordUpdatedAt) - Number(x.createdAt) < 5000) return true;
+    if (Number(x.passwordUpdatedAt) - Number(x.createdAt) < 1000) return true;
     try { localStorage.setItem(k, '1'); } catch (e) {} return false;
   } catch (e) { return null; }
 }
