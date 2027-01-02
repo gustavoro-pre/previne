@@ -1,0 +1,28 @@
+name: Teste da entrada por CPF
+# Emulador do Firebase com pessoas inventadas. Não usa nenhuma chave e não toca o banco de verdade.
+on:
+  push:
+    branches: [entrada-cpf-equipe]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  teste:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - name: Testar
+        run: |
+          cd tools && npm init -y >/dev/null && npm install --no-audit --no-fund firebase-admin@12 playwright firebase-tools@13.35.1 >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+          echo '{"firestore":{"rules":"firestore.rules"},"emulators":{"auth":{"port":9099,"host":"127.0.0.1"},"firestore":{"port":8085,"host":"127.0.0.1"},"ui":{"enabled":false},"singleProjectMode":false}}' > ../firebase.teste.json
+          cd .. && tools/node_modules/.bin/firebase emulators:exec --config firebase.teste.json --only auth,firestore --project demo-x "node tools/teste-entrada-cpf.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: telas, path: /tmp/telas, retention-days: 3 }

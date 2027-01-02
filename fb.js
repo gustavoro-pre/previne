@@ -2,7 +2,7 @@
    Expõe para o app a mesma interface que ele já usava: claude.use('db' | 'user' | 'downloads'). */
 import { FIREBASE_CONFIG, VAPID_KEY } from './firebase-config.js';
 import { initializeApp, deleteApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword, setPersistence, browserLocalPersistence } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, updatePassword, createUserWithEmailAndPassword, setPersistence, browserLocalPersistence } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { initializeFirestore, persistentLocalCache, persistentSingleTabManager, collection, doc, getDoc, getDocs, getDocFromServer, getDocFromCache, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, orderBy, limit, writeBatch, serverTimestamp, runTransaction } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const MOD = window.__MODULO || 'portal'; /* qual módulo carregou este arquivo */
@@ -25,14 +25,49 @@ const errPt = e => ({
 }[e && e.code] || ('Erro: ' + ((e && e.message) || e)));
 
 function telaLogin() {
-  showGate(`<h1>${esc(MOD_NOME[MOD] || 'PREVINE')}</h1><p class="gsub">Entre com seu e-mail e senha</p>
-    <form id="g-form"><label>E-mail</label><input id="g-email" type="email" autocomplete="username" required>
-    <label>Senha</label><input id="g-pass" type="password" autocomplete="current-password" required>
+  showGate(`<h1>${esc(MOD_NOME[MOD] || 'PREVINE')}</h1><p class="gsub">Entre com seu e-mail ou CPF e a senha</p>
+    <form id="g-form"><label for="g-email">E-mail ou CPF</label><input id="g-email" type="text" inputmode="email" autocapitalize="none" spellcheck="false" autocomplete="username" required>
+    <label for="g-pass">Senha</label><input id="g-pass" type="password" autocomplete="current-password" required>
     <button class="btn primary big" type="submit" style="margin-top:14px">Entrar</button></form>
     <button class="link" id="g-forgot" type="button" style="margin-top:10px">Esqueci minha senha / primeiro acesso</button>
     <p class="gmsg"></p>`);
-  gate.querySelector('#g-form').onsubmit = async e => { e.preventDefault(); msg('Entrando…'); try { await signInWithEmailAndPassword(auth, gate.querySelector('#g-email').value.trim(), gate.querySelector('#g-pass').value); } catch (er) { msg(errPt(er), true); } };
-  gate.querySelector('#g-forgot').onclick = async () => { const em = gate.querySelector('#g-email').value.trim(); if (!em) return msg('Digite seu e-mail acima e toque de novo.', true); try { await sendPasswordResetEmail(auth, em); msg('Se o e-mail estiver cadastrado, você vai receber um link para criar ou trocar a senha. Confira também o spam.'); } catch (er) { msg(errPt(er), true); } };
+  gate.querySelector('#g-form').onsubmit = async e => { e.preventDefault(); msg('Entrando…'); const quem = gate.querySelector('#g-email').value.trim(), senha = gate.querySelector('#g-pass').value;
+    try { await signInWithEmailAndPassword(auth, quem.includes('@') ? quem : await emailDoCpf(quem), senha); }
+    catch (er) { msg(!quem.includes('@') && /invalid-credential|wrong-password|user-not-found|sem-cpf/.test((er && er.code) || '') ? 'CPF ou senha incorretos. Para cursos e assinaturas, entre pelo Portal do Aluno.' : errPt(er), true); } };
+  gate.querySelector('#g-forgot').onclick = async () => { const em = gate.querySelector('#g-email').value.trim(); if (!em) return msg('Digite seu e-mail acima e toque de novo.', true); if (!em.includes('@')) return msg('Quem entra com CPF pede uma senha nova ao administrador.', true); try { await sendPasswordResetEmail(auth, em); msg('Se o e-mail estiver cadastrado, você vai receber um link para criar ou trocar a senha. Confira também o spam.'); } catch (er) { msg(errPt(er), true); } };
+}
+/* equipe sem e-mail: entra com o CPF. login/eq<cpf> aponta para a conta; é outra conta, separada da do Portal do Aluno (login/<cpf>) */
+async function emailDoCpf(v) {
+  const c = cpfValido(v); if (!c) throw { code: 'sem-cpf' };
+  let s; try { s = await getDocFromServer(doc(fs, 'login/eq' + c)); } catch (e) { throw { code: 'auth/network-request-failed' }; }
+  if (!s.exists() || !s.data().email) throw { code: 'sem-cpf' };
+  return s.data().email;
+}
+/* a senha provisória ainda vale? O Firebase guarda quando a conta nasceu e quando a senha mudou: iguais = ninguém trocou. null = não deu para saber */
+async function senhaProvisoria(u) {
+  const k = 'senhaPropria|' + u.uid; try { if (localStorage.getItem(k)) return false; } catch (e) {}
+  try {
+    const r = await tempo(fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_CONFIG.apiKey, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: await u.getIdToken() }) }), 10000);
+    const x = r.ok && ((await r.json()).users || [])[0]; if (!x || !x.passwordUpdatedAt || !x.createdAt) return null;
+    if (Number(x.passwordUpdatedAt) - Number(x.createdAt) < 5000) return true;
+    try { localStorage.setItem(k, '1'); } catch (e) {} return false;
+  } catch (e) { return null; }
+}
+function telaNovaSenha(u) {
+  showGate(`<h1>Crie a sua senha</h1><p class="gsub">A senha que você recebeu só serve para este primeiro acesso.</p>
+    <form id="g-form"><label for="g-n1">Senha nova (8 ou mais, com letra e número)</label><input id="g-n1" type="password" autocomplete="new-password" minlength="8" required>
+    <label for="g-n2">Repita a senha nova</label><input id="g-n2" type="password" autocomplete="new-password" minlength="8" required>
+    <button class="btn primary big" type="submit" style="margin-top:14px">Salvar e entrar</button></form>
+    <button class="link" id="g-out" type="button" style="margin-top:10px">Sair</button><p class="gmsg"></p>`);
+  gate.querySelector('#g-out').onclick = () => signOut(auth).then(() => location.reload());
+  gate.querySelector('#g-form').onsubmit = async e => {
+    e.preventDefault(); const a = gate.querySelector('#g-n1').value, b = gate.querySelector('#g-n2').value;
+    if (a.length < 8 || !/[a-zA-Z]/.test(a) || !/\d/.test(a)) return msg('Use 8 ou mais caracteres, com letra e número.', true);
+    if (a !== b) return msg('As duas senhas não estão iguais.', true);
+    msg('Salvando…');
+    try { await updatePassword(u, a); location.reload(); }
+    catch (er) { if (er && er.code === 'auth/requires-recent-login') { await signOut(auth); location.reload(); } else msg(errPt(er), true); }
+  };
 }
 function telaSetup() {
   showGate(`<h1>Configuração inicial</h1><p class="gsub">Crie a conta do primeiro administrador. Isso só aparece uma vez.</p>
@@ -244,7 +279,33 @@ async function criarUsuario({ nome, email, papel, modulos }) {
     return uid;
   } finally { deleteApp(tmp).catch(() => {}); }
 }
-const reenviarConvite = email => sendPasswordResetEmail(auth, email);
+/* equipe sem e-mail: a conta usa um endereço interno, que não recebe mensagens, e a senha provisória aparece só para quem cadastrou.
+   trocaUid = gerar senha nova para quem já existe: nasce outra conta com o mesmo acesso e a antiga é desativada */
+const DOM_CPF = '@acesso.previneeletrica.com.br', entraPorCpf = u => String((u && u.email) || '').endsWith(DOM_CPF);
+async function criarUsuarioCpf({ nome, cpf, papel, modulos, trocaUid }) {
+  if (!navigator.onLine) throw { message: 'Precisa de internet.' };
+  const ant = trocaUid ? USERS[trocaUid] : null, chave = ant ? String(ant.login || '') : 'eq' + cpfValido(cpf);
+  if (!/^eq\d{11}$/.test(chave)) throw { message: 'CPF inválido.' };
+  const lref = doc(fs, 'login/' + chave);
+  let l; try { l = await getDocFromServer(lref); } catch (e) { throw { message: 'Sem conexão com o servidor. Tente de novo.' }; }
+  if (!ant && l.exists()) throw { message: 'Esse CPF já tem acesso. Procure a pessoa na lista.' };
+  if (ant && l.exists() && l.data().uid !== trocaUid) throw { message: 'Esse CPF já aponta para outra conta. Recarregue a página.' };
+  const senha = Array.from(crypto.getRandomValues(new Uint32Array(8)), n => n % 10).join('');
+  const email = 'u' + Array.from(crypto.getRandomValues(new Uint32Array(2)), n => n.toString(36)).join('') + DOM_CPF;
+  const tmp = initializeApp(FIREBASE_CONFIG, 'cadastro-' + Date.now());
+  try {
+    const a2 = getAuth(tmp); let u2;
+    try { u2 = (await createUserWithEmailAndPassword(a2, email, senha)).user; } catch (e) { throw { message: errPt(e) }; }
+    const agora = new Date().toISOString(), b = writeBatch(fs), base = ant ? Object.assign({}, ant) : { nome, papel, modulos: modulos || {} };
+    b.set(doc(fs, 'usuarios/' + u2.uid), Object.assign(base, { email, login: chave, ativo: true, trocarSenha: true, criadoEm: agora, por: ME.uid }));
+    b.set(lref, { email, uid: u2.uid, em: agora });
+    if (ant) b.update(doc(fs, 'usuarios/' + trocaUid), { ativo: false, trocadaPor: u2.uid });
+    try { await b.commit(); } catch (e) { throw { message: 'Não foi possível cadastrar. O acesso não mudou.' }; }
+    await signOut(a2).catch(() => {});
+    return { senha };
+  } finally { deleteApp(tmp).catch(() => {}); }
+}
+const reenviarConvite = email => String(email).endsWith(DOM_CPF) ? Promise.reject(new Error('Esta pessoa entra com CPF.')) : sendPasswordResetEmail(auth, email);
 /* acesso do funcionário ao portal do aluno: entra com o CPF ou com a matrícula; a conta usa um e-mail interno que não recebe mensagens.
    cpfInicial: a senha provisória é o CPF (no portal a pessoa digita só os 5 primeiros números); sem isso é sorteada, para os links que já levam a senha */
 const cpfValido = v => { const c = String(v || '').replace(/\D/g, ''); if (c.length !== 11 || /^(\d)\1+$/.test(c)) return ''; for (const n of [9, 10]) { let s = 0; for (let i = 0; i < n; i++) s += +c[i] * (n + 1 - i); if ((s * 10) % 11 % 10 !== +c[n]) return ''; } return c; };
@@ -302,13 +363,14 @@ onAuthStateChanged(auth, async u => {
   if ((!d || d.ativo === false) && !perf.__srv) return telaErro(); /* só mostra 'Acesso não liberado' com a resposta do servidor (o cache do aparelho pode estar velho) */
   if (!d || d.ativo === false) return telaSemAcesso(u);
   if (d.papel === 'funcionario') { location.replace(new URL('./aluno/', import.meta.url).href); return; }
+  if (d.trocarSenha === true && entraPorCpf(u)) { const p = await senhaProvisoria(u); if (p === null) return telaErro(); if (p) return telaNovaSenha(u); }
   const pm = papelNoModulo(d);
   if (MOD !== 'portal' && pm === 'nenhum') return telaSemModulo();
   ME = { uid: u.uid, email: u.email, nome: d.nome || u.email, papel: pm };
   /* registro de acesso a dados sensíveis (LGPD): quem viu salário, contracheque, carta-convite… (1 registro por item a cada 10 min) */
   const LOGV = {}; const logAcesso = (oque, ref, det) => { try { const k = oque + '|' + (ref || ''); if (LOGV[k] && Date.now() - LOGV[k] < 6e5) return; LOGV[k] = Date.now();
     setDoc(doc(collection(fs, 'acessos')), { uid: u.uid, nome: ME.nome, email: u.email || '', modulo: MOD, oque: String(oque || ''), ref: String(ref || ''), det: String(det || '').slice(0, 200), em: new Date().toISOString() }).catch(() => {}); } catch (e) {} };
-  window.__FB = { modulo: MOD, perfil: d, papel: pm, papelGeral: d.papel, uid: u.uid, nome: ME.nome, email: u.email, logAcesso, criarUsuario, criarAluno, reenviarConvite, atualizarUsuario, ativarPush, pushStatus, users: () => USERS, sair: () => signOut(auth).then(() => location.reload()) };
+  window.__FB = { modulo: MOD, perfil: d, papel: pm, papelGeral: d.papel, uid: u.uid, nome: ME.nome, email: u.email, logAcesso, criarUsuario, criarUsuarioCpf, entraPorCpf, criarAluno, reenviarConvite, atualizarUsuario, ativarPush, pushStatus, users: () => USERS, sair: () => signOut(auth).then(() => location.reload()) };
   const usersFonte = ['portal', 'ferramentas', 'treinamentos'].includes(MOD) ? collection(fs, 'usuarios') : doc(fs, 'usuarios/' + u.uid);
   onSnapshot(usersFonte, s => { USERS = {}; (s.docs || [s]).forEach(x => { if (x.exists && !x.exists()) return; USERS[x.id] = x.data(); }); const m = USERS[u.uid]; if (m && (m.ativo === false || m.papel !== window.__FB.papelGeral || JSON.stringify(m.modulos || {}) !== JSON.stringify(d.modulos || {}) || (m.verSalarios === true) !== (d.verSalarios === true) || (m.verRanking === true) !== (d.verRanking === true))) location.reload(); window.dispatchEvent(new Event('fb-users')); }, () => {});
   const um = document.getElementById('usermenu'); if (um) { um.hidden = false; um.querySelector('b').textContent = ME.nome.split(' ')[0]; um.onclick = () => { if (confirmSair()) window.__FB.sair(); }; }

@@ -382,47 +382,56 @@ function renderPush() {
     : '<span>🔔</span><div class="m">Receba aviso no celular quando houver documento aguardando o seu de acordo.</div><button class="btn primary sm" id="p-pushgo" type="button">Ativar notificações</button>';
   const b = $('#p-pushgo'); if (b) b.onclick = async () => { b.disabled = true; b.textContent = 'Ativando…'; try { await F.ativarPush(); toast('Notificações ativadas neste aparelho.', 'ok'); } catch (e) { toast(({ bloqueado: 'Permissão negada no navegador.', 'sem-suporte': 'Este navegador não aceita notificações.' })[e.message] || 'Não foi possível ativar: ' + (e.message || e), 'bad'); } renderPush(); };
 }
+/* senha provisória de quem entra com CPF: aparece uma vez, só nesta tela, e não fica guardada */
+let PROV = null;
+const provHtml = () => PROV ? `<div class="aviso" role="status" style="flex-wrap:wrap"><span>Senha provisória de ${esc(PROV.nome)}: <b id="pu-provs" style="font-size:20px;letter-spacing:2px">${esc(PROV.senha)}</b><br><span style="font-weight:400">Entregue só à pessoa. Ela entra em ${esc(location.host)} com o CPF e esta senha, e o portal pede para criar a dela. Ao fechar, a senha não aparece de novo.</span></span><button class="btn sm" id="pu-provx" type="button" style="margin-left:auto">Fechar</button></div>` : '';
 function renderUsers() {
   const F = window.__FB, d = F.perfil; const souAdm = d.papel === 'admin', souGestao = d.papel === 'gestao';
   $('#p-users').hidden = !(souAdm || souGestao); if ($('#p-users').hidden) return;
   const ae = document.activeElement; if (ae && ['pu-n', 'pu-e', 'pu-p', 'pu-t', 'pu-i', 'pu-a', 'pu-d', 'pu-o', 'pu-pr', 'pu-pa'].includes(ae.id)) return;
-  const U0 = F.users(); const U = {}; Object.keys(U0).forEach(k => { if (U0[k].papel !== 'funcionario') U[k] = U0[k]; });
+  const U0 = F.users(); const U = {}; Object.keys(U0).forEach(k => { if (U0[k].papel !== 'funcionario' && !U0[k].trocadaPor) U[k] = U0[k]; });
   const me = F.uid; const ALTOS = ['admin', 'gerente'];
   const protegido = u => souGestao && ALTOS.includes(u.papel);
   const opt = (sel, travado) => Object.entries(PAPEIS).filter(([k]) => travado || !souGestao || !ALTOS.includes(k)).map(([k, v]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${v[0]}</option>`).join('');
   const optM = (id, sel) => { const o = Object.assign({}, PAPEIS_MOD[id]); if (id === 'indicadores') AREAS.forEach(a => o['area:' + a.id] = 'Só a área ' + a.nome); if (!o[sel] && sel !== 'admin' && sel !== 'gestao') o[sel] = nomeMod(id, sel);
     return (['admin', 'gestao'].includes(sel) ? `<option value="" selected>${sel === 'admin' ? 'Administrador (tudo)' : 'Gestão (tudo)'}</option>` : '') + Object.entries(o).map(([k, v]) => `<option value="${esc(k)}" ${sel === k ? 'selected' : ''}>${esc(v)}</option>`).join(''); };
   const ids = Object.keys(U).sort((a, b) => (U[a].ativo === false) - (U[b].ativo === false) || str(U[a].nome).localeCompare(str(U[b].nome), 'pt'));
-  $('#p-ubody').innerHTML = `<div class="card"><p class="ct">Cadastrar usuário</p><p class="cs">A pessoa recebe um e-mail para criar a própria senha. Depois entra no portal com e-mail e senha. Funcionários que só fazem cursos usam o portal do aluno (o acesso é criado no módulo Treinamentos).</p>
-    <div class="grid2"><div><label for="pu-n">Nome completo</label><input id="pu-n"></div><div><label for="pu-e">E-mail</label><input id="pu-e" type="email" autocomplete="off"></div></div>
+  $('#p-ubody').innerHTML = `<div class="card"><p class="ct">Cadastrar usuário</p><p class="cs">Com e-mail, a pessoa recebe um link para criar a própria senha. Com CPF, o portal mostra aqui uma senha provisória para você entregar, e ela cria a dela no primeiro acesso. Funcionários que só fazem cursos usam o portal do aluno (o acesso é criado no módulo Treinamentos).</p>
+    <div class="grid2"><div><label for="pu-n">Nome completo</label><input id="pu-n"></div><div><label for="pu-e">E-mail ou CPF</label><input id="pu-e" type="text" inputmode="email" autocapitalize="none" autocomplete="off"></div></div>
     <div class="grid3"><div><label for="pu-p">Ferramentas & EPI</label><select id="pu-p">${opt('nenhum')}</select></div><div><label for="pu-t">Treinamentos</label><select id="pu-t">${optM('treinamentos', 'nenhum')}</select></div><div><label for="pu-i">Indicadores</label><select id="pu-i">${optM('indicadores', 'nenhum')}</select></div><div><label for="pu-a">Alocação em OM</label><select id="pu-a">${optM('alocacao', 'nenhum')}</select></div><div><label for="pu-d">Admissão</label><select id="pu-d">${optM('admissao', 'nenhum')}</select></div><div><label for="pu-o">Documentação</label><select id="pu-o">${optM('documentos', 'nenhum')}</select></div><div><label for="pu-pr">Propostas</label><select id="pu-pr">${optM('propostas', 'nenhum')}</select></div><div><label for="pu-pa">Pasta do funcionário</label><select id="pu-pa">${optM('pastas', 'nenhum')}</select></div></div>
-    <div class="actions"><button class="btn primary" id="pu-add">Cadastrar e enviar convite</button></div></div>
+    <div class="actions"><button class="btn primary" id="pu-add">Cadastrar</button></div>${provHtml()}</div>
     <div class="card"><p class="ct">Usuários (${ids.length})</p>${ids.map(id => { const u = U[id]; const eu = id === me; const trav = eu || protegido(u); const ad = u.papel === 'admin';
       const sm = mid => `<label class="note" style="margin:0">${({ treinamentos: 'Treinamentos', indicadores: 'Indicadores', alocacao: 'Alocação em OM', admissao: 'Admissão', documentos: 'Documentação', propostas: 'Propostas', pastas: 'Pasta do funcionário' })[mid]}</label><select data-pm="${esc(id)}|${mid}" style="width:auto;padding:7px" ${trav || ad ? 'disabled' : ''}>${optM(mid, papelMod(u, mid))}</select>`;
-      return `<div class="urow"><div class="main"><b>${esc(u.nome)}</b>${eu ? ' <span class="badge b-info">você</span>' : ''}${u.ativo === false ? ' <span class="badge b-bad">Desativado</span>' : ''}<div class="t2 note">${esc(u.email)}</div></div>
+      return `<div class="urow"><div class="main"><b>${esc(u.nome)}</b>${eu ? ' <span class="badge b-info">você</span>' : ''}${u.ativo === false ? ' <span class="badge b-bad">Desativado</span>' : ''}<div class="t2 note">${F.entraPorCpf(u) ? 'Entra com o CPF ' + esc(str(u.login).replace(/^eq\d{3}(\d{3})(\d{3})\d{2}$/, '***.$1.$2-**')) : esc(u.email)}</div></div>
       <label class="note" style="margin:0">Ferramentas & EPI</label><select data-pp="${esc(id)}" style="width:auto;padding:7px" ${trav ? 'disabled' : ''}>${opt(u.papel, trav)}</select>
       ${sm('treinamentos')}${sm('indicadores')}${sm('alocacao')}${sm('admissao')}${sm('documentos')}${sm('propostas')}${sm('pastas')}
       ${U[me] && U[me].verSalarios === true ? `<label class="note" style="margin:0;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-pvs="${esc(id)}" ${u.verSalarios === true ? 'checked' : ''} ${eu ? 'disabled' : ''}> Vê salários</label>` : (u.verSalarios === true ? '<span class="badge b-warn">Vê salários</span>' : '')}
       ${souAdm && d.verRanking === true ? `<label class="note" style="margin:0;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-pvr="${esc(id)}" ${u.verRanking === true ? 'checked' : ''} ${eu ? 'disabled' : ''}> Vê ranking</label>` : ''}
-      ${protegido(u) ? '' : `<button class="btn sm ghost" data-pinv="${esc(u.email)}">Reenviar convite</button>`}${trav ? '' : `<button class="btn sm ${u.ativo === false ? 'ghost' : 'danger'}" data-pat="${esc(id)}">${u.ativo === false ? 'Reativar' : 'Desativar'}</button>`}</div>`; }).join('')}</div>
+      ${protegido(u) ? '' : F.entraPorCpf(u) ? (eu || u.ativo === false ? '' : `<button class="btn sm ghost" data-pnova="${esc(id)}">Gerar senha nova</button>`) : `<button class="btn sm ghost" data-pinv="${esc(u.email)}">Reenviar convite</button>`}${trav ? '' : `<button class="btn sm ${u.ativo === false ? 'ghost' : 'danger'}" data-pat="${esc(id)}">${u.ativo === false ? 'Reativar' : 'Desativar'}</button>`}</div>`; }).join('')}</div>
     <div class="card"><p class="ct">O que cada perfil faz</p><div class="tbwrap"><table class="tb"><thead><tr><th>Perfil</th><th>Acesso</th></tr></thead><tbody>${Object.values(PAPEIS).map(p => `<tr><td><b>${p[0]}</b></td><td>${p[1]}</td></tr>`).join('')}${DESC_MOD.map(p => `<tr><td><b>${p[0]}</b></td><td>${p[1]}</td></tr>`).join('')}</tbody></table></div>
     <p class="note"><b>Vê salários</b>: folha, contracheques, salários nos indicadores e na admissão e documentos de RH com salário. Só quem já tem essa permissão pode dá-la a outra pessoa.</p><p class="note">Quem não tem perfil definido em Treinamentos herda: Gerente vira Gestor, TST e RH continuam TST e RH. Gestão e Administrador veem tudo.</p></div>`;
   $('#pu-add').onclick = async () => {
     const nome = $('#pu-n').value.trim(), email = $('#pu-e').value.trim().toLowerCase(), papel = $('#pu-p').value;
     const modulos = { treinamentos: $('#pu-t').value, indicadores: $('#pu-i').value, alocacao: $('#pu-a').value, admissao: $('#pu-d').value, documentos: $('#pu-o').value, propostas: $('#pu-pr').value, pastas: $('#pu-pa').value };
     if (nome.split(/\s+/).length < 2) return toast('Informe o nome completo.', 'bad');
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast('E-mail inválido.', 'bad');
+    const porCpf = /^[\d.\-\s]+$/.test(email);
+    if (!porCpf && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return toast('E-mail ou CPF inválido.', 'bad');
     if (Object.values(U0).some(u => str(u.email).toLowerCase() === email)) return toast('Esse e-mail já está cadastrado.', 'bad');
     if (papel === 'nenhum' && Object.values(modulos).every(v => v === 'nenhum')) return toast('Dê acesso a pelo menos um módulo.', 'bad');
     const b = $('#pu-add'); b.disabled = true; b.textContent = 'Cadastrando…';
-    try { await F.criarUsuario({ nome, email, papel, modulos }); toast(`Convite enviado para ${email}.`, 'ok'); $('#pu-n').value = ''; $('#pu-e').value = ''; }
+    try { if (porCpf) { PROV = { nome, senha: (await F.criarUsuarioCpf({ nome, cpf: email, papel, modulos })).senha }; renderUsers(); } else { await F.criarUsuario({ nome, email, papel, modulos }); toast(`Convite enviado para ${email}.`, 'ok'); $('#pu-n').value = ''; $('#pu-e').value = ''; } }
     catch (e) { toast((e && e.message) || 'Não foi possível cadastrar.', 'bad'); }
-    finally { b.disabled = false; b.textContent = 'Cadastrar e enviar convite'; }
+    finally { b.disabled = false; b.textContent = 'Cadastrar'; }
   };
   $$('#p-ubody [data-pp]').forEach(sl => sl.onchange = async () => { try { await F.atualizarUsuario(sl.dataset.pp, { papel: sl.value }); toast('Perfil alterado.', 'ok'); } catch (e) { toast('Não foi possível alterar.', 'bad'); } });
   $$('#p-ubody [data-pm]').forEach(sl => sl.onchange = async () => { const [uid, mid] = sl.dataset.pm.split('|'); if (!sl.value) return; const m = Object.assign({}, U[uid].modulos || {}, { [mid]: sl.value });
     try { await F.atualizarUsuario(uid, { modulos: m }); toast('Acesso alterado.', 'ok'); } catch (e) { toast('Não foi possível alterar.', 'bad'); } });
   $$('#p-ubody [data-pinv]').forEach(b => b.onclick = async () => { try { await F.reenviarConvite(b.dataset.pinv); toast('Convite reenviado.', 'ok'); } catch (e) { toast('Não foi possível reenviar.', 'bad'); } });
+  const pf = $('#pu-provx'); if (pf) pf.onclick = () => { PROV = null; renderUsers(); };
+  $$('#p-ubody [data-pnova]').forEach(b => { let armed = false; b.onclick = async () => {
+    if (!armed) { armed = true; b.textContent = 'Confirmar: a senha atual deixa de valer'; return; }
+    b.disabled = true; const u = U[b.dataset.pnova];
+    try { PROV = { nome: u.nome, senha: (await F.criarUsuarioCpf({ trocaUid: b.dataset.pnova })).senha }; renderUsers(); $('#p-users').scrollIntoView(); } catch (e) { toast((e && e.message) || 'Não foi possível gerar.', 'bad'); b.disabled = false; } }; });
   $$('#p-ubody [data-pvr]').forEach(c => c.onchange = async () => { try { await F.atualizarUsuario(c.dataset.pvr, { verRanking: c.checked }); toast(c.checked ? 'Agora vê o ranking.' : 'Não vê mais o ranking.', 'ok'); } catch (e) { c.checked = !c.checked; toast('Não foi possível alterar.', 'bad'); } });
   $$('#p-ubody [data-pvs]').forEach(c => c.onchange = async () => { try { await F.atualizarUsuario(c.dataset.pvs, { verSalarios: c.checked }); toast(c.checked ? 'Agora vê salários.' : 'Não vê mais salários.', 'ok'); } catch (e) { c.checked = !c.checked; toast('Não foi possível alterar.', 'bad'); } });
   $$('#p-ubody [data-pat]').forEach(b => { let armed = false; b.onclick = async () => { const u = U[b.dataset.pat]; if (u.ativo !== false && !armed) { armed = true; b.textContent = 'Confirmar'; return; } try { await F.atualizarUsuario(b.dataset.pat, { ativo: u.ativo === false }); toast(u.ativo === false ? 'Reativado.' : 'Desativado.', 'ok'); } catch (e) { toast('Não foi possível alterar.', 'bad'); } }; });
