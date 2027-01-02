@@ -1431,6 +1431,14 @@ async function caInfo(ca) {
   try { if (!CAEPI.nomes[sh]) CAEPI.nomes[sh] = await fetch('../ca/' + sh + '.json', { cache: 'no-cache' }).then(x => x.ok ? x.json() : {}); nome = CAEPI.nomes[sh][k] || null; } catch (_) {}
   return { k, achou: true, validade: r[0] || '', situacao: r[1] || '', equipamento: nome ? nome[0] : '', fabricante: nome ? nome[1] : '' };
 }
+/* O arquivo do MTE pode estar atrasado. Se a validade do cadastro é mais nova que a da base e foi conferida depois do arquivo, ela fica.
+   CA suspenso ou cancelado na base vale sempre, e validade do cadastro que já passou continua vencida (caState). */
+function caVale(p, r) {
+  const b = { validade: str(r[0]), situacao: str(r[1]) };
+  if (b.situacao && !/^(V[ÁA]LIDO|VENCIDO)$/i.test(b.situacao.trim())) return b;
+  const v = str(p.validadeCA), conf = str(p.caConferidoEm || p.criadoEm).slice(0, 10), arq = str((CAEPI.base || {}).dataArquivo);
+  return v && b.validade && v > b.validade && conf > arq ? { validade: v, situacao: 'VÁLIDO', mantida: true } : b;
+}
 function caBaseNota() {
   const b = CAEPI.base; if (!b) return 'Base oficial de CAs ainda não disponível: a validade do CA fica manual por enquanto.';
   const velha = str(b.dataArquivo) && str(b.dataArquivo) < addDays(-45);
@@ -1443,7 +1451,7 @@ async function caSync() {
   let n = 0;
   for (const p of S.epis) {
     if (p.semCA) continue; const r = b.ca[caKey(p.ca)]; if (!r) continue;
-    const d = {}; if (r[0] && r[0] !== str(p.validadeCA)) d.validadeCA = r[0]; if (r[1] && r[1] !== str(p.caSituacao)) d.caSituacao = r[1];
+    const c = caVale(p, r), d = {}; if (c.validade && c.validade !== str(p.validadeCA)) d.validadeCA = c.validade; if (c.situacao && c.situacao !== str(p.caSituacao)) d.caSituacao = c.situacao;
     if (Object.keys(d).length) { d.caConferidoEm = todayStr(); try { await db.doc('epis/' + p.id).update(d); n++; await sleep(40); } catch (_) {} }
   }
   if (n) toast(`${n} CA(s) atualizado(s) com a base oficial do MTE.`, 'ok');
@@ -1497,15 +1505,15 @@ function openEpi(id) {
     <div id="pe-caepi" class="note"></div><div id="pe-stk"></div>
     ${p ? `<p class="note">${ents.length} entregas registradas · ${brl(gasto)} no total.${p.caConferidoEm ? ' CA conferido no CAEPI em ' + fmtD(p.caConferidoEm) + (p.caSituacao ? ' (' + esc(p.caSituacao) + ')' : '') + '.' : ''}</p>` : ''}</div>
     <div class="actions">${p ? `<button class="btn danger" id="pe-del">Excluir</button>` : ''}${p ? `<button class="btn ghost" id="pe-etq">Etiqueta QR</button>` : ''}<button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="pe-save" ${S.canWrite === false ? 'disabled' : ''}>Salvar</button></div>`);
-  let caT = null, caSit = p ? str(p.caSituacao) : '', autoNome = '';
+  let caT = null, caSit = p ? str(p.caSituacao) : '', caB = null, autoNome = '';
   const stk = () => { $('#pe-stk').innerHTML = estoqueEpiHtml($('#pe-nome').value, $('#pe-ca').value, p && p.id); };
   const consultaCA = async () => { const el = $('#pe-caepi'); if (!el) return; const i = await caInfo($('#pe-ca').value); if (!$('#pe-caepi')) return;
     if (!i) { el.textContent = ''; return; }
-    if (!i.achou) { el.innerHTML = '<span style="color:#b3261e">CA não encontrado na base do MTE. Confira o número.</span>'; caSit = ''; return; }
-    caSit = i.situacao;
-    if (i.validade && $('#pe-cav').value !== i.validade) $('#pe-cav').value = i.validade;
+    if (!i.achou) { el.innerHTML = '<span style="color:#b3261e">CA não encontrado na base do MTE. Confira o número.</span>'; caSit = ''; caB = null; return; }
+    caB = [i.validade, i.situacao, i.k]; const cv = p && caKey(p.ca) === i.k ? caVale(p, caB) : caVale({}, caB); caSit = cv.situacao;
+    if (cv.validade && $('#pe-cav').value !== cv.validade) $('#pe-cav').value = cv.validade;
     if ((!$('#pe-nome').value.trim() || $('#pe-nome').value === autoNome) && i.equipamento) { $('#pe-nome').value = autoNome = i.equipamento; stk(); }
-    el.innerHTML = `CAEPI: <b>${esc(i.equipamento || 'equipamento')}</b>${i.fabricante ? ' · ' + esc(i.fabricante) : ''} · ${/^V[ÁA]LIDO/i.test(i.situacao) ? '<span style="color:#1e7d3a">' : '<span style="color:#b3261e">'}${esc(i.situacao || '')}</span>${i.validade ? ' até ' + fmtD(i.validade) : ''}. Validade preenchida automaticamente.`; };
+    el.innerHTML = `CAEPI: <b>${esc(i.equipamento || 'equipamento')}</b>${i.fabricante ? ' · ' + esc(i.fabricante) : ''} · ${/^V[ÁA]LIDO/i.test(i.situacao) ? '<span style="color:#1e7d3a">' : '<span style="color:#b3261e">'}${esc(i.situacao || '')}</span>${i.validade ? ' até ' + fmtD(i.validade) : ''}${CAEPI.base && CAEPI.base.dataArquivo ? ' (arquivo do MTE de ' + fmtD(CAEPI.base.dataArquivo) + ')' : ''}. ${cv.mantida ? 'Mantida a validade do cadastro, conferida depois desse arquivo.' : 'Validade preenchida automaticamente. Se o CA foi renovado depois desse arquivo, confira no site do CAEPI e digite a validade nova.'}`; };
   $('#pe-ca').addEventListener('input', () => { stk(); clearTimeout(caT); caT = setTimeout(consultaCA, 400); });
   const semCA = () => { const on = $('#pe-semca').checked; $('#pe-cabox').querySelectorAll('#pe-ca,#pe-cav').forEach(i => i.disabled = on); $('#pe-caepi').hidden = on; };
   $('#pe-semca').onchange = semCA; semCA();
@@ -1518,7 +1526,9 @@ function openEpi(id) {
     if (!nome || (!ca && !sc)) return toast(sc ? 'Preencha o nome.' : 'Preencha nome e CA (ou marque “Item sem CA”).', 'bad');
     if (!p && ca && S.epis.some(x => !x.semCA && caKey(x.ca) === caKey(ca))) return toast('Este CA já está cadastrado. Abra o item existente e ajuste o estoque.', 'bad');
     if (!p && sc && S.epis.some(x => x.semCA && norm(x.nome) === norm(nome))) return toast('Já existe um item sem CA com esse nome.', 'bad');
-    const data = { nome, ca, semCA: sc, caSituacao: sc ? '' : caSit, validadeCA: sc ? '' : $('#pe-cav').value, categoria: $('#pe-cat').value.trim(), vidaUtilDias: num($('#pe-vida').value), custo: num($('#pe-custo').value), estoque: num($('#pe-est').value), estoqueMin: num($('#pe-min').value) };
+    const cav = sc ? '' : $('#pe-cav').value, mudouCA = !sc && (!p || cav !== str(p.validadeCA) || caKey(ca) !== caKey(p.ca)); // validade digitada agora conta como conferida hoje
+    const cs = !sc && caB && caB[2] === caKey(ca) ? caVale({ validadeCA: cav, caConferidoEm: mudouCA ? todayStr() : p.caConferidoEm || p.criadoEm }, caB) : null;
+    const data = { ...(mudouCA ? { caConferidoEm: todayStr() } : {}), nome, ca, semCA: sc, caSituacao: sc ? '' : cs ? cs.situacao : caSit, validadeCA: cav, categoria: $('#pe-cat').value.trim(), vidaUtilDias: num($('#pe-vida').value), custo: num($('#pe-custo').value), estoque: num($('#pe-est').value), estoqueMin: num($('#pe-min').value) };
     try { if (p) await db.doc('epis/' + p.id).update(data); else await db.collection('epis').doc().set(Object.assign({ criadoEm: new Date().toISOString() }, data)); closeModal(); toast('EPI salvo.', 'ok'); } catch (e) { handleErr(e); }
   };
   const del = $('#pe-del'); if (del) armDelete(del, () => db.doc('epis/' + p.id).delete());
