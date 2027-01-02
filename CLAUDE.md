@@ -37,6 +37,9 @@ Esses arquivos ficam só na sessão; numa sessão nova podem não existir.
   `alocacao/`, `documentos/` (documentação ISO, `config/modelos`), `propostas/` (técnica e comercial em .docx), `admissao/`, `crm/` (só esqueleto, não publicado).
 - `rel.js`: exportação Excel/PDF com cabeçalho padrão. `fb.js`: login e wrapper do Firestore. `index.html`: portal (avisos de de acordo, usuários).
 
+- **Telas novas (redesenho, 01/2027)**: `ui.css` e `ui.js` na raiz são as peças comuns (`window.UI`: ícones, busca, listas, aviso com desfazer, janela, assinatura, leitor de QR, menus do celular, tablet e computador). Tela nova usa essas peças; não copiar estilo para dentro do módulo. Alvo de toque de 44 px ou mais, letra de 13 px ou mais, nada passa da largura da tela.
+- `balcao/` (perfis admin, gerente, gestao, almox, tst; entra com `__MODULO='ferramentas'`): entregar EPI em 3 passos (pessoa, itens, assinatura), desfazer no mesmo dia, pendências, estoque, contagem e funções sem lista. Grava nas mesmas coleções e campos da tela antiga, que continua funcionando. A entrega vai num lote só (`DB.lote`) e o estoque muda por soma (`DB.mais`), para dois aparelhos não se atropelarem. Desfazer não apaga: marca `teste:true, desfeita:true` (todas as telas já escondem) e devolve ao estoque o que saiu (`baixa`). Contagem: `epis.cont.{geral|estoque} = {em, por, antes, qtd}`. Almoxarife entra direto no balcão; `/?areas=1` mostra as áreas.
+
 ## Admissão (o que está pronto)
 - Link do candidato (`admissao/enviar.html` + `cand.js`): dados da ficha de registro (CLT/eSocial) + documentos + assinaturas (LGPD, carta, OS/ficha/termo de EPI, PDFs anexados pelo RH).
 - `admissao/ficha.js`: ficha cadastral em PDF (FOR-RH-001), conferência dos dados × documentos (OCR no navegador com tesseract.js),

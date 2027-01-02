@@ -6,3 +6,10 @@ window.logoEmp = e => (e && /^data:image\/(png|jpeg);base64,/.test(String(e.logo
   const ap = () => document.querySelectorAll('header .logo, header #logo').forEach(l => { if (l.classList.contains('img')) return; if (!l.dataset.svg) l.dataset.svg = l.innerHTML; l.classList.add('img'); l.innerHTML = `<img src="${window.LOGO_PADRAO.logo}" alt="Logo">`; });
   document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', ap) : ap();
 })();
+/* topo dos módulos no celular: tudo cabe na largura da tela (antes passava, e a página escorregava de lado) e os botões têm 44 px. Vale para todos de uma vez */
+(function () {
+  const st = document.createElement('style'); st.textContent = `@media(max-width:560px){header .hwrap{padding:6px 10px;gap:6px}header .hwrap>div:not([class]),header .hwrap>.ht{flex:1 1 0;min-width:0}header .htitle{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}header .hsub{display:none}
+header .hwrap:has(#toportal) .logo{display:none}header .hwrap .conn{margin-left:0;max-width:38vw;overflow:hidden;text-overflow:ellipsis}header .hwrap .conn.ok{font-size:0;padding:0;background:none}header .hwrap .conn.ok::before{width:10px;height:10px;margin:0}
+header #tovoltar,header #toportal,header #usermenu{min-height:44px;margin-right:0;font-size:13px;display:inline-flex;align-items:center;justify-content:center;border-radius:12px}header #tovoltar{order:-1;width:44px;padding:0;font-size:0}header #tovoltar::before{content:"‹";font-size:26px;line-height:1}header #usermenu[hidden]{display:none}header #usermenu b{display:none}header #usermenu span{margin-left:0;opacity:1}}`;
+  document.head.appendChild(st);
+})();

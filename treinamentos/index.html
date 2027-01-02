@@ -245,7 +245,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
 
 <!-- EPI -->
 <section id="v-epi" class="view" hidden>
-  <h2>Entrega de EPI</h2>
+  <div class="head"><h2>Entrega de EPI</h2><a class="btn ghost" style="text-decoration:none" href="../balcao/#entregar">Usar a tela nova</a></div>
   <div class="card" id="e-estcard" hidden><label for="e-est" style="margin-top:0">Sai do estoque</label><select id="e-est"></select></div>
   <div class="card">
     <span class="lbl">1. Funcionário</span>
@@ -3283,8 +3283,10 @@ show(); renderEpiItens();
   db.cached('treinamentos', L => { S.tr = L; S.trOk = true; sched(); }, e => console.warn(e));
   /* coleções grandes pela foto do dia + mudanças de hoje (DB.cached); sem a foto, o fb.js lê a coleção inteira como antes */
   const vivo = i => { if (i.pronto && !(i.fromCache)) { clearTimeout(slow); setConn(S.canWrite === false ? 'Somente leitura' : 'Online', S.canWrite === false ? 'warn' : 'ok'); } };
+  /* o Balcão abre esta tela numa aba (?sub=kits) ou na ficha de um item (?epi=código) */
+  const QS = new URLSearchParams(location.search); let qEpi = QS.get('epi'); if (QS.get('sub') || qEpi) { setSub(qEpi ? 'epis' : QS.get('sub')); renderCad(); }
   [['ferr', 'ferramentas'], ['func', 'funcionarios'], ['epis', 'epis'], ['kits', 'kits'], ['caut', 'cautelas'], ['ent', 'entregas']].forEach(([k, c]) => {
-    db.cached(c, (L, i) => { S[k] = L; if (k === 'ent' || k === 'caut') { S[k + 'T'] = L.filter(e => e.teste === true); if (S[k + 'T'].length) S[k] = L.filter(e => e.teste !== true); } S.ready[k] = true; vivo(i); sched(); }, onErr);
+    db.cached(c, (L, i) => { S[k] = L; if (k === 'epis' && qEpi && L.some(x => x.id === qEpi)) { const q = qEpi; qEpi = ''; setTimeout(() => openEpi(q), 300); } if (k === 'ent' || k === 'caut') { S[k + 'T'] = L.filter(e => e.teste === true); if (S[k + 'T'].length) S[k] = L.filter(e => e.teste !== true); } S.ready[k] = true; vivo(i); sched(); }, onErr);
   });
 })();
 

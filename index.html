@@ -119,6 +119,7 @@ input[type=checkbox]{width:20px;height:20px;padding:0;accent-color:var(--ink);fl
 .ritem{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .ritem:last-child{border-bottom:0}
 .ritem .main{flex:1;min-width:0}
+select{max-width:100%}
 .ritem select{width:auto;padding:8px}
 .erow{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px;background:#fafbfc}
 .erow .ehead{display:flex;gap:8px;align-items:flex-start}
@@ -241,7 +242,7 @@ const MODS = [
 ];
 const GRUPOS = [
   { id: 'rh', icone: '👥', nome: 'RH', desc: 'Admissão, vagas fixas, desligamento, avaliação de desempenho e indicadores de pessoas (folha, salários, horas, contracheques, turnover).', hrefs: ['admissao/', 'pasta/', 'vagas/', 'desligamento/', 'avaliacao/', 'indicadores/', 'ranking/', 'cadastro/'] },
-  { id: 'sst', icone: '🦺', nome: 'Segurança do Trabalho', desc: 'Ferramentas e EPI, treinamentos, matriz por função, DDS e inspeções, apadrinhamento, ocorrências, carteirinhas e compra de EPI.', hrefs: ['ferramentas/', 'treinamentos/', 'pasta/', 'matriz/', 'campo/', 'apadrinhamento/', 'ocorrencias/', 'carteirinhas/', 'compras/'] },
+  { id: 'sst', icone: '🦺', nome: 'Segurança do Trabalho', desc: 'Ferramentas e EPI, treinamentos, matriz por função, DDS e inspeções, apadrinhamento, ocorrências, carteirinhas e compra de EPI.', hrefs: ['balcao/', 'ferramentas/', 'treinamentos/', 'pasta/', 'matriz/', 'campo/', 'apadrinhamento/', 'ocorrencias/', 'carteirinhas/', 'compras/'] },
   { id: 'op', icone: '🗓️', nome: 'Operações', desc: 'Alocação em OM e medição × roleta × ponto do contrato de HH.', hrefs: ['alocacao/'] },
   { id: 'fin', icone: '💰', nome: 'Financeiro', desc: 'Resumo financeiro diário (Conta Azul) e aprovações, pedidos do cliente, boletins de medição, BRO, NF e saldo a medir, frota e combustível.', hrefs: ['financeiro/', 'pedidos/', 'frota/'] },
   { id: 'com', icone: '📈', nome: 'Comercial', desc: 'Propostas técnicas e comerciais no modelo Previne.', hrefs: ['propostas/'] },
@@ -250,6 +251,7 @@ const GRUPOS = [
   { id: 'aluno', icone: '👷', nome: 'Portal do Aluno', desc: 'Onde o funcionário entra com a matrícula para fazer os cursos on-line e assinar padrões e documentos.', hrefs: ['aluno/'] }
 ];
 const EXTRA = [
+  { cond: d => ['admin', 'gerente', 'gestao', 'almox', 'tst'].includes(d.papel), icone: '📦', nome: 'Balcão de EPI', desc: 'Entregar EPI em três passos, desfazer, contar o estoque e ver o que falta.', href: 'balcao/' },
   { cond: d => ['admin', 'gestao', 'gerente'].includes(d.papel), icone: '💵', nome: 'Resumo financeiro', desc: 'O que a rotina diária do Conta Azul fez, contas que vencem, vencidas, alertas e o que precisa do seu OK.', href: 'financeiro/' },
   { cond: d => ['admin', 'gestao', 'gerente'].includes(d.papel), icone: '⛽', nome: 'Frota e combustível', desc: 'Gasto com posto por mês, consumo (km/L) de cada veículo pelas notas fiscais e notas sem placa para classificar.', href: 'frota/' },
   { cond: d => ['admin', 'gestao', 'gerente'].includes(d.papel), icone: '🧾', nome: 'Pedidos e medições', desc: 'Pedidos do cliente, boletins de medição (%), de acordo, BRO, NF e saldo a medir de cada pedido.', href: 'pedidos/' },
@@ -433,6 +435,8 @@ function renderUsers() {
     if (/^data:image\/(png|jpeg);base64,/.test(str(e.logo))) { const l = $('header .logo'); l.classList.add('img'); l.innerHTML = `<img src="${e.logo}" alt="Logo">`; } }, () => {});
   db.collection('funcionarios').limit(1).get().then(() => { const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; }, () => {});
   db.collection('areas').onSnapshot(q => { AREAS = q.docs.map(x => Object.assign({ id: x.id }, x.data())).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')); renderUsers(); }, () => {});
+  /* quem é do almoxarifado começa no balcão; em Menu → Todas as áreas do app, volta para cá (?areas=1) */
+  if ((window.__FB || {}).papelGeral === 'almox' && !GRP && !/[?&]areas=1/.test(location.search)) return location.replace('balcao/');
   renderMods(); renderUsers(); renderPush(); pedirTermo(db);
   window.addEventListener('fb-users', renderUsers);
   /* aviso de de acordo pendente: certificados em que o usuário é instrutor, RT ou TST e ainda não deu o de acordo */

@@ -3,7 +3,7 @@
 import { FIREBASE_CONFIG, VAPID_KEY } from './firebase-config.js';
 import { initializeApp, deleteApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, sendPasswordResetEmail, createUserWithEmailAndPassword, setPersistence, browserLocalPersistence } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentSingleTabManager, collection, doc, getDoc, getDocs, getDocFromServer, getDocFromCache, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, orderBy, limit, writeBatch, serverTimestamp, runTransaction } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { initializeFirestore, persistentLocalCache, persistentSingleTabManager, collection, doc, getDoc, getDocs, getDocFromServer, getDocFromCache, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, orderBy, limit, writeBatch, serverTimestamp, increment, runTransaction } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const MOD = window.__MODULO || 'portal'; /* qual módulo carregou este arquivo */
 const MOD_NOME = { portal: 'PREVINE ELÉTRICA', ferramentas: 'Ferramentas & EPI', treinamentos: 'Treinamentos', indicadores: 'Indicadores', alocacao: 'Alocação em OM', admissao: 'Admissão', documentos: 'Documentação', propostas: 'Propostas', pastas: 'Pasta do funcionário' };
@@ -190,7 +190,9 @@ function cached(col, next0, err, opts) {
 const runTx = fn => runTransaction(fs, t => fn({ get: r => t.get(doc(fs, r.path)).then(wDoc), set: (r, d, o) => { o ? t.set(doc(fs, r.path), d, o) : t.set(doc(fs, r.path), d); }, update: (r, d) => { t.update(doc(fs, r.path), d); } })).catch(e => { throw mapErr(e); });
 /* leitura única (indicadores e painéis): foto do dia + mudanças de hoje, e para de ouvir */
 const cachedGet = col => new Promise((ok, no) => { let stop = null, fim = false; stop = cached(col, (L, i) => { if (fim || !i.pronto) return; fim = true; ok(L); setTimeout(() => stop && stop(), 0); }, e => { if (!fim) { fim = true; no(e); } }); });
-const DB = { doc: docRef, collection: p => collRef(p), runTransaction: runTx, cached, cachedGet, agora: serverTimestamp, restaurar };
+/* várias gravações juntas (ou todas valem, ou nenhuma), também sem internet. ops: [{ path, dados, novo }]; DB.mais(n) soma n ao valor que estiver no banco, sem apagar o que outro aparelho gravou */
+const lote = ops => { const b = writeBatch(fs); ops.forEach(o => { const r = doc(fs, o.path), d = comUpd(o.path, o.dados); o.novo ? b.set(r, d) : b.update(r, d); }); return write(b.commit()); };
+const DB = { doc: docRef, collection: p => collRef(p), runTransaction: runTx, cached, cachedGet, agora: serverTimestamp, restaurar, lote, mais: n => increment(n), novoId: col => doc(collection(fs, col)).id };
 
 /* ---------- conexão / pendências ---------- */
 function updConn() {
