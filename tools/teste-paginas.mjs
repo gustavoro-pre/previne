@@ -23,11 +23,11 @@ for (const p of PAGINAS) {
 { const pg = await nav.newPage({ acceptDownloads: true }); const ruim = [];
   try {
     await pg.goto('http://localhost:8799/legais/index.html', { waitUntil: 'load', timeout: 30000 });
-    await pg.evaluate(() => { const g = document.getElementById('gate'); if (g) g.remove(); const d = document.createElement('div'); d.id = 'tk'; d.style.cssText = 'position:fixed;left:0;top:0;z-index:80;background:#fff';
+    await pg.evaluate(() => { window.__fbUse = null; /* sem login o banco nunca responde: o arquivo sai com o código provisório */ const g = document.getElementById('gate'); if (g) g.remove(); const d = document.createElement('div'); d.id = 'tk'; d.style.cssText = 'position:fixed;left:0;top:0;z-index:80;background:#fff';
       d.innerHTML = window.kpiAbre('<div class="kpi "><div class="n">R$ 1.350,50</div><div class="t">Gasto de teste</div></div>', () => ['Soma dos itens.', [['Item Ação', 'Detalhe 1', 'R$ 1.250,00'], ['Item 2', '', 'R$ 100,50']]]); document.body.append(d); });
     for (const [f, ini] of [['xlsx', 'PK'], ['pdf', '%PDF']]) {
       await pg.click('#tk .kpi'); const n = await pg.$$eval('#jb .r', L => L.length); if (n !== 2) ruim.push('lista com ' + n + ' itens');
-      await pg.click('#jb .e'); const esp = pg.waitForEvent('download', { timeout: 45000 }); await pg.click(`[data-f="${f}"]`); const dl = await esp, b = fs.readFileSync(await dl.path());
+      await pg.click('#jb .e'); const esp = pg.waitForEvent('download', { timeout: 45000 }).catch(async () => { throw new Error(f + ' não baixou: ' + await pg.$eval('[data-st]', e => e.textContent).catch(() => 'janela fechada')); }); await pg.click(`[data-f="${f}"]`); const dl = await esp, b = fs.readFileSync(await dl.path());
       if (!b.subarray(0, 4).toString('latin1').startsWith(ini) || b.length < 2000) ruim.push(f + ' inválido'); console.log('  ' + f, dl.suggestedFilename(), b.length, 'bytes');
       if (f === 'xlsx') { const nomes = b.toString('latin1'); if (!/xl\/worksheets\/sheet1\.xml/.test(nomes)) ruim.push('planilha sem aba');
         const r = await pg.evaluate(async u8 => { const w = new ExcelJS.Workbook(); await w.xlsx.load(new Uint8Array(u8).buffer); const s = w.worksheets[0]; return [7, 8, 9].map(i => [1, 2, 3].map(c => s.getRow(i).getCell(c).value)); }, [...b]);
