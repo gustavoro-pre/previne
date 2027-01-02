@@ -22,6 +22,14 @@ for (const p of PAGINAS) {
 /* o endereço do antigo Painel da direção tem de chegar ao resumo do mês no Painel da gestão */
 { const pg = await nav.newPage(); await pg.goto('http://localhost:8799/direcao/index.html').catch(() => {}); const ok = await pg.waitForURL(/\/painel\/(#resumo)?$/, { timeout: 15000 }).then(() => true, () => false);
   console.log((ok ? '✓ ' : '✗ ') + 'direcao/ leva ao Painel da gestão' + (ok ? '' : ': parou em ' + pg.url())); if (!ok) falhas++; await pg.close(); }
+/* Relatórios: gera de verdade o Excel e o PDF com a linha Total e uma coluna fora da soma (dados inventados), entregues à página em vez de baixados */
+{ const pg = await nav.newPage(); let ruim = '';
+  try { await pg.goto('http://localhost:8799/relatorios/index.html', { waitUntil: 'load', timeout: 30000 });
+    const r = await pg.evaluate(async () => { window.__fbUse = null; const o = {}; for (const f of ['xlsx', 'pdf']) await window.PrevRel.exportar({ modelo: 'rel_painel', titulo: 'Entregas de EPI', formato: f, totais: true, filtros: 'Período: janeiro', cols: [{ t: 'Nome', tipo: 'txt' }, { t: 'Data', tipo: 'data' }, { t: 'Custo por unidade', tipo: 'brl', soma: false }, { t: 'Total', tipo: 'brl' }], linhas: [['Item Ação', '2027-01-02', 10.5, 21], ['Item 2', '', null, 9]], entregar: (b, n) => { o[f] = [n, b.size, b.type]; } }); 
+      const ids = window.RELS.R.map(x => x.id); return { o, rep: ids.filter((x, i) => ids.indexOf(x) !== i) }; });
+    if (!r.o.xlsx || r.o.xlsx[1] < 5000 || !/xlsx$/.test(r.o.xlsx[0]) || !r.o.pdf || r.o.pdf[1] < 5000 || !/pdf$/.test(r.o.pdf[0]) || r.rep.length) ruim = JSON.stringify(r);
+  } catch (e) { ruim = e.message; }
+  console.log((ruim ? '✗ ' : '✓ ') + 'relatórios geram Excel e PDF' + (ruim ? '\n   ' + ruim : '')); if (ruim) falhas++; await pg.close(); }
 /* KPI que abre: toca no número, confere a lista e gera de verdade o Excel e o PDF do botão Baixar (dados inventados) */
 { const pg = await nav.newPage({ acceptDownloads: true }); const ruim = [];
   try {

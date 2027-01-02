@@ -55,6 +55,7 @@ const umaVez = q => new Promise((ok, no) => { let u = null, fim = false; let ult
 const ler = k => { const c = COL[k] || k; if (!lido[c]) lido[c] = (k === 'ca' ? fetch('ca.json').then(r => r.ok ? r.json() : null).catch(() => null)
   : k === 'trein' ? umaVez(db.collection('treinamentos').where('termino', '>=', new Date(Date.now() - 180 * 864e5).toISOString().slice(0, 10)))
   : k === 'envios' ? umaVez(db.collection('envios_contab').where('status', '==', 'aprovacao'))
+  : k === 'docs' && papelMod(d, 'documentos') === 'consulta' ? umaVez(db.collection('docs').where('restrito', '==', false)) /* quem só consulta não lê os restritos */
   : FOTO.has(c) ? db.cachedGet(c) : umaVez(db.collection(c))).then(L => Array.isArray(L) ? L.filter(x => x.teste !== true) : L).catch(e => { console.warn(c, e && e.code); if (!/permission|revoked|invalid_argument/.test(str(e && e.code))) S.erro.add(c); return null; });
   return lido[c]; };
 async function carrega() {
