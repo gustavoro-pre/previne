@@ -189,9 +189,10 @@ function cached(col, next0, err, opts) {
 /* transação (numeração sequencial): tx.get(ref) / tx.set(ref, d, o) com as refs do DB */
 const runTx = fn => runTransaction(fs, t => fn({ get: r => t.get(doc(fs, r.path)).then(wDoc), set: (r, d, o) => { o ? t.set(doc(fs, r.path), d, o) : t.set(doc(fs, r.path), d); }, update: (r, d) => { t.update(doc(fs, r.path), d); } })).catch(e => { throw mapErr(e); });
 /* leitura única (indicadores e painéis): foto do dia + mudanças de hoje, e para de ouvir */
-const cachedGet = col => new Promise((ok, no) => { let stop = null, fim = false, ult = null; const da = L => { if (fim) return; fim = true; ok(L); setTimeout(() => stop && stop(), 0); };
-  /* sem a foto do dia, a 1ª resposta pode ser só o pedaço guardado no aparelho: espera o servidor (até 8 s) para o painel não somar lista incompleta */
-  stop = cached(col, (L, i) => { if (fim || !i.pronto) return; if (i.fromCache && navigator.onLine) { if (!ult) setTimeout(() => da(ult), 8000); ult = L; return; } da(L); }, e => { if (!fim) { fim = true; no(e); } }); });
+const cachedGet = col => new Promise((ok, no) => { let stop = null, fim = false, ult = null; const fecha = L => { if (fim) return; fim = true; clearTimeout(t); ok(L); setTimeout(() => stop && stop(), 0); };
+  // sem a foto do dia, a 1ª resposta pode ser só o pedaço que este aparelho já tinha: com internet, espera a do servidor (até 8 s)
+  const t = setTimeout(() => { if (ult) fecha(ult); }, 8000);
+  stop = cached(col, (L, i) => { if (!i.pronto) return; ult = L; if (i.fromCache && navigator.onLine) return; fecha(L); }, e => { if (!fim) { fim = true; clearTimeout(t); no(e); } }); });
 /* várias gravações juntas (ou todas valem, ou nenhuma), também sem internet. ops: [{ path, dados, novo }]; DB.mais(n) soma n ao valor que estiver no banco, sem apagar o que outro aparelho gravou */
 const lote = ops => { const b = writeBatch(fs); ops.forEach(o => { const r = doc(fs, o.path), d = comUpd(o.path, o.dados); o.novo ? b.set(r, d) : b.update(r, d); }); return write(b.commit()); };
 const DB = { doc: docRef, collection: p => collRef(p), runTransaction: runTx, cached, cachedGet, agora: serverTimestamp, restaurar, lote, mais: n => increment(n), novoId: col => doc(collection(fs, col)).id };

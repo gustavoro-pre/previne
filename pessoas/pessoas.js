@@ -67,9 +67,10 @@ function bloco(f, k) { const g = GRUPOS[k]; const L = g.campos.filter(c => !['ho
 const confirma = f => { const c = f.contato || {}, d = v => { const x = v && v.toDate ? v.toDate() : v ? new Date(v) : null; return x && !isNaN(x) ? x.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : ''; }, t = d(c.telEm), e = d(c.emailEm); return `<p class="nota">${t && e ? `A própria pessoa confirmou os dois em ${t === e ? t : t + ' e ' + e}.` : t || e ? `A pessoa confirmou só o ${t ? 'celular' : 'e-mail'}, em ${t || e}.` : 'A pessoa ainda não confirmou no aplicativo.'}</p>`; };
 
 /* ---------- ficha ---------- */
-const ABAS = () => [['resumo', 'Resumo'], ...(RH() ? [['dados', 'Dados']] : []), ...(!pode('rh') ? [['epi', 'EPI e ferramentas']] : []), ...(!ALM() ? [['trein', 'Treinamentos'], ['docs', 'Documentos']] : [])];
+const ABAS = () => [['resumo', 'Resumo'], ['vida', 'Vida na empresa'], ...(RH() ? [['dados', 'Dados']] : []), ...(!pode('rh') ? [['epi', 'EPI e ferramentas']] : []), ...(!ALM() ? [['trein', 'Treinamentos'], ['docs', 'Documentos']] : [])];
 const ponto = (t, s, k, aba) => `<${aba ? `button type="button" data-aba="${aba}"` : 'div'} class="row"><span class="m"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span>${k}${aba ? ic('seta') : ''}</${aba ? 'button' : 'div'}>`;
 const C = {
+  vida: f => window.VIDA.html(f, S, () => { if (!S.ed && S.p === f.id && S.aba === 'vida') pinta(); }),
   resumo(f) { const P = [], F = falta(f), e = est(f), d = S.des[f.id];
     if (e === 'saindo') { const n = Object.keys(d.etapas || {}).length; P.push(`<a class="row" href="../desligamento/?f=${encodeURIComponent(f.id)}"><span class="m"><b>Desligamento em andamento</b><small>Saída em ${fmtD(d.data)} · ${n ? pl(n, 'etapa feita', 'etapas feitas') : 'nenhuma etapa feita'}</small></span>${tag('Continuar', 'warn')}${ic('seta')}</a>`); }
     if (F.length) P.push(ponto('Falta no cadastro', esc(F.join(', ')), tag(F.length, 'bad'), RH() ? 'dados' : ''));
@@ -189,7 +190,7 @@ let lg = largo(); addEventListener('resize', () => { if (lg !== largo() && db) {
 (async () => {
   $('#volta').innerHTML = ic('vt'); db = await window.claude.use('db'); const F = window.__FB; S.papel = F.papelGeral; S.mod = (F.perfil || {}).modulos || {};
   if (!RH() && !SEG() && !ALM()) { $('#tit').textContent = 'Pessoas'; $('#tela').innerHTML = '<div class="card pad"><p>O seu perfil não vê o cadastro de pessoas.</p><a class="b p" style="margin-top:12px" href="../?areas=1">Ver as minhas áreas</a></div>'; return; }
-  const q = new URLSearchParams(location.search).get('f'); if (q) history.replaceState(null, '', location.pathname + '#p=' + q); dahash();
+  const u = new URLSearchParams(location.search), q = u.get('f'); if (q) { history.replaceState(null, '', location.pathname + '#p=' + q); if (u.get('aba')) S.aba = u.get('aba'); } dahash();
   let t = 0; const sched = () => { clearTimeout(t); t = setTimeout(() => { if (!S.ed) pinta(); }, 120); }; const vivo = i => { if (!i.pronto || i.fromCache) return; const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; };
   [['func', 'funcionarios'], ...(!pode('rh') ? [['epis', 'epis'], ['ent', 'entregas'], ['caut', 'cautelas'], ['kits', 'kits']] : []), ...(!ALM() ? [['tr', 'treinamentos']] : [])].forEach(([k, c]) => db.cached(c, (L, i) => { S[k] = L.filter(x => x.teste !== true); S.ok[k] = true; vivo(i); sched(); }, e => { S.ok[k] = true; console.warn(c, e); if (k === 'func') { const x = $('#conn'); x.textContent = 'Erro de conexão'; x.className = 'conn err'; } sched(); }));
   db.collection('areas').onSnapshot(s => { S.areas = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })).sort(porNome); sched(); }, () => {});

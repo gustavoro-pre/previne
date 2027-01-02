@@ -2,6 +2,7 @@
 // (erro de sintaxe, variável que não existe, script que não carrega). Roda no GitHub a cada push (.github/workflows/teste.yml).
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 const PAGINAS = ['index.html', 'balcao/index.html', 'pessoas/index.html', 'ferramentas/index.html', 'treinamentos/index.html', 'indicadores/index.html', 'alocacao/index.html', 'admissao/index.html',
   'admissao/enviar.html', 'documentos/index.html', 'propostas/index.html', 'aluno/index.html', 'carteirinhas/index.html', 'vagas/index.html', 'matriz/index.html', 'ocorrencias/index.html', 'inventario/index.html', 'acessos/index.html', 'desligamento/index.html', 'direcao/index.html', 'legais/index.html', 'compras/index.html', 'pedidos/index.html', 'frota/index.html', 'financeiro/index.html', 'campo/index.html', 'avaliacao/index.html', 'assinaturas/index.html', 'apadrinhamento/index.html', 'pasta/index.html', 'ranking/index.html', 'cadastro/index.html'];
 const srv = spawn('python3', ['-m', 'http.server', '8799'], { stdio: 'ignore' });
@@ -18,6 +19,22 @@ for (const p of PAGINAS) {
   console.log((reais.length ? '✗ ' : '✓ ') + p + (reais.length ? '\n   ' + reais.join('\n   ') : ''));
   falhas += reais.length; await pg.close();
 }
+/* KPI que abre: toca no número, confere a lista e gera de verdade o Excel e o PDF do botão Baixar (dados inventados) */
+{ const pg = await nav.newPage({ acceptDownloads: true }); const ruim = [];
+  try {
+    await pg.goto('http://localhost:8799/legais/index.html', { waitUntil: 'load', timeout: 30000 });
+    await pg.evaluate(() => { const g = document.getElementById('gate'); if (g) g.remove(); const d = document.createElement('div'); d.id = 'tk'; d.style.cssText = 'position:fixed;left:0;top:0;z-index:80;background:#fff';
+      d.innerHTML = window.kpiAbre('<div class="kpi "><div class="n">R$ 1.350,50</div><div class="t">Gasto de teste</div></div>', () => ['Soma dos itens.', [['Item Ação', 'Detalhe 1', 'R$ 1.250,00'], ['Item 2', '', 'R$ 100,50']]]); document.body.append(d); });
+    for (const [f, ini] of [['xlsx', 'PK'], ['pdf', '%PDF']]) {
+      await pg.click('#tk .kpi'); const n = await pg.$$eval('#jb .r', L => L.length); if (n !== 2) ruim.push('lista com ' + n + ' itens');
+      await pg.click('#jb .e'); const esp = pg.waitForEvent('download', { timeout: 45000 }); await pg.click(`[data-f="${f}"]`); const dl = await esp, b = fs.readFileSync(await dl.path());
+      if (!b.subarray(0, 4).toString('latin1').startsWith(ini) || b.length < 2000) ruim.push(f + ' inválido'); console.log('  ' + f, dl.suggestedFilename(), b.length, 'bytes');
+      if (f === 'xlsx') { const nomes = b.toString('latin1'); if (!/xl\/worksheets\/sheet1\.xml/.test(nomes)) ruim.push('planilha sem aba');
+        const r = await pg.evaluate(async u8 => { const w = new ExcelJS.Workbook(); await w.xlsx.load(new Uint8Array(u8).buffer); const s = w.worksheets[0]; return [7, 8, 9].map(i => [1, 2, 3].map(c => s.getRow(i).getCell(c).value)); }, [...b]);
+        console.log('  ' + JSON.stringify(r)); if (r[1][0] !== 'Item Ação' || r[1][2] !== 1250 || r[2][2] !== 100.5) ruim.push('conteúdo da planilha: ' + JSON.stringify(r)); }
+      await pg.waitForTimeout(400); }
+  } catch (e) { ruim.push(String(e.message || e).slice(0, 400)); }
+  console.log((ruim.length ? '✗ ' : '✓ ') + 'KPI que abre e Baixar' + (ruim.length ? '\n   ' + ruim.join('\n   ') : '')); falhas += ruim.length; await pg.close(); }
 await nav.close(); srv.kill();
 if (falhas) { console.log(`::error title=Teste das páginas::${falhas} erro(s) de JavaScript. Veja o log.`); process.exit(1); }
 console.log('Todas as páginas abriram sem erro de JavaScript.');

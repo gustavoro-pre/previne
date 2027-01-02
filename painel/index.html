@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Painel da gestão · PREVINE</title>
+<meta name="theme-color" content="#14213d">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../icon-192.png">
+<link rel="apple-touch-icon" href="../icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../ui.css?v=2">
+<link rel="stylesheet" href="../graf.css?v=1">
+<link rel="stylesheet" href="painel.css?v=1">
+</head>
+<body>
+<header id="topo"><span class="logo" hidden></span><a id="portal" href="../?areas=1" aria-label="Voltar ao portal"></a><h1 id="tit">Painel da gestão</h1><span class="conn" id="conn">Conectando…</span><button id="usermenu" hidden type="button"><b></b><span>Sair</span></button></header>
+<nav id="abas" aria-label="Áreas do painel"></nav>
+<main id="tela"><div class="vazio">Carregando…</div></main>
+<dialog id="folha" aria-labelledby="ftit"></dialog>
+<div id="jan" hidden></div>
+<div id="aviso" role="status"><span></span><button type="button" hidden>Desfazer</button></div>
+<div id="gate"></div>
+<script src="../logo.js"></script>
+<script src="../termo.js?v=1"></script>
+<script src="../ui.js?v=1"></script>
+<script src="../reparo.js?v=1"></script>
+<script src="../absenteismo.js?v=1"></script>
+<script src="../contas.js?v=1"></script>
+<script src="../graf.js?v=1"></script>
+<script>
+window.__FBMODE = true; window.__MODULO = 'ferramentas';
+window.claude = { use: n => new Promise(r => { const go = () => window.__fbUse ? r(window.__fbUse(n)) : setTimeout(go, 50); go(); }) };
+</script>
+<script type="module" src="../fb.js"></script>
+<script src="painel.js?v=1"></script>
+</body>
+</html>
