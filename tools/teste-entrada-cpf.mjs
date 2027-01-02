@@ -14,10 +14,11 @@ const srv = http.createServer((q, r) => {
     .replace('setPersistence(auth, browserLocalPersistence)', "connectFirestoreEmulator(fs, '127.0.0.1', 8085); setPersistence(auth, browserLocalPersistence)")
     .replace('import { getAuth,', 'import { connectAuthEmulator, getAuth,').replace('import { initializeFirestore,', 'import { connectFirestoreEmulator, initializeFirestore,')
     .replace('https://identitytoolkit.googleapis.com/v1/', 'http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/'); }
+  if (p === '/termo.js') b = b.toString().replace(/LIGADO:\s*true/, 'LIGADO: false').replace(/LIGADO\s*=\s*true/, 'LIGADO = false'); // o convite do termo abriria por cima
   if (p === '/firebase-config.js') b = b.toString().replace(/projectId:\s*(['"]).*?\1/, `projectId: '${PROJ}'`).replace(/"projectId":\s*".*?"/, `"projectId": "${PROJ}"`);
   r.writeHead(200, { 'Content-Type': TIPO[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-store' }); r.end(b);
 }).listen(8798);
-const URLB = 'http://localhost:8798/'; let falhas = 0;
+const URLB = 'http://localhost:8798/'; let falhas = 0; setTimeout(() => { console.log('✗ passou de 150 s'); process.exit(1); }, 150000); process.on('unhandledRejection', e => { console.log('✗ parou:', String(e).slice(0, 400)); process.exit(1); });
 const ok = (c, t, x) => { console.log((c ? '✓ ' : '✗ ') + t + (c || x === undefined ? '' : ' → ' + String(x).slice(0, 300))); if (!c) falhas++; };
 const conta = async (email, senha, d) => { const u = await au.createUser({ email, password: senha }); await db.doc('usuarios/' + u.uid).set({ email, ativo: true, ...d }); return u.uid; };
 await conta('chefe@exemplo.com', 'Chefe1234', { nome: 'Ana Chefe', papel: 'admin' }); await conta('gestao@exemplo.com', 'Gestao1234', { nome: 'Gil Gestor', papel: 'gestao' });
@@ -26,7 +27,7 @@ const ead = await conta(CPF + '@aluno.previne.app', CPF, { nome: 'Beto Almox', p
 const foto = async () => JSON.stringify([(await db.doc('usuarios/' + ead).get()).data(), (await db.doc('login/' + CPF).get()).data()]); const eadAntes = await foto();
 const nav = await chromium.launch(); const cx = () => nav.newContext({ viewport: { width: 400, height: 800 }, serviceWorkers: 'block' });
 fs.mkdirSync('/tmp/telas', { recursive: true });
-const abre = async (c, p = '') => { const pg = await c.newPage(); pg.on('pageerror', e => { console.log('   erro na página', p, String(e).slice(0, 200)); falhas++; }); await pg.addLocatorHandler(pg.locator('#te-d'), () => pg.click('#te-d')); /* termo da LGPD da equipe: 'Fazer depois' */ await pg.goto(URLB + p); return pg; };
+const abre = async (c, p = '') => { const pg = await c.newPage(); pg.on('pageerror', e => { console.log('   erro na página', p, String(e).slice(0, 200)); falhas++; }); pg.setDefaultTimeout(15000); await pg.goto(URLB + p); return pg; };
 const entra = async (pg, q, s) => { await pg.waitForSelector('#g-email', { timeout: 20000 }); await pg.fill('#g-email', q); await pg.fill('#g-pass', s); await pg.click('#g-form button[type=submit]'); };
 const espera = (pg, t, ms = 15000) => pg.waitForFunction(x => document.getElementById('gate') && !document.getElementById('gate').hidden && document.getElementById('gate').innerText.includes(x), t, { timeout: ms }).then(() => true, () => false);
 const dentro = pg => pg.waitForFunction(() => document.getElementById('gate').hidden, null, { timeout: 20000 }).then(() => true, () => false);
