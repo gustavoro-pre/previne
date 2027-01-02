@@ -26,13 +26,13 @@ $('.hsub').textContent = 'NRs, padrões e cursos';
 $('header .logo').innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3a2a00" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg>';
 $('header .logo').dataset.svg = $('header .logo').innerHTML;
 VIEWS.splice(0, VIEWS.length, 'painel', 'matriz', 'niveis', 'turmas', 'padroes', 'cursos', 'aprov', 'cadastros');
-SUBS.splice(0, SUBS.length, 'funcionarios', 'areas', 'tipos', 'empresa');
+SUBS.splice(0, SUBS.length, 'areas', 'tipos', 'empresa'); /* funcionários: só em Pessoas */
 Object.keys(ACESSO).forEach(k => delete ACESSO[k]);
 Object.assign(ACESSO, {
   admin: { views: '*', subs: '*' }, gestao: { views: '*', subs: '*' }, gestor: { views: '*', subs: '*' },
-  tst: { views: '*', subs: ['funcionarios', 'areas', 'tipos'] }, rh: { views: '*', subs: ['funcionarios', 'areas', 'tipos'] },
-  instrutor: { views: ['painel', 'matriz', 'niveis', 'turmas', 'padroes', 'cursos', 'aprov', 'cadastros'], subs: ['funcionarios', 'tipos'] },
-  consulta: { views: '*', subs: ['funcionarios', 'areas', 'tipos'] }, none: { views: ['painel'], subs: [] }
+  tst: { views: '*', subs: ['areas', 'tipos'] }, rh: { views: '*', subs: ['areas', 'tipos'] },
+  instrutor: { views: ['painel', 'matriz', 'niveis', 'turmas', 'padroes', 'cursos', 'aprov', 'cadastros'], subs: ['tipos'] },
+  consulta: { views: '*', subs: ['areas', 'tipos'] }, none: { views: ['painel'], subs: [] }
 });
 const _guardWrite = guardWrite;
 guardWrite = function () { if (papelAtual() === 'consulta') { toast('Seu perfil neste módulo é somente consulta.', 'bad'); return false; } return _guardWrite(); };
@@ -84,8 +84,8 @@ secao('padroes', `<div class="head"><h2>Padrões e checklists</h2><button class=
 secao('cursos', `<div class="head"><h2>Cursos on-line (EaD)</h2><button class="btn ghost" id="cu-link" type="button">Link do portal do aluno</button><button class="btn primary" id="cu-new" type="button">+ Novo curso</button></div>
   <p class="note" style="margin-top:0">O funcionário entra no portal do aluno com a matrícula e a senha, vê os materiais por módulo, faz a prova e, aprovado, recebe o certificado. Parte prática continua presencial.</p>
   <div id="cu-list" class="list"></div>`);
-/* cadastros: funcionários, áreas, tipos, empresa */
-$('#c-seg').innerHTML = '<button data-sub="funcionarios" class="on">Funcionários</button><button data-sub="areas">Áreas</button><button data-sub="tipos">Tipos de treinamento</button><button data-sub="empresa">Empresa</button>';
+/* cadastros: áreas, tipos, empresa */
+$('#c-seg').innerHTML = '<button data-sub="areas" class="on">Áreas</button><button data-sub="tipos">Tipos de treinamento</button><button data-sub="empresa">Empresa</button>';
 (() => {
   const a = document.createElement('div'); a.id = 'sub-areas'; a.className = 'sub'; a.hidden = true;
   a.innerHTML = `<div class="head"><h2>Áreas e subáreas</h2><button class="btn primary" id="ar-new" type="button">+ Nova área</button></div>
@@ -95,11 +95,12 @@ $('#c-seg').innerHTML = '<button data-sub="funcionarios" class="on">Funcionário
     <p class="note" style="margin-top:0">Norma, carga horária, validade e conteúdo programático vão no certificado. Em cada tipo você marca para quais funções ele é obrigatório na admissão.</p><div id="ti-list" class="list"></div>`;
   const ref = $('#sub-empresa'); ref.parentNode.insertBefore(a, ref); ref.parentNode.insertBefore(t, ref);
 })();
+sub = 'areas'; $$('.sub').forEach(el => { el.hidden = el.id !== 'sub-areas'; });
 $('#ti-new').onclick = () => openTipo(null);
 $('#ti-mod').onclick = () => openTipos();
 
 /* ================= render ================= */
-renderCad = function () { renderFunc(); renderEmp(); tAreas(); tTipos(); };
+renderCad = function () { renderEmp(); tAreas(); tTipos(); };
 render = function (now) {
   aplicarPapel(); if (!pode(current())) { location.hash = 'painel'; return; }
   renderPainel(); renderCad(); renderTrein(); tExternos();
@@ -113,8 +114,8 @@ const _aplicar = aplicarPapel;
 aplicarPapel = function () {
   _aplicar();
   const w = papelAtual() !== 'consulta';
-  ['#pd-new', '#pd-subir', '#nv-new', '#cu-new', '#ex-new', '#ar-new', '#ti-new', '#ti-mod', '#t-new', '#u-new', '#u-imp'].forEach(s => { const b = $(s); if (b) b.hidden = !w || (['#ar-new'].includes(s) && !podeT('rh', 'tst')) || (['#ti-new', '#ti-mod', '#u-new', '#u-imp'].includes(s) && !podeT('rh', 'tst')); });
-  ['#u-qr', '#u-docs', '#t-tipos'].forEach(s => { const b = $(s); if (b) b.hidden = true; });
+  ['#pd-new', '#pd-subir', '#nv-new', '#cu-new', '#ex-new', '#ar-new', '#ti-new', '#ti-mod', '#t-new'].forEach(s => { const b = $(s); if (b) b.hidden = !w || (['#ar-new'].includes(s) && !podeT('rh', 'tst')) || (['#ti-new', '#ti-mod'].includes(s) && !podeT('rh', 'tst')); });
+  ['#t-tipos'].forEach(s => { const b = $(s); if (b) b.hidden = true; });
 };
 
 /* ================= utilidades ================= */
@@ -853,7 +854,7 @@ function tCursos() {
 }
 $('#cu-new').onclick = () => editCurso(null);
 $('#cu-link').onclick = () => {
-  openModal(mtop('Portal do aluno') + `<div class="card"><p style="margin-top:0">O funcionário entra por este link com a <b>matrícula</b> e a senha. O acesso é criado na ficha do funcionário (Cadastros → Funcionários → Portal do aluno).</p><p><span class="code">${esc(ALUNO_URL)}</span></p></div><div class="actions"><button class="btn primary" id="cl-cp">Copiar link</button></div>`);
+  openModal(mtop('Portal do aluno') + `<div class="card"><p style="margin-top:0">O funcionário entra por este link com a <b>matrícula</b> e a senha. O acesso é criado tocando no nome da pessoa na Matriz, em Portal do aluno.</p><p><span class="code">${esc(ALUNO_URL)}</span></p></div><div class="actions"><button class="btn primary" id="cl-cp">Copiar link</button></div>`);
   $('#cl-cp').onclick = () => navigator.clipboard.writeText(ALUNO_URL).then(() => toast('Link copiado.', 'ok'), () => toast('Não foi possível copiar.', 'bad'));
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-curso]'); if (b && b.dataset.curso) openCurso(b.dataset.curso); });

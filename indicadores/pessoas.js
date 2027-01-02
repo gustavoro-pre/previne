@@ -3,6 +3,8 @@
 "use strict";
 const podeFolha = () => ((window.__FB || {}).perfil || {}).verSalarios === true; /* salários: só quem tem a permissão 'Vê salários' */
 Object.assign(V, { pt: 'geral', pes: '', fq: '', fa: '', ff: '', fs: 'ativos', fv: '', comp: '' });
+/* quem abre Pessoas vê a ficha lá; aqui fica só a folha e os contracheques dela (?pessoa=) */
+const temPessoas = () => { const F = window.__FB || {}; return ['admin', 'gerente', 'gestao', 'rh', 'tst', 'almox'].includes(F.papelGeral) || ((F.perfil || {}).modulos || {}).admissao === 'rh'; };
 const PB = () => $('#pes-body') || $('#ind-body');
 /* turno e atestados do RHiD (rh_ponto): dado de saúde, só RH, gestão e gerente (decisão do Gustavo, 17/12) */
 const podePonto = () => { const p = (window.__FB || {}).perfil || {}, m = (p.modulos || {}).admissao || ''; return ['admin', 'gestao', 'gerente'].includes(p.papel) || m === 'rh' || (m === '' && p.papel === 'rh'); };
@@ -43,7 +45,7 @@ const tabela = (cab, linhas, alinhaDir) => linhas.length ? `<div class="tbwrap" 
 
 /* ---------- hub da aba Pessoas ---------- */
 function tPesHub() {
-  const pf = podeFolha(); const subs = [['geral', 'Visão geral'], ['func', 'Funcionários']].concat(podePonto() ? [['ponto', 'Turnos e atestados']] : [], pf ? [['sal', 'Salários'], ['folha', 'Folha e horas']] : []);
+  const pf = podeFolha(); const subs = [['geral', 'Visão geral'], ['func', temPessoas() ? 'Relação para baixar' : 'Funcionários']].concat(podePonto() ? [['ponto', 'Turnos e atestados']] : [], pf ? [['sal', 'Salários'], ['folha', 'Folha e horas']] : []);
   if (!subs.some(s => s[0] === V.pt)) V.pt = 'geral';
   $('#ind-body').innerHTML = `<div class="seg" id="pes-seg" style="background:#e9ecf1">${subs.map(([k, t]) => `<button data-pt="${k}" class="${V.pt === k && !V.pes ? 'on' : ''}">${t}</button>`).join('')}</div><div id="pes-body"></div>`;
   if (V.pes) return vida(V.pes);
@@ -83,6 +85,7 @@ function tFunc() {
 function ultimaFolha() { const o = {}; (D.folha || []).forEach(x => { if (x.funcionarioId && (!o[x.funcionarioId] || str(o[x.funcionarioId].comp) < str(x.comp))) o[x.funcionarioId] = x; }); return o; }
 function vida(fid) {
   const f = funcDe(fid); if (!f) { V.pes = ''; return tPesHub(); }
+  if (temPessoas()) return soFolha(f);
   const pf = podeFolha(); const FO = (D.folha || []).filter(x => x.funcionarioId === fid).sort((a, b) => str(a.comp).localeCompare(str(b.comp))); const u = FO[FO.length - 1];
   const idade = f.nascimento ? Math.floor(anosEntre(f.nascimento)) + ' anos (' + fmtD(f.nascimento) + ')' : '—';
   const adm = f.admissao || (u && u.adm) || '';
@@ -128,6 +131,15 @@ function vida(fid) {
   PB().querySelectorAll('[data-gcert]').forEach(b => b.onclick = () => gerarDoc(b, '#gerar-cert=' + b.dataset.gcert, 'previne-cert', 'Certificados - ' + f.nome + '.pdf'));
   { const bd = document.getElementById('vi-dos'); if (bd) bd.onclick = () => dossie(bd, f, certs); }
   rhBox(f); pontoBox(f); if (pf && window.ccBox) ccBox(f); resumo360Extra(f);
+}
+/* folha mês a mês e contracheques de uma pessoa, só para quem vê salários */
+function soFolha(f) {
+  const ir = '../pessoas/?f=' + encodeURIComponent(f.id); if (!podeFolha()) { location.replace(ir); return; } try { window.__FB.logAcesso('Folha da pessoa', f.nome); } catch (e) {}
+  const FO = (D.folha || []).filter(x => x.funcionarioId === f.id).sort((a, b) => str(b.comp).localeCompare(str(a.comp)));
+  PB().innerHTML = `<div class="card"><b style="font-size:19px">${esc(f.nome)}</b><p class="note" style="margin:4px 0 8px">${esc([f.matricula ? 'Matrícula ' + f.matricula : '', f.funcao, f.area].filter(Boolean).join(' · '))}</p><a class="btn ghost" style="text-decoration:none;display:inline-block" href="${ir}">Ver a ficha em Pessoas</a></div>
+    <h3>Folha mês a mês</h3>${FO.length ? `<div class="card" style="padding:6px 10px">${tabela(['Mês', 'Cargo', 'Salário', 'HE (h)', 'HE noturna (h)', 'Adic. noturno', 'Faltas (h)', 'Proventos', 'Líquido'], FO.map(x => { const a = x.ag || {}; return [mesNome(x.comp), esc(x.cargo), brl2(x.salario), hh(num(a.he50h) + num(a.he70h) + num(a.he100h)), hh(a.heNoth), brl2(a.adNotv), hh(a.faltash), brl2(x.proventos), brl2(x.liquido)]; }), [2, 3, 4, 5, 6, 7, 8])}</div>` : '<div class="empty">Nenhuma folha importada com esta pessoa. Importe o extrato do mês em Folha e horas.</div>'}
+    <h3>Contracheques</h3><div id="vi-cc"><p class="note">Carregando…</p></div>`;
+  if (window.ccBox) ccBox(f);
 }
 /* ---------- resumo 360°: o que a pessoa precisa ter em dia, o que está com ela e o que aconteceu ---------- */
 function resumo360(f) {
