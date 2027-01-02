@@ -102,7 +102,7 @@ function papelNoModulo(d) {
   return 'nenhum';
 }
 /* perfis que abrem só algumas páginas do grupo Ferramentas & EPI e Segurança; os outros continuam como sempre */
-const PAGINAS = { almox: ['ferramentas/', 'balcao/', 'compras/', 'pessoas/'], superv: ['campo/', 'ocorrencias/'] };
+const PAGINAS = { almox: ['ferramentas/', 'balcao/', 'compras/', 'pessoas/', 'painel/'], superv: ['campo/', 'ocorrencias/'] };
 const podePagina = (papel, href) => !PAGINAS[papel] || PAGINAS[papel].includes(href);
 const PAGINA = (() => { const b = new URL('./', import.meta.url).pathname, p = location.pathname; return p.startsWith(b) && p.slice(b.length).includes('/') ? p.slice(b.length).split('/')[0] + '/' : ''; })();
 function telaSemAcesso(u) {

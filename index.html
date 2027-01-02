@@ -391,6 +391,8 @@ function renderPush() {
   const b = $('#p-pushgo'); if (b) b.onclick = async () => { b.disabled = true; b.textContent = 'Ativando…'; try { await F.ativarPush(); toast('Notificações ativadas neste aparelho.', 'ok'); } catch (e) { toast(({ bloqueado: 'Permissão negada no navegador.', 'sem-suporte': 'Este navegador não aceita notificações.' })[e.message] || 'Não foi possível ativar: ' + (e.message || e), 'bad'); } renderPush(); };
 }
 /* ---------- dar acesso: escolhe a pessoa do cadastro (ou, para quem é de fora, nome e e-mail) ---------- */
+let ARMA = 0; /* botão esperando a confirmação: a lista não é redesenhada nesse meio tempo */
+const armar = (b, t) => { b.textContent = t; clearTimeout(ARMA); ARMA = setTimeout(() => { ARMA = 0; renderUsers(); }, 8000); return true; }, desarmar = () => { clearTimeout(ARMA); ARMA = 0; };
 let QUEM = {}, FUNCS = null, PROV = null; /* PROV: senha provisória, aparece uma vez, só nesta tela, e não fica guardada */
 const nrm = v => str(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');
 const cpfMeio = c => /^\d{11}$/.test(str(c)) ? '***.' + str(c).slice(3, 6) + '.' + str(c).slice(6, 9) + '-**' : '';
@@ -457,9 +459,9 @@ function renderUsers() {
       QUEM = {}; renderUsers();
     } catch (e) { toast((e && e.message) || 'Não foi possível dar o acesso.', 'bad'); b.disabled = false; b.textContent = lig ? 'Ligar ao cadastro' : 'Dar acesso'; }
   };
-  $$('#p-ubody [data-pnova]').forEach(b => { let armed = false; b.onclick = async () => { if (!armed) { armed = true; b.textContent = 'Confirmar: a senha atual deixa de valer'; return; } b.disabled = true;
+  $$('#p-ubody [data-pnova]').forEach(b => { let armed = false; b.onclick = async () => { if (!armed) { armed = armar(b, 'Confirmar: a senha atual deixa de valer'); return; } desarmar(); b.disabled = true;
     try { PROV = await F.darAcesso({ funcionarioId: U[b.dataset.pnova].funcionarioId, novaSenha: true }); renderUsers(); $('#p-users').scrollIntoView(); } catch (e) { toast((e && e.message) || 'Não foi possível gerar.', 'bad'); b.disabled = false; } }; });
-  $$('#p-ubody [data-ptira]').forEach(b => { let armed = false; b.onclick = async () => { if (!armed) { armed = true; b.textContent = 'Confirmar: fica só com os cursos'; return; } try { await F.tirarDaEquipe(b.dataset.ptira); toast('Saiu da equipe. Os cursos continuam.', 'ok'); } catch (e) { toast('Não foi possível alterar.', 'bad'); } }; });
+  $$('#p-ubody [data-ptira]').forEach(b => { let armed = false; b.onclick = async () => { if (!armed) { armed = armar(b, 'Confirmar: fica só com os cursos'); return; } desarmar(); try { await F.tirarDaEquipe(b.dataset.ptira); toast('Saiu da equipe. Os cursos continuam.', 'ok'); } catch (e) { toast('Não foi possível alterar.', 'bad'); } }; });
   $$('#p-ubody [data-pp]').forEach(sl => sl.onchange = async () => { try { await F.atualizarUsuario(sl.dataset.pp, { papel: sl.value }); toast('Perfil alterado.', 'ok'); } catch (e) { toast('Não foi possível alterar.', 'bad'); } });
   $$('#p-ubody [data-pm]').forEach(sl => sl.onchange = async () => { const [uid, mid] = sl.dataset.pm.split('|'); if (!sl.value) return; const m = Object.assign({}, U[uid].modulos || {}, { [mid]: sl.value });
     try { await F.atualizarUsuario(uid, { modulos: m }); toast('Acesso alterado.', 'ok'); } catch (e) { toast('Não foi possível alterar.', 'bad'); } });
@@ -477,7 +479,7 @@ function renderUsers() {
   /* quem é do almoxarifado começa no balcão; em Menu → Todas as áreas do app, volta para cá (?areas=1) */
   if ((window.__FB || {}).papelGeral === 'almox' && !GRP && !/[?&]areas=1/.test(location.search)) return location.replace('balcao/');
   renderMods(); renderUsers(); renderPush(); pedirTermo(db);
-  window.addEventListener('fb-users', () => { if (!QUEM.f && !QUEM.fora) renderUsers(); }); /* não apaga o que está sendo preenchido */
+  window.addEventListener('fb-users', () => { if (!QUEM.f && !QUEM.fora && !ARMA) renderUsers(); }); /* não apaga o que está sendo preenchido */
   /* aviso de de acordo pendente: certificados em que o usuário é instrutor, RT ou TST e ainda não deu o de acordo */
   const F = window.__FB || {};
   if (temModulo(F.perfil, 'treinamentos')) db.collection('treinamentos').where('termino', '>=', new Date(Date.now() - 180 * 864e5).toISOString().slice(0, 10)).onSnapshot(q => { // só os recentes: o de acordo é dado logo após o curso
