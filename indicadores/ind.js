@@ -47,6 +47,7 @@ async function carregar() {
     if (typeof podeFolha === 'function' && podeFolha()) { try { const b = await db.doc('config/beneficios').get(); D.benef = b.exists ? b.data() : null; } catch (e) { D.benef = null; } }
     if (typeof absCarregar === 'function') { D.abs = await absCarregar(); try { const r = D.abs && await db.doc('config/regras').get(); D.regras = r && r.exists ? r.data() : null; } catch (e) { D.regras = null; } }
     $('#ind-at').textContent = 'Tela aberta às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    { const q = new URLSearchParams(location.search).get('pessoa'); if (q && !V.viu) { V.viu = 1; V.tab = 'pes'; V.pes = q; } }
     render();
   } catch (e) { console.error("ind", e); $("#ind-body").innerHTML = `<div class="card">Não foi possível carregar. <button class="btn sm primary" onclick="carregar()">Tentar de novo</button></div>`; }
 }
@@ -383,7 +384,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-t]'); if (t) { V.tab = t.dataset.t; V.nav = []; V.pes = ''; render(); return; }
   const a = e.target.closest('[data-area]'); if (a) { const x = D.areas.find(y => y.id === a.dataset.area); V.tab = 'pad'; V.nav = [{ k: 'area', id: x.id, t: x.nome }]; render(); window.scrollTo(0, 0); return; }
   const p = e.target.closest('[data-padrao]'); if (p) { const x = D.pad.find(y => y.id === p.dataset.padrao); V.tab = 'pad'; V.nav = V.nav.filter(n => n.k === 'area').concat([{ k: 'padrao', id: x.id, t: x.codigo }]); render(); window.scrollTo(0, 0); return; }
-  const f = e.target.closest('[data-pessoa]'); if (f && f.dataset.pessoa) { e.preventDefault(); V.tab = 'pes'; V.pes = f.dataset.pessoa; render(); window.scrollTo(0, 0); return; }
+  const f = e.target.closest('[data-pessoa]'); if (f && f.dataset.pessoa) { e.preventDefault(); if (temPessoas()) { location.href = '../pessoas/?f=' + encodeURIComponent(f.dataset.pessoa); return; } V.tab = 'pes'; V.pes = f.dataset.pessoa; render(); window.scrollTo(0, 0); return; }
   const b = e.target.closest('[data-bc]'); if (b) { V.nav = V.nav.slice(0, +b.dataset.bc); render(); return; }
   const q = e.target.closest('[data-arq]'); if (q) abrirArquivo(q.dataset.arq);
 });

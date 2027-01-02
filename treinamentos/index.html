@@ -288,7 +288,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
 <!-- CADASTROS -->
 <section id="v-cadastros" class="view" hidden>
   <div class="seg" id="c-seg">
-    <button data-sub="ferramentas" class="on">Ferramentas</button><button data-sub="epis">EPIs</button><button data-sub="funcionarios">Funcionários</button><button data-sub="kits">Kits</button><button data-sub="regras">Regras</button><button data-sub="trein">Treinamentos</button><button data-sub="estoques">Estoques</button><button data-sub="empresa">Empresa</button><button data-sub="usuarios">Usuários</button>
+    <button data-sub="ferramentas" class="on">Ferramentas</button><button data-sub="epis">EPIs</button><button data-sub="kits">Kits</button><button data-sub="regras">Regras</button><button data-sub="trein">Treinamentos</button><button data-sub="estoques">Estoques</button><button data-sub="empresa">Empresa</button>
   </div>
   <div id="sub-ferramentas" class="sub">
     <div class="head"><h2>Ferramentas</h2><button class="btn ghost" id="f-qr" type="button">Etiquetas QR</button><button class="btn ghost" id="f-imp" type="button">Importar lista</button><button class="btn ghost" data-xml type="button">Importar XML (NF-e)</button><button class="btn primary" id="f-new" type="button">+ Nova</button></div>
@@ -304,10 +304,8 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
     <div id="p-list" class="list" style="margin-top:12px"></div>
   </div>
   <div id="sub-funcionarios" class="sub" hidden>
-    <div class="head"><h2>Funcionários</h2><a class="btn primary" style="text-decoration:none" href="../pessoas/">Abrir Pessoas</a><button class="btn ghost" id="u-docs" type="button">Fichas / OS</button><button class="btn ghost" id="u-qr" type="button">Etiquetas QR</button><button class="btn ghost" id="u-imp" type="button">Importar lista</button><button class="btn primary" id="u-new" type="button">+ Novo</button></div>
-    <input id="u-q" placeholder="Buscar nome, matrícula, função, área" autocomplete="off">
-    <div class="chips" id="u-chips"></div>
-    <div id="u-list" class="list"></div>
+    <div class="empty">O cadastro de funcionários fica em <a href="../pessoas/">Pessoas</a>.</div>
+    <div hidden><button id="u-docs" type="button"></button><button id="u-qr" type="button"></button><button id="u-imp" type="button"></button></div>
   </div>
   <div id="sub-usuarios" class="sub" hidden>
     <div class="head"><h2>Usuários e perfis</h2></div>
@@ -366,6 +364,10 @@ window.claude = { use: n => new Promise(r => { const go = () => window.__fbUse ?
 <script src="../kpi.js?v=1"></script>
 <script>
 "use strict";
+/* Pessoas é o único cadastro de gente. Daqui ele só usa as tarefas em lote: ?tarefa=importar | documentos | crachas, com a lista escolhida lá em sessionStorage.pessoasLista */
+const TAREFA = new URLSearchParams(location.search).get('tarefa') || '', LISTAP = (() => { try { return TAREFA ? JSON.parse(sessionStorage.getItem('pessoasLista') || 'null') : null; } catch (e) { return null; } })();
+const temPessoas = () => { const F = window.__FB || {}; return ['admin', 'gerente', 'gestao', 'rh', 'tst', 'almox'].includes(F.papelGeral) || ((F.perfil || {}).modulos || {}).admissao === 'rh'; };
+const daLista = () => LISTAP && Array.isArray(LISTAP.ids) ? S.func.filter(f => LISTAP.ids.includes(f.id)) : [];
 const MODO = window.__MODULO || 'ferramentas'; /* ferramentas | treinamentos: o mesmo app atende os dois módulos */
 const NO_TREIN = MODO === 'ferramentas';
 /* ================= utilidades ================= */
@@ -437,7 +439,7 @@ const abertas = () => S.caut.filter(c => c.status === 'aberta');
 let db = null, user = null;
 const R = { func: null, itens: [], modo: 'aqui' };
 const E = { func: null, itens: [], est: null, modo: 'aqui' };
-let fFilter = 'todas', uFilter = 'ativos', sub = 'ferramentas';
+let fFilter = 'todas', sub = 'ferramentas';
 const allReady = () => Object.values(S.ready).every(Boolean);
 
 function setConn(txt, kind) { const c = $('#conn'); c.textContent = txt; c.className = 'conn ' + kind; }
@@ -1175,7 +1177,7 @@ function assinarAqui(fid) {
 }
 
 /* ================= cadastros ================= */
-function renderCad() { renderFerr(); renderEpis(); renderFunc(); renderKits(); renderEmp(); renderTrein(); renderEstoques(); if (sub === 'regras') renderRegras(); if (sub === 'usuarios') renderUsuarios(); }
+function renderCad() { renderFerr(); renderEpis(); renderKits(); renderEmp(); renderTrein(); renderEstoques(); if (sub === 'regras') renderRegras(); if (sub === 'usuarios') renderUsuarios(); }
 function logoImg() { const e = S.emp || {}; if (/^data:image\/(png|jpeg);base64,/.test(str(e.logo))) return e; return window.logoEmp ? window.logoEmp(e) : null; }
 function aplicarLogo() {
   const el = document.querySelector('header .logo'); if (!el) return;
@@ -1537,7 +1539,6 @@ function openEpi(id) {
 }
 
 /* Funcionários */
-const UCH = [['ativos', 'Ativos'], ['posse', 'Com ferramenta'], ['inativos', 'Inativos'], ['semmat', 'Sem matrícula cliente']];
 const SITS = ['Trabalhando', 'Afastado', 'Férias'];
 const soDig = v => str(v).replace(/\D/g, '');
 const fmtCpfF = v => { const d = soDig(v); return d.length === 11 ? d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : str(v); };
@@ -1547,18 +1548,6 @@ const TAM_CAMISA = ['PP', 'P', 'M', 'G', 'GG', 'XG', 'EXG', 'XGG', 'G1', 'G2', '
 const TAM_CALCA = Array.from({ length: 15 }, (_, i) => String(34 + i * 2));
 const TAM_CALCADO = Array.from({ length: 16 }, (_, i) => String(33 + i));
 function opcoesTam(L, atual) { atual = str(atual).trim(); const l = atual && !L.includes(atual) ? L.concat([atual]) : L; return '<option value="">—</option>' + l.map(x => `<option ${x === atual ? 'selected' : ''}>${esc(x)}</option>`).join(''); }
-function renderFunc() {
-  $('#u-chips').innerHTML = UCH.map(([k, t]) => `<button class="chip ${uFilter === k ? 'on' : ''}" data-uch="${k}">${t}</button>`).join('');
-  if (!S.ready.func) { $('#u-list').innerHTML = loading(); return; }
-  const pm = posseMap(); const q = norm($('#u-q').value);
-  const L = S.func.filter(f => (uFilter === 'ativos' ? f.ativo !== false : uFilter === 'inativos' ? f.ativo === false : uFilter === 'semmat' ? (f.ativo !== false && !str(f.matCliente).trim()) : !!pm[f.id]) && (!q || matchFunc(f, q))).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt'));
-  $('#u-list').innerHTML = L.length ? L.slice(0, 300).map(f => `<button class="item" data-func="${esc(f.id)}"><div class="main"><div class="t1">${esc(f.nome)}</div>
-    <div class="t2">${[f.matCliente ? 'Mat. cliente ' + f.matCliente : '', f.pedidoCad ? 'Pedido ' + f.pedidoCad : '', f.matricula, f.funcao, [f.area, f.subarea].filter(Boolean).join(' / '), f.unidade].filter(Boolean).map(esc).join(' · ') || '&nbsp;'}</div></div>
-    <div class="side">${f.vinculo === 'PJ' ? '<span class="badge b-warn">PJ</span>' : ''}${f.altura ? '<span class="badge b-info">Altura</span>' : ''}${f.quente ? '<span class="badge b-info">A quente</span>' : ''}${f.situacao && f.situacao !== 'Trabalhando' && f.ativo !== false ? `<span class="badge b-warn">${esc(f.situacao)}</span>` : ''}${pm[f.id] ? `<span class="badge b-info">${pm[f.id]} ferr. em posse</span>` : ''}${f.ativo === false ? '<span class="badge b-mut">Inativo</span>' : ''}</div></button>`).join('') : `<div class="empty">${S.func.length ? 'Nada encontrado.' : 'Nenhum funcionário cadastrado.'}</div>`;
-}
-$('#u-q').addEventListener('input', renderFunc);
-$('#u-chips').addEventListener('click', e => { const b = e.target.closest('[data-uch]'); if (b) { uFilter = b.dataset.uch; renderFunc(); } });
-$('#u-new').onclick = () => openFunc(null);
 S.entH = {};
 const ENTP = {};
 function entHistP(fid) { // fichas antigas da pessoa, sob demanda (uma leitura por pessoa)
@@ -1585,6 +1574,9 @@ async function rhDocs(f) {
     <p class="note" style="margin-top:6px">Os arquivos continuam no Drive do RH: o link abre para quem tem acesso à pasta. Lista atualizada em ${fmtD(str(d.em).slice(0, 10))}.</p>`;
 }
 function openFunc(id) {
+  /* quem abre Pessoas vê a ficha lá; em Treinamentos abre só a parte de treinamento */
+  if (temPessoas() && (!id || MODO === 'ferramentas')) { location.href = '../pessoas/' + (id ? '?f=' + encodeURIComponent(id) + '&aba=epi' : '?nova=1'); return; }
+  if (temPessoas()) return fichaTrein(id);
   const f = id ? S.func.find(x => x.id === id) : null; if (id && !f) return;
   const v = k => esc(f ? f[k] : '');
   const posse = f ? abertas().filter(c => c.funcionarioId === f.id).flatMap(c => pend(c).map(i => Object.assign({ c }, i))) : [];
@@ -1655,6 +1647,22 @@ function openFunc(id) {
   const del = $('#uf-del'); if (del) armDelete(del, () => db.doc('funcionarios/' + f.id).delete());
   const csv = $('#uf-csv'); if (csv) csv.onclick = () => saveCSV('ficha_epi_' + norm(f.nome).replace(/[^a-z0-9]+/g, '_') + '.csv',
     [['Funcionário', 'Matrícula', 'Função', 'Data', 'EPI', 'CA', 'Validade CA', 'Qtd', 'Tamanho', 'Motivo', 'Próxima troca', 'Custo unit.', 'Assinou em', 'Chegou ao app em']].concat(ficha.map(e => [e.funcionarioNome, e.matricula, e.funcao, fmtDT(e.data), e.epiNome, e.ca, fmtD(e.validadeCA), num(e.qtd), e.tamanho, MOT[e.motivo] || e.motivo, fmtD(e.proximaTroca), String(num(e.custo)).replace('.', ','), e.assinStatus === 'pendente' ? 'Falta assinar' : e.assinadoEm ? fmtDT(e.assinadoEm) : '', chegouEm(e)])));
+}
+/* Treinamentos da pessoa, sem repetir o cadastro */
+function fichaTrein(id) {
+  const f = S.func.find(x => x.id === id); if (!f) return;
+  const L = S.tr.filter(r => r.funcionarioId === f.id), ord = L.slice().sort((a, b) => str(a.inicio).localeCompare(str(b.inicio)));
+  const ln = (k, t, sub, on) => `<label style="display:flex;gap:10px;align-items:center;color:inherit;font-size:15px;margin:6px 0"><input type="checkbox" data-doc="${k}" ${on ? 'checked' : ''} style="width:20px;height:20px"><span>${t}${sub ? `<div class="note">${sub}</div>` : ''}</span></label>`;
+  openModal(mtop(esc(f.nome)) + `<div class="card"><p class="note" style="margin:0">${esc([f.matricula ? 'Matrícula ' + f.matricula : 'Sem matrícula', f.funcao, [f.area, f.subarea].filter(Boolean).join(' / ')].filter(Boolean).join(' · '))}${f.ativo === false ? ' · <b>desligado</b>' : ''}</p>
+    <div class="actions" style="justify-content:flex-start"><button class="btn accent" id="uf-plan" type="button">Treinamentos de admissão</button><a class="btn ghost" style="text-decoration:none;color:inherit" href="../pessoas/?f=${encodeURIComponent(f.id)}">Abrir em Pessoas</a></div></div>
+    <h3>Treinamentos</h3><div class="list">${L.length ? L.slice().sort((a, b) => str(b.termino).localeCompare(str(a.termino))).map(trRow).join('') : '<div class="empty">Nenhum treinamento registrado.</div>'}</div>
+    <h3>Agenda de treinamentos</h3><div class="card" style="padding:6px 10px">${agendaHtml(f.id)}</div>
+    ${typeof funcExtraHtml === 'function' ? funcExtraHtml(f) : ''}
+    <h3>Documentos</h3><div class="card" id="uf-docs">${ln('ficha', 'Ficha de EPI (NR-06)', '', false) + ln('os', 'OS de Segurança (NR-01)', esc(f.funcao || 'Sem função'), false) + ord.map(r => ln('tr:' + r.id, esc(r.norma || r.tipoNome), `${fmtD(r.inicio)}${r.termino !== r.inicio ? ' a ' + fmtD(r.termino) : ''} · ${num(r.cargaHoraria)}h · ${trBadge(r)}`, trState(r) !== 'agendado')).join('')}
+      <div class="actions" style="margin-top:8px"><button class="btn ghost sm" id="uf-dall" type="button">Marcar todos</button><button class="btn primary" id="uf-dgo" type="button">Baixar selecionados (PDF único)</button></div></div>`);
+  $('#uf-plan').onclick = () => openPlano(f.id); if (typeof funcExtraBind === 'function') funcExtraBind(f);
+  $('#uf-dall').onclick = () => $$('#uf-docs [data-doc]').forEach(c => c.checked = true);
+  $('#uf-dgo').onclick = () => { const k = $$('#uf-docs [data-doc]').filter(c => c.checked).map(c => c.dataset.doc); if (!k.length) return toast('Marque ao menos um documento.', 'bad'); gerarDocsFunc(f, k); };
 }
 async function saveFunc(f) {
   if (!guardWrite()) return;
@@ -2272,6 +2280,7 @@ async function gerarEtiquetas(tipo, lista, nomeArq) {
     if (t3) { doc.setFontSize(7); doc.setTextColor(110, 116, 128); const l3 = doc.splitTextToSize(t3, tw).slice(0, 2); doc.text(l3, tx, ty); }
     doc.setFontSize(6); doc.setTextColor(150); doc.text(doc.splitTextToSize(tipo === 'fer' ? 'Devolver ao almoxarifado' : tipo === 'fun' ? 'Crachá de identificação' : 'Prateleira de EPI', tw)[0], tx, cy + H - 3.5);
   });
+  if (!nomeArq) return doc; /* pedido por outra tela */
   const blob = doc.output('blob');
   const dl = await use('downloads');
   if (!dl) return toast('Download indisponível neste aparelho.', 'bad');
@@ -2281,13 +2290,13 @@ async function gerarEtiquetas(tipo, lista, nomeArq) {
 function abrirEtiquetas(tipo) {
   const cfg = {
     fer: { t: 'Etiquetas QR · ferramentas', todos: () => S.ferr.filter(f => f.status !== 'baixada' && f.status !== 'extraviada'), filtrados: () => $$('#f-list [data-ferr]').map(b => S.ferr.find(f => f.id === b.dataset.ferr)).filter(Boolean), sort: (a, b) => str(a.codigo).localeCompare(str(b.codigo), 'pt', { numeric: true }) },
-    fun: { t: 'Crachás QR · funcionários', todos: () => S.func.filter(f => f.ativo !== false), filtrados: () => $$('#u-list [data-func]').map(b => S.func.find(f => f.id === b.dataset.func)).filter(Boolean), sort: (a, b) => str(a.nome).localeCompare(str(b.nome), 'pt') },
+    fun: { t: 'Crachás QR · funcionários', todos: () => S.func.filter(f => f.ativo !== false), filtrados: daLista, sort: (a, b) => str(a.nome).localeCompare(str(b.nome), 'pt') },
     epi: { t: 'Etiquetas QR · prateleiras de EPI', todos: () => S.epis.slice(), filtrados: () => $$('#p-list [data-epi]').map(b => S.epis.find(f => f.id === b.dataset.epi)).filter(Boolean), sort: (a, b) => str(a.nome).localeCompare(str(b.nome), 'pt') }
   }[tipo];
   const all = cfg.todos().sort(cfg.sort), fil = cfg.filtrados();
   openModal(mtop(cfg.t) + `<div class="card"><p class="note" style="margin-top:0">Gera um PDF para imprimir em folha A4 de etiquetas adesivas, 21 por folha (63,5 × 38,1 mm). Também imprime em papel comum para recortar e plastificar.</p>
     <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:15px"><input type="radio" name="etq" value="all" checked style="width:18px;height:18px"> Todos (${all.length})</label>
-    <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:15px"><input type="radio" name="etq" value="fil" style="width:18px;height:18px"> Só os da lista filtrada na tela (${fil.length})</label>
+    <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:15px"><input type="radio" name="etq" value="fil" style="width:18px;height:18px"> Só os da lista ${tipo === 'fun' ? 'que estava aberta em Pessoas' : 'filtrada na tela'} (${fil.length})</label>
     <p class="note">${tipo === 'fer' ? 'O QR leva o código da ferramenta. Cole em local que não esquente nem tenha óleo; em ferramentas pequenas, use etiqueta de lacre ou plaqueta.' : tipo === 'fun' ? 'O QR leva a matrícula. Cole no verso do crachá ou use porta-crachá com a etiqueta.' : 'O QR leva o nº do CA. Cole na prateleira ou caixa de cada EPI.'}</p></div>
     <div class="actions"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="etq-go">Gerar PDF</button></div>`);
   $('#etq-go').onclick = () => { const v = ($$('#sheet input[name=etq]').find(r => r.checked) || {}).value; gerarEtiquetas(tipo, v === 'fil' ? fil : all, { fer: 'etiquetas_ferramentas', fun: 'crachas_qr', epi: 'etiquetas_epi' }[tipo] + '_' + todayStr() + '.pdf'); };
@@ -2534,14 +2543,14 @@ function osInto(P, f) {
 }
 $('#u-docs').onclick = () => {
   const ativos = S.func.filter(f => f.ativo !== false).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt'));
-  const fil = $$('#u-list [data-func]').map(b => S.func.find(f => f.id === b.dataset.func)).filter(Boolean);
-  openModal(mtop('Fichas de EPI e OS de Segurança') + `<div class="card"><span class="lbl">Documento</span>
+  const fil = daLista();
+  openModal(mtop('Fichas de EPI, OS e termos') + `<div class="card"><span class="lbl">Documento</span>
     <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:15px"><input type="radio" name="dt" value="ficha" checked style="width:18px;height:18px"> Ficha de EPI (NR-06)</label>
     <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:15px"><input type="radio" name="dt" value="os" style="width:18px;height:18px"> OS de Segurança (NR-01)</label>
     <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:15px"><input type="radio" name="dt" value="termo" style="width:18px;height:18px"> Termo de EPI (NR-06)</label>
     <span class="lbl" style="margin-top:12px">Funcionários</span>
     <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:15px"><input type="radio" name="ds" value="all" checked style="width:18px;height:18px"> Todos os ativos (${ativos.length})</label>
-    <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:15px"><input type="radio" name="ds" value="fil" style="width:18px;height:18px"> Só os da lista filtrada (${fil.length})</label>
+    <label style="display:flex;gap:8px;align-items:center;color:inherit;font-size:15px"><input type="radio" name="ds" value="fil" style="width:18px;height:18px"> Só os da lista que estava aberta em Pessoas (${fil.length})</label>
     <p class="note">Um PDF único, uma página (ou mais) por funcionário, pronto para imprimir e colher assinatura. Entregas assinadas no app já saem com a assinatura.</p></div>
     <div class="actions"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="dc-go">Gerar PDF</button></div>`);
   $('#dc-go').onclick = () => { const t = $$('#sheet input[name=dt]').find(r => r.checked).value, sc = $$('#sheet input[name=ds]').find(r => r.checked).value; const L = sc === 'fil' ? fil : ativos; t === 'ficha' ? gerarFichas(L, 'fichas_epi_' + todayStr() + '.pdf') : t === 'termo' ? gerarTermos(L, 'termos_epi_' + todayStr() + '.pdf') : gerarOS(L, 'os_seguranca_' + todayStr() + '.pdf'); };
@@ -3121,7 +3130,7 @@ const ACESSO = {
   gestao: { views: '*', subs: ['ferramentas', 'epis', 'funcionarios', 'kits', 'regras', 'trein', 'usuarios', 'estoques', 'empresa'] },
   almox: { views: ['painel', 'retirada', 'devolucao', 'epi', 'cadastros'], subs: ['ferramentas', 'epis', 'funcionarios', 'estoques'] },
   tst: { views: ['painel', 'epi', 'relatorios', 'cadastros'], subs: ['epis', 'funcionarios', 'kits', 'regras', 'trein', 'estoques'] },
-  rh: { views: ['painel', 'relatorios', 'cadastros'], subs: ['funcionarios', 'trein'] },
+  rh: { views: ['painel', 'relatorios'], subs: ['trein'] }, /* funcionários: em Pessoas */
   none: { views: ['painel'], subs: [] }
 };
 function papelAtual() {
@@ -3215,6 +3224,12 @@ function renderUsuariosFB() {
 }
 window.addEventListener('fb-users', () => { if (sub === 'usuarios' && current() === 'cadastros') renderUsuarios(); });
 
+/* tarefa em lote pedida por Pessoas: abre a janela por cima e, ao fechar, volta para lá */
+function iniciaTarefa() {
+  const el = { importar: '#u-imp', documentos: '#u-docs', crachas: '#u-qr' }[TAREFA]; if (!el || !temPessoas()) return;
+  const t = setInterval(() => { if (!S.ready.func || (TAREFA !== 'importar' && !(S.ready.kits && S.ready.epis))) return; clearInterval(t); $(el).click();
+    new MutationObserver(() => { if ($('#modal').hidden) location.href = '../pessoas/'; }).observe($('#modal'), { attributes: true, attributeFilter: ['hidden'] }); }, 200);
+}
 /* câmera ao vivo para QR */
 async function liveScan(ctx) {
   let stream;
@@ -3247,7 +3262,7 @@ async function liveScan(ctx) {
 }
 
 </script>
-<script src="trein.js?v=16"></script>
+<script src="trein.js?v=17"></script>
 <script>
 /* ================= inicialização ================= */
 show(); renderEpiItens();
@@ -3286,7 +3301,7 @@ show(); renderEpiItens();
   /* coleções grandes pela foto do dia + mudanças de hoje (DB.cached); sem a foto, o fb.js lê a coleção inteira como antes */
   const vivo = i => { if (i.pronto && !(i.fromCache)) { clearTimeout(slow); setConn(S.canWrite === false ? 'Somente leitura' : 'Online', S.canWrite === false ? 'warn' : 'ok'); } };
   /* o Balcão abre esta tela numa aba (?sub=kits) ou na ficha de um item (?epi=código) */
-  const QS = new URLSearchParams(location.search); let qEpi = QS.get('epi'), qFun = QS.get('func'); if (qFun) { setSub('funcionarios'); renderCad(); } if (QS.get('sub') || qEpi) { setSub(qEpi ? 'epis' : QS.get('sub')); renderCad(); }
+  const QS = new URLSearchParams(location.search); let qEpi = QS.get('epi'), qFun = QS.get('func'); if (TAREFA) iniciaTarefa(); else if (['funcionarios', 'usuarios'].includes(QS.get('sub')) && temPessoas()) return location.replace(QS.get('sub') === 'usuarios' ? '../?usuarios=1' : '../pessoas/'); if (QS.get('sub') || qEpi) { setSub(qEpi ? 'epis' : QS.get('sub')); renderCad(); }
   [['ferr', 'ferramentas'], ['func', 'funcionarios'], ['epis', 'epis'], ['kits', 'kits'], ['caut', 'cautelas'], ['ent', 'entregas']].forEach(([k, c]) => {
     db.cached(c, (L, i) => { S[k] = L; if (k === 'epis' && qEpi && L.some(x => x.id === qEpi)) { const q = qEpi; qEpi = ''; setTimeout(() => openEpi(q), 300); } if (k === 'func' && qFun && L.some(x => x.id === qFun)) { const q = qFun; qFun = ''; setTimeout(() => openFunc(q), 600); } if (k === 'ent' || k === 'caut') { S[k + 'T'] = L.filter(e => e.teste === true); if (S[k + 'T'].length) S[k] = L.filter(e => e.teste !== true); } S.ready[k] = true; vivo(i); sched(); }, onErr);
   });
@@ -3328,13 +3343,14 @@ function termoEpiInto(P, f) {
 })();
 /* OS ou ficha de EPI de um funcionário pedida por outro módulo (ex.: Indicadores → vida do funcionário), aberto escondido: devolve o PDF */
 (() => {
-  const m = /[#&]gerar-func=([A-Za-z0-9_-]+)\.(os|ficha|termo)/.exec(location.hash); if (!m || window.parent === window) return;
+  const m = /[#&]gerar-func=([A-Za-z0-9_-]+)\.(os|ficha|termo|cracha)/.exec(location.hash); if (!m || window.parent === window) return;
   const fid = m[1], tipo = m[2], t0 = Date.now(); const fim = msg => window.parent.postMessage(Object.assign({ tipo: 'previne-func-doc', fid, doc: tipo }, msg), location.origin);
   const tentar = async () => {
     if (!(typeof db !== 'undefined' && db && S.ready.kits && S.ready.epis && S.ready.func && Date.now() - t0 > 1500)) { if (Date.now() - t0 > 45000) return fim({ erro: 'Não carregou o cadastro a tempo. Verifique se o seu usuário tem acesso a Ferramentas & EPI.' }); return setTimeout(tentar, 400); }
     try {
       const f = S.func.find(x => x.id === fid); if (!f) return fim({ erro: 'Funcionário não encontrado.' });
-      await loadPDF(); const P = PDFW();
+      if (tipo === 'cracha') return fim({ b64: (await gerarEtiquetas('fun', [f])).output('datauristring').split(',')[1] });
+      await loadPDF(); if (tipo === 'ficha') await entHistP(fid); const P = PDFW();
       if (tipo === 'os') { osInto(P, f); P.footer('Gerado em ' + fmtDT(new Date().toISOString()) + ' · conteúdo a ser validado pelo SESMT conforme o PGR'); }
       else if (tipo === 'termo') { termoEpiInto(P, f); P.footer('Gerado em ' + fmtDT(new Date().toISOString())); }
       else { fichaInto(P, f, entregadoresDe(f)[0] || ''); P.footer('Gerado em ' + fmtDT(new Date().toISOString()) + ' · registro eletrônico com extração de relatório (NR-06, 6.5.1.1)'); }

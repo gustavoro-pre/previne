@@ -318,3 +318,9 @@ Pedidos novos de 27/11 22h10:
 - Perfil novo: PERFIL em `inicio.js` e PERFIS em `pendencias.js`. `superv` já está nos dois e só lê a própria ficha.
 - Painel da direção saiu do menu: `direcao/` leva a `painel/#resumo` (resumo do mês em PDF); a tela antiga abre com `?antigo=1`. Em `indicadores/` ficou só a aba Pessoas.
 - Endereços antigos valem: `#g=rh` abre o menu naquele grupo, `?areas=1` abre o menu. Almoxarifado continua começando no Balcão.
+
+## Uma lista só de funcionários (rascunho de 02/01/2027, branch uma-lista)
+- Lista, filtros, ficha, saída, exclusão e PDFs da pessoa ficam em `pessoas/`. `pessoas/papeis.js` pede os PDFs à tela de Ferramentas aberta escondida (`#gerar-func=ID.os|ficha|termo|cracha`, `#gerar-cert=`) e monta o dossiê.
+- Tarefas em lote continuam em Ferramentas, chamadas por Pessoas: `ferramentas/?tarefa=importar|documentos|crachas`. Ao fechar, volta para Pessoas. A lista filtrada vai em `sessionStorage.pessoasLista`.
+- `ferramentas/?func=ID` e `?sub=funcionarios` levam a Pessoas; `?sub=usuarios` leva a `?usuarios=1`. Em Treinamentos, tocar na pessoa abre só a parte de treinamento (`fichaTrein`).
+- `indicadores/?pessoa=ID`: folha e contracheques da pessoa, só para quem vê salários. Quem não abre Pessoas continua com a ficha antiga.
