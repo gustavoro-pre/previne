@@ -1,6 +1,6 @@
 // Retira os itens de teste do cadastro do Gustavo ("Apagar os itens de teste", dele, 02/01/2027). Repositório público: o log só mostra caminhos teste_* e contagens.
 import admin from 'firebase-admin';
-const APAGAR = true, ESPERADO = 16;
+const APAGAR = false, ESPERADO = 16;
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(process.env.FIREBASE_SA || '{}')) }); const db = admin.firestore(), ID = admin.firestore.FieldPath.documentId();
 const nm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
 const F = (await db.collection('funcionarios').get()).docs.filter(d => nm(d.data().nome) === 'gustavo rogel de almeida' && d.data().ativo !== false); if (F.length !== 1) { console.log('ITEM PARA', F.length); process.exit(1); } const fid = F[0].id;
