@@ -1,7 +1,7 @@
 /* Portal do aluno: acesso ao Firebase. Usa uma instância própria ("aluno"), separada do login da equipe. */
 import { FIREBASE_CONFIG, VAPID_KEY } from '../firebase-config.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, updatePassword, setPersistence, browserLocalPersistence, EmailAuthProvider, reauthenticateWithCredential } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import { getAuth, initializeAuth, indexedDBLocalPersistence, onAuthStateChanged, signInWithEmailAndPassword, signOut, updatePassword, setPersistence, browserLocalPersistence, EmailAuthProvider, reauthenticateWithCredential } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 let SENHA_ATUAL = '';
 import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, query, getDocsFromServer, where, increment, writeBatch, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -9,11 +9,11 @@ let app = initializeApp(FIREBASE_CONFIG, 'aluno'), auth = getAuth(app), fs = get
 setPersistence(auth, browserLocalPersistence).catch(() => {});
 /* cadastro único: quem é da equipe e também faz cursos usa a mesma entrada do portal (a conta guardada na raiz), e não entra duas vezes.
    Um link que já traz o login é sempre da pessoa do link: fica na entrada própria desta página. */
-let base = null; const daRaiz = () => base || (base = initializeApp(FIREBASE_CONFIG)), umaSo = p => !!p && (p.papel === 'funcionario' || p.aluno === true);
-const usaRaiz = () => { app = daRaiz(); auth = getAuth(app); fs = getFirestore(app); };
+let base = null, baseAuth = null; const daRaiz = () => { if (!base) { base = initializeApp(FIREBASE_CONFIG); baseAuth = initializeAuth(base, { persistence: [browserLocalPersistence, indexedDBLocalPersistence] }); } return baseAuth; }, umaSo = p => !!p && (p.papel === 'funcionario' || p.aluno === true);
+const usaRaiz = () => { auth = daRaiz(); app = base; fs = getFirestore(app); };
 const escolhe = (async () => {
   let link = false; try { link = (typeof LINK !== 'undefined' && !!(LINK.c && LINK.c.l)) || !!localStorage.getItem('alunoAuto'); } catch (_) {} if (link) return;
-  const a = getAuth(daRaiz()); await a.authStateReady(); const u = a.currentUser; if (!u) return; const k = 'umaConta';
+  const a = daRaiz(); await a.authStateReady(); const u = a.currentUser; if (!u) return; const k = 'umaConta';
   let p; try { const s = await getDoc(doc(getFirestore(base), 'usuarios/' + u.uid)); p = s.exists() ? s.data() : null; } catch (e) { if (lsGet(k) === u.uid) usaRaiz(); return; }
   if (umaSo(p) && p.ativo !== false) { lsSet(k, u.uid); usaRaiz(); } else lsDel(k);
 })().catch(() => {});
@@ -49,7 +49,7 @@ window.API = {
     const s = inicial(k, senha);
     try { const u = (await signInWithEmailAndPassword(auth, lg.email, s)).user; SENHA_ATUAL = s;
       /* da equipe: passa para a entrada do portal, que serve às duas coisas */
-      if (app !== base) { const p = await um('usuarios/' + u.uid).catch(() => null); if (p && p.aluno === true) { const a = getAuth(daRaiz()); await setPersistence(a, browserLocalPersistence).catch(() => {}); await signInWithEmailAndPassword(a, lg.email, s); await signOut(auth); location.reload(); } } } catch (e) { throw { message: /invalid-credential|wrong-password|user-not-found/.test((e && e.code) || '') ? NAO : errPt(e) }; }
+      if (app !== base) { const p = await um('usuarios/' + u.uid).catch(() => null); if (p && p.aluno === true) { const a = daRaiz(); await signInWithEmailAndPassword(a, lg.email, s); await signOut(auth); location.reload(); } } } catch (e) { throw { message: /invalid-credential|wrong-password|user-not-found/.test((e && e.code) || '') ? NAO : errPt(e) }; }
   },
   temSenhaAtual: () => !!SENHA_ATUAL,
   /* a senha nova não pode ser a provisória nem um pedaço do CPF (com ou sem pontos e traço) */
