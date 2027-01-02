@@ -8,7 +8,12 @@ service cloud.firestore {
       && (perfil().papel == 'funcionario' || perfil().get('trocarSenha', false) != true); }
     function tem(papeis) { return ativo() && perfil().papel in papeis; }
     // equipe = qualquer usuário ativo que não seja funcionário do portal do aluno
-    function equipe() { return ativo() && perfil().papel != 'funcionario'; }
+    function time() { return ativo() && perfil().papel != 'funcionario'; }
+    // Supervisão é do time, mas só chega ao que é dela e aos módulos que o Administrador liberar
+    function equipe() { return time() && perfil().papel != 'superv'; }
+    // ficha completa das pessoas: perfis que trabalham com ela ou módulo de pessoas liberado. Os outros usam a lista de nomes (lista/pessoas)
+    function abre(m) { return !(perfil().get('modulos', {}).get(m, '') in ['', 'nenhum']); }
+    function cadastro() { return time() && (perfil().papel in ['admin', 'gerente', 'gestao', 'tst', 'rh', 'almox'] || abre('treinamentos') || abre('alocacao') || abre('admissao') || abre('indicadores') || abre('pastas')); }
     // aluno = funcionário que entra pelo portal do aluno (só vê o que é dele)
     function aluno() { return ativo() && (perfil().papel == 'funcionario' || unica(perfil())); }
     // cadastro único: a mesma conta serve à equipe e ao portal do aluno
@@ -18,23 +23,23 @@ service cloud.firestore {
     function mt() { return perfil().get('modulos', {}).get('treinamentos', ''); }
     // perfil no módulo Alocação em OM (sem perfil definido: Gerente lança)
     function ma() { return perfil().get('modulos', {}).get('alocacao', ''); }
-    function aloc(ps) { return equipe() && (perfil().papel in ['admin', 'gestao'] || ma() in ps || (ma() == '' && perfil().papel == 'gerente' && 'adm' in ps)); }
+    function aloc(ps) { return time() && (perfil().papel in ['admin', 'gestao'] || ma() in ps || (ma() == '' && perfil().papel == 'gerente' && 'adm' in ps)); }
     // perfil no módulo Admissão (sem perfil definido: RH e Gerente são RH)
     function mad() { return perfil().get('modulos', {}).get('admissao', ''); }
-    function admi(ps) { return equipe() && (perfil().papel in ['admin', 'gestao'] || mad() in ps || (mad() == '' && perfil().papel in ['rh', 'gerente'] && 'rh' in ps)); }
+    function admi(ps) { return time() && (perfil().papel in ['admin', 'gestao'] || mad() in ps || (mad() == '' && perfil().papel in ['rh', 'gerente'] && 'rh' in ps)); }
     // perfil no módulo Documentação (sem perfil definido: Gerente edita; TST e RH consultam)
     function mdo() { return perfil().get('modulos', {}).get('documentos', ''); }
-    function docm(ps) { return equipe() && (perfil().papel in ['admin', 'gestao'] || mdo() in ps || (mdo() == '' && ((perfil().papel == 'gerente' && 'editor' in ps) || (perfil().papel in ['tst', 'rh'] && 'consulta' in ps)))); }
+    function docm(ps) { return time() && (perfil().papel in ['admin', 'gestao'] || mdo() in ps || (mdo() == '' && ((perfil().papel == 'gerente' && 'editor' in ps) || (perfil().papel in ['tst', 'rh'] && 'consulta' in ps)))); }
     // perfil no módulo Propostas (sem perfil definido: Gerente é comercial)
     function mpr() { return perfil().get('modulos', {}).get('propostas', ''); }
-    function prop(ps) { return equipe() && (perfil().papel in ['admin', 'gestao'] || mpr() in ps || (mpr() == '' && perfil().papel == 'gerente' && 'comercial' in ps)); }
-    function trein(ps) { return equipe() && (perfil().papel in ['admin', 'gestao'] || mt() in ps || (mt() == '' && ((perfil().papel == 'gerente' && 'gestor' in ps) || perfil().papel in ps))); }
+    function prop(ps) { return time() && (perfil().papel in ['admin', 'gestao'] || mpr() in ps || (mpr() == '' && perfil().papel == 'gerente' && 'comercial' in ps)); }
+    function trein(ps) { return time() && (perfil().papel in ['admin', 'gestao'] || mt() in ps || (mt() == '' && ((perfil().papel == 'gerente' && 'gestor' in ps) || perfil().papel in ps))); }
 
     // Pasta do funcionário: 'rh' vê pessoais, atestados e segurança; 'sst' só segurança; salário só com a permissão 'Vê salários'
     // (sem perfil definido: Administrador, Gestão, Gerente e RH são 'rh'; TST é 'sst')
     function mpa() { return perfil().get('modulos', {}).get('pastas', ''); }
-    function pastas(ps) { return equipe() && (perfil().papel == 'admin' || mpa() in ps || (mpa() == '' && ((perfil().papel in ['gestao', 'gerente', 'rh'] && 'rh' in ps) || (perfil().papel == 'tst' && 'sst' in ps)))); }
-    function veClasse(c) { return (c == 'sal' && equipe() && folhaOk()) || (c in ['saude', 'rh'] && pastas(['rh'])) || (c == 'sst' && pastas(['rh', 'sst'])) || (c == 'doc' && docm(['editor'])); }
+    function pastas(ps) { return time() && (perfil().papel == 'admin' || mpa() in ps || (mpa() == '' && ((perfil().papel in ['gestao', 'gerente', 'rh'] && 'rh' in ps) || (perfil().papel == 'tst' && 'sst' in ps)))); }
+    function veClasse(c) { return (c == 'sal' && time() && folhaOk()) || (c in ['saude', 'rh'] && pastas(['rh'])) || (c == 'sst' && pastas(['rh', 'sst'])) || (c == 'doc' && docm(['editor'])); }
     // excluir só com a cópia indo para a lixeira na mesma gravação, com o nome de quem excluiu
     function naLixeira(col, id) { return existsAfter(/databases/$(database)/documents/lixeira/$(col + '__' + id)) && getAfter(/databases/$(database)/documents/lixeira/$(col + '__' + id)).data.uid == request.auth.uid && getAfter(/databases/$(database)/documents/lixeira/$(col + '__' + id)).data.reg == request.time; }
 
@@ -62,7 +67,8 @@ service cloud.firestore {
       function salFlagOk() { return request.resource.data.get('verSalarios', false) == (resource == null ? false : resource.data.get('verSalarios', false)) || folhaOk(); }
       // a permissão de ver o ranking de faltas, atrasos e atestados só muda pela mão de um Administrador que também a tem
       function rankFlagOk() { return request.resource.data.get('verRanking', false) == (resource == null ? false : resource.data.get('verRanking', false)) || (tem(['admin']) && rankOk()); }
-      allow read: if equipe() || (logado() && request.auth.uid == uid);
+      allow read: if cadastro() || (logado() && request.auth.uid == uid)
+        || (docm(['editor', 'consulta']) && resource.data.papel in ['admin', 'gestao', 'gerente', 'tst', 'rh', 'almox', 'superv']);
       // Gestão cadastra e edita usuários, mas nunca com perfil Administrador ou Gerente, nem a si mesma.
       // Equipe de treinamentos cria e desativa o acesso de funcionários ao portal do aluno.
       allow create: if salFlagOk() && rankFlagOk() && (tem(['admin'])
@@ -92,7 +98,7 @@ service cloud.firestore {
     match /decisoes/{id} { allow read: if equipe(); allow write: if tem(['admin', 'gerente']); }
 
     match /funcionarios/{id} {
-      allow read: if equipe() || (aluno() && meuFunc() == id);
+      allow read: if cadastro() || (aluno() && meuFunc() == id);
       allow create, update: if tem(['admin', 'gerente', 'gestao', 'almox', 'tst', 'rh']) || trein(['gestor', 'tst', 'rh']) || admi(['rh']); allow delete: if (tem(['admin', 'gerente', 'gestao', 'almox', 'tst', 'rh']) || trein(['gestor', 'tst', 'rh']) || admi(['rh'])) && naLixeira('funcionarios', id);
       // o funcionário confirma ou corrige, no portal do aluno, só o próprio e-mail e o próprio celular; a data de cada confirmação é a do servidor
       function contatoOk() { let d = request.resource.data; let a = resource.data; let c = d.contato; let b = a.get('contato', {});
@@ -119,7 +125,7 @@ service cloud.firestore {
     // termo de proteção de dados: cada um assina o seu, uma vez por versão, com a hora do servidor; ninguém altera nem apaga.
     // Funcionário: {funcionário}_v{versão}. Equipe do portal: u_{usuário}_v{versão}. Lê o próprio, ou RH, gestão e gerente
     match /termos_lgpd/{id} {
-      function meuTermo() { return (aluno() && id.split('_v')[0] == meuFunc()) || (equipe() && id.split('_v')[0] == 'u_' + request.auth.uid); }
+      function meuTermo() { return (aluno() && id.split('_v')[0] == meuFunc()) || (time() && id.split('_v')[0] == 'u_' + request.auth.uid); }
       function termoOk() { let d = request.resource.data; return d.keys().hasOnly(['versao', 'codigo', 'rev', 'nome', 'texto', 'hash', 'img', 'em', 'ua', 'tz', 'tela', 'funcionarioId', 'uid', 'portal', 'ts'])
         && d.codigo is string && d.codigo.matches('[A-Z]+-[A-Z]+-[0-9]{3}') && d.rev is string && d.rev.matches('[0-9]{2,3}') && d.versao is int && id == (aluno() ? d.funcionarioId : 'u_' + d.uid) + '_v' + string(d.versao) && d.uid == request.auth.uid && d.ts == request.time && d.portal == (aluno() ? 'aluno' : 'equipe')
         && (aluno() ? d.funcionarioId == meuFunc() : d.funcionarioId == '') && d.nome is string && d.nome.size() <= 160 && d.texto is string && d.texto.size() > 200 && d.texto.size() < 20000
@@ -209,16 +215,16 @@ service cloud.firestore {
     match /hh_import/{id} { allow read: if tem(['admin', 'gestao', 'gerente']); }
     match /legais/{id}   { allow read: if equipe(); allow create, update: if tem(['admin', 'gerente', 'gestao', 'tst']); allow delete: if (tem(['admin', 'gerente', 'gestao', 'tst'])) && naLixeira('legais', id); }
     match /licencas/{id} { allow read: if equipe(); allow create, update: if tem(['admin', 'gerente', 'gestao', 'tst']); allow delete: if (tem(['admin', 'gerente', 'gestao', 'tst'])) && naLixeira('licencas', id); }
-    match /vagas/{id} { allow read: if equipe(); allow create, update: if tem(['admin', 'gerente', 'gestao', 'rh']); allow delete: if (tem(['admin', 'gerente', 'gestao', 'rh'])) && naLixeira('vagas', id); }
+    match /vagas/{id} { allow read: if equipe() || docm(['editor', 'consulta']); allow create, update: if tem(['admin', 'gerente', 'gestao', 'rh']); allow delete: if (tem(['admin', 'gerente', 'gestao', 'rh'])) && naLixeira('vagas', id); }
     match /vagas_sal/{id} { allow read, write: if folhaOk(); }
     match /apadrinhamento/{id} { allow read: if equipe(); allow create, update: if tem(['admin', 'gerente', 'gestao', 'tst', 'rh']); allow delete: if (tem(['admin', 'gerente', 'gestao', 'tst', 'rh'])) && naLixeira('apadrinhamento', id); }
-    match /campo/{id} { allow read, create: if equipe(); allow update: if tem(['admin', 'gerente', 'gestao', 'tst']); allow delete: if tem(['admin', 'gerente', 'gestao', 'tst']) && naLixeira('campo', id); }
+    match /campo/{id} { allow read, create: if time(); allow update: if tem(['admin', 'gerente', 'gestao', 'tst']); allow delete: if tem(['admin', 'gerente', 'gestao', 'tst']) && naLixeira('campo', id); }
     match /ocorrencias/{id} {
-      allow read, create: if equipe();
-      allow update: if tem(['admin', 'gerente', 'gestao', 'tst']) || (equipe() && resource.data.criadoUid == request.auth.uid && resource.data.status == 'aberta');
+      allow read, create: if time();
+      allow update: if tem(['admin', 'gerente', 'gestao', 'tst']) || (time() && resource.data.criadoUid == request.auth.uid && resource.data.status == 'aberta');
       allow delete: if tem(['admin']);
     }
-    match /matriz_funcao/{id} { allow read: if equipe(); allow write: if trein(['gestor', 'tst']); }
+    match /matriz_funcao/{id} { allow read: if equipe() || docm(['editor', 'consulta']); allow write: if trein(['gestor', 'tst']); }
     match /listas_presenca/{id} { allow read: if equipe(); allow write: if trein(['gestor', 'tst', 'rh', 'instrutor']); }
     match /padrao_reg/{id} {
       allow read: if equipe() || (aluno() && resource.data.funcionarioId == meuFunc());
@@ -271,7 +277,7 @@ service cloud.firestore {
         // só quem vê salários. O candidato lê pelo link enquanto o processo está aberto.
         function comSalario() { return pid == 'carta' || pid.matches('ct.*'); }
         allow get: if (!comSalario() && admi(['rh', 'consulta'])) || (comSalario() && admi(['rh']) && folhaOk())
-          || ((!comSalario() || !equipe()) && get(/databases/$(database)/documents/admissoes/$(tk)).data.status == 'aberto');
+          || ((!comSalario() || !time()) && get(/databases/$(database)/documents/admissoes/$(tk)).data.status == 'aberto');
         // listar traz o conteúdo de todos, com salário: o portal nunca lista, abre um por um
         allow list: if admi(['rh']) && folhaOk();
         allow write: if admi(['rh']);
@@ -325,11 +331,14 @@ service cloud.firestore {
     match /cache/{id} { allow read: if ((id.matches('folha.*') || id.matches('drivesal.*')) && folhaOk())
       || (id.matches('drivelista.*') && ativo() && perfil().papel in ['admin', 'gerente'])
       // só as coleções que o app usa; o resto do cache (e-mails, textos, planos de cópia) é dos robôs, que não passam por estas regras
-      || (id.matches('(funcionarios|treinamentos|entregas|ferramentas|cautelas|epis|kits|trein_tipos|trein_ext|matriculas|padrao_reg)(_[0-9]+)?') && equipe()); }
+      || (id.matches('funcionarios(_[0-9]+)?') && cadastro())
+      || (id.matches('(treinamentos|entregas|ferramentas|cautelas|epis|kits|trein_tipos|trein_ext|matriculas|padrao_reg)(_[0-9]+)?') && equipe()); }
     // decisões do Gustavo sobre arquivos antigos do Drive sem dono (excluir / guardar)
     match /drive_dec/{id} { allow read, write: if ativo() && perfil().papel in ['admin', 'gerente']; }
     // lápides de exclusão (para o cache saber o que foi apagado no dia)
-    match /apagados/{id} { allow read, create, update: if equipe(); }
+    match /apagados/{id} { allow read, create, update: if equipe() || cadastro(); }
+    // nome, função e área de quem está ativo, gravado pelo robô: é o que basta para escolher uma pessoa na tela
+    match /lista/{id} { allow read: if time(); allow write: if false; }
     match /folha_imp/{id} { allow read, write: if folhaOk(); }
     match /contracheques/{id} { allow read, create, update: if folhaOk(); }
     match /cc_arq/{id} { allow read, write: if folhaOk();
@@ -340,7 +349,7 @@ service cloud.firestore {
     match /rh_ponto/{id} { allow read: if admi(['rh']) || tem(['admin', 'gestao', 'gerente']); allow write: if false; }
     // ranking de faltas, atrasos e atestados por pessoa (28/12/2026): só quem tem a permissão 'Vê ranking' no cadastro de usuário, escolhido pelo Gustavo pelo nome.
     // Perfil não basta: Administrador, Gestão, Gerente ou RH sem a permissão não leem. Só o robô grava (conta de serviço).
-    function rankOk() { return equipe() && perfil().get('verRanking', false) == true; }
+    function rankOk() { return time() && perfil().get('verRanking', false) == true; }
     match /freq_rank/{id} { allow read: if rankOk(); allow write: if false; }
 
     // ---------- Pasta do funcionário (Portal ⇄ Drive) ----------
@@ -364,14 +373,14 @@ service cloud.firestore {
       match /p/{n} {
         function dono() { return get(/databases/$(database)/documents/pdocfiles/$(id)).data; }
         allow read: if veClasse(dono().classe);
-        allow create: if equipe() && dono().uid == request.auth.uid && dono().completo == false && request.resource.data.d is string && request.resource.data.d.size() < 760000;
+        allow create: if time() && dono().uid == request.auth.uid && dono().completo == false && request.resource.data.d is string && request.resource.data.d.size() < 760000;
         allow update, delete: if false;
       }
     }
     // quem fez o quê em cada documento: só inclusão, junto com a mudança
     match /pdoc_log/{id} {
       allow read: if tem(['admin', 'gestao', 'gerente']) && veClasse(resource.data.classe);
-      allow create: if equipe() && request.resource.data.uid == request.auth.uid && request.resource.data.reg == request.time && id == request.resource.data.pdocId + '_' + string(request.resource.data.mov) && getAfter(/databases/$(database)/documents/pdocs/$(request.resource.data.pdocId)).data.mov == request.resource.data.mov;
+      allow create: if time() && request.resource.data.uid == request.auth.uid && request.resource.data.reg == request.time && id == request.resource.data.pdocId + '_' + string(request.resource.data.mov) && getAfter(/databases/$(database)/documents/pdocs/$(request.resource.data.pdocId)).data.mov == request.resource.data.mov;
       allow update, delete: if false;
     }
     // fila de conferência da sincronização: o robô cria; a pessoa só decide
@@ -383,7 +392,7 @@ service cloud.firestore {
     // lixeira do portal: cópia fiel do que foi excluído. Só o Administrador vê e restaura; ninguém apaga daqui
     match /lixeira/{id} {
       allow read: if tem(['admin']) && (resource.data.col != 'vagas_sal' || folhaOk());
-      allow create, update: if (equipe() && request.resource.data.uid == request.auth.uid && request.resource.data.reg == request.time && id == request.resource.data.col + '__' + request.resource.data.docId
+      allow create, update: if (time() && request.resource.data.uid == request.auth.uid && request.resource.data.reg == request.time && id == request.resource.data.col + '__' + request.resource.data.docId
           && get(/databases/$(database)/documents/$(request.resource.data.col)/$(request.resource.data.docId)).data == request.resource.data.dados)
         || (resource != null && tem(['admin']) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['restauradoEm', 'restauradoPor']));
       allow delete: if false;
