@@ -27,7 +27,7 @@ const kpi = (t, n, k, s) => `<div class="kpi ${k || ''}"><div class="n">${n}</di
 const PRAZO = 8;
 
 const D = { adm: [], func: [], areas: [], kits: [], tipos: [], mz: {}, cursos: [], cfg: {}, emp: {}, sep: {}, sepOk: false };
-const V = { tab: 'and', q: '', per: '180', ord: 'tempo', fFun: '', fArea: '', fSit: '' };
+const V = { tab: /[?&]nova=1/.test(location.search) ? 'nova' : 'and', q: '', per: '180', ord: 'tempo', fFun: '', fArea: '', fSit: '' };
 try { Object.assign(V, JSON.parse(localStorage.getItem('adm_filtro') || '{}')); } catch (e) {}
 const guardaFiltro = () => { try { localStorage.setItem('adm_filtro', JSON.stringify({ ord: V.ord, fFun: V.fFun, fArea: V.fArea, fSit: V.fSit })); } catch (e) {} };
 let db = null, PODE = false, MEU = ''; const VS = () => ((window.__FB || {}).perfil || {}).verSalarios === true;

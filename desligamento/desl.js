@@ -114,9 +114,11 @@ document.addEventListener('click', e => {
 let tb; document.addEventListener('input', e => { if (e.target.id === 'busca') { clearTimeout(tb); tb = setTimeout(() => { V.busca = e.target.value; render(); const n = $('#busca'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); } });
 (async () => {
   db = await claude.use('db'); const F = window.__FB || {}; MEU = F.nome || ''; PODE = F.papelGeral === 'admin' || ['rh', 'admin', 'gestao', 'gerente'].includes(F.papel) || ['gestao', 'gerente'].includes(F.papelGeral);
+  let qf = new URLSearchParams(location.search).get('f'), dsOk = false; /* veio da ficha em Pessoas: abre o checklist da pessoa, ou começa um */
+  const daFicha = () => { if (!qf || !dsOk || !funcBy(qf).id) return; const id = qf; qf = ''; if (D.ds[id]) ver(id); else if (PODE && funcBy(id).ativo !== false) iniciar(id); };
   const reabre = () => { render(); if (V.ver && !$('#modal').hidden && $('#sheet [data-et]') && !(document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox')) ver(V.ver); };
-  db.cached('funcionarios', L => { D.func = L; render(); }, () => toast('Sem permissão para ver os funcionários.', 'bad'));
-  db.collection('desligamentos').onSnapshot(s => { D.ds = {}; s.docs.forEach(d => D.ds[d.id] = Object.assign({}, d.data(), { fid: d.id })); reabre(); }, () => {});
+  db.cached('funcionarios', L => { D.func = L; render(); daFicha(); }, () => toast('Sem permissão para ver os funcionários.', 'bad'));
+  db.collection('desligamentos').onSnapshot(s => { D.ds = {}; s.docs.forEach(d => D.ds[d.id] = Object.assign({}, d.data(), { fid: d.id })); dsOk = true; reabre(); daFicha(); }, () => {});
   db.collection('cautelas').where('status', '==', 'aberta').onSnapshot(s => { D.caut = s.docs.map(d => d.data()); render(); }, () => {});
   D.ent = [];
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok'; render();
