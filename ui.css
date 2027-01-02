@@ -75,3 +75,11 @@ a{color:var(--azul)}a.row,a.b,#lado a,#baixo a,.acoes a{text-decoration:none;col
 @media print{#lado,#baixo,#topo,#aviso{display:none}}
 /* o aviso não cobre a barra com o botão principal */
 body:has(main .pe) #aviso{bottom:184px}@media(min-width:700px){body:has(main .pe) #aviso{bottom:112px}}
+
+/* pessoas: ficha em blocos, filtro de área e janela de editar */
+.nada{color:var(--mut);font-weight:400!important}.blo{padding:16px 0;border-bottom:1px solid var(--line)}.blo:first-child{padding-top:0}.blo:last-child{border:0;padding-bottom:0}.blo .h{display:flex;align-items:center;gap:10px;margin-bottom:10px}.blo .h h3{flex:1}
+.acoes2{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.acoes2 .b{flex:1 1 200px;white-space:normal;text-align:center}
+.fila{display:flex;gap:8px;margin:8px 0}.fila select{flex:1;min-height:46px;border:1px solid #b9c2d2;border-radius:11px;background:#fff;padding:0 10px;font-size:16px}.fila .b{min-height:46px}
+.camp.sim{display:flex;align-items:center;gap:12px;min-height:48px}.camp.sim input{width:26px;height:26px;min-height:0;flex:none}.camp .falta,.camp input.falta{border-color:var(--bad)}
+.lst .row{min-height:68px}.chips button{white-space:nowrap}.det .chips{padding-top:12px}
+@media(min-width:700px){#form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 16px;align-items:end}#form .g,#form #e-erro{grid-column:1/-1}.dois .chips{gap:6px}.dois .chips button{padding:0 12px;font-size:15px}}

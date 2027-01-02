@@ -304,7 +304,7 @@ table.tb{width:100%;border-collapse:collapse;font-size:13px}
     <div id="p-list" class="list" style="margin-top:12px"></div>
   </div>
   <div id="sub-funcionarios" class="sub" hidden>
-    <div class="head"><h2>Funcionários</h2><button class="btn ghost" id="u-docs" type="button">Fichas / OS</button><button class="btn ghost" id="u-qr" type="button">Etiquetas QR</button><button class="btn ghost" id="u-imp" type="button">Importar lista</button><button class="btn primary" id="u-new" type="button">+ Novo</button></div>
+    <div class="head"><h2>Funcionários</h2><a class="btn primary" style="text-decoration:none" href="../pessoas/">Abrir Pessoas</a><button class="btn ghost" id="u-docs" type="button">Fichas / OS</button><button class="btn ghost" id="u-qr" type="button">Etiquetas QR</button><button class="btn ghost" id="u-imp" type="button">Importar lista</button><button class="btn primary" id="u-new" type="button">+ Novo</button></div>
     <input id="u-q" placeholder="Buscar nome, matrícula, função, área" autocomplete="off">
     <div class="chips" id="u-chips"></div>
     <div id="u-list" class="list"></div>
@@ -513,7 +513,7 @@ $$('.tabs button').forEach(b => b.onclick = () => go(b.dataset.v));
 window.addEventListener('hashchange', show);
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) { if (g.dataset.sub) setSub(g.dataset.sub); go(g.dataset.go); } });
 function setSub(s) { if (!podeSub(s)) s = SUBS.find(podeSub) || 'funcionarios'; sub = s; $$('#c-seg button').forEach(b => b.classList.toggle('on', b.dataset.sub === s)); $$('.sub').forEach(el => el.hidden = el.id !== 'sub-' + s); }
-$('#c-seg').addEventListener('click', e => { const b = e.target.closest('[data-sub]'); if (b) { setSub(b.dataset.sub); renderCad(); } });
+$('#c-seg').addEventListener('click', e => { const b = e.target.closest('[data-sub]'); if (b && b.dataset.sub === 'funcionarios') { location.href = '../pessoas/'; return; } /* o cadastro de pessoas é um só; a lista daqui fica em ?sub=funcionarios, para importar planilha e gerar em lote */ if (b) { setSub(b.dataset.sub); renderCad(); } });
 
 /* ================= render geral ================= */
 let relT = null;
@@ -629,7 +629,7 @@ function renderSep() {
     const ok = it.filter(i => m[i.e.epiId] === 'ok').length, fal = it.filter(i => m[i.e.epiId] === 'falta').length;
     const st = !it.length ? '<span class="badge b-bad">Função sem kit de EPI</span>' : fal ? `<span class="badge b-bad">Falta ${fal}</span>` : ok === it.length ? '<span class="badge b-ok">Tudo separado</span>' : `<span class="badge b-warn">${ok}/${it.length} separados</span>`;
     return `<div class="item" style="cursor:default;display:block"><div style="display:flex;gap:8px;align-items:flex-start"><div class="main" style="flex:1"><div class="t1">${esc(x.nome)} <span class="t2">· ${esc(x.funcao)}</span></div><div class="t2">${esc(x.area || '')}${x.abertoEm ? ' · admissão aberta em ' + fmtD(x.abertoEm) : ''}${x.inicioPrevisto ? ' · <b>EPIs até ' + fmtD(x.inicioPrevisto) + '</b>' : ''}</div><div class="t2">Tamanhos: ${esc(sepTamFicha(x))}</div></div><div class="side">${x.podeContratar ? '<span class="badge b-ok">Pode contratar</span>' : ''} ${x.asoApto ? '<span class="badge b-ok">Liberado · ASO apto</span>' : '<span class="badge b-warn">Aguardando ASO</span>'} ${st} ${it.length ? `<button class="btn sm ghost" data-sepdl="${esc(x.id)}" type="button">Baixar lista</button>` : ''}</div></div>
-      ${it.length ? `<table class="tb" style="margin-top:6px"><thead><tr><th>EPI</th><th>CA</th><th>Tamanho</th><th class="n">Qtd</th><th class="n">Estoque</th><th></th></tr></thead><tbody>${it.map(i => `<tr><td>${esc(i.p.nome || 'EPI removido do cadastro')}</td><td>${esc(i.p.ca || '')}</td><td>${sepTamHtml(i.p, x)}</td><td class="n">${num(i.e.qtd) || 1}</td><td class="n">${i.p.id ? totalEpi(i.p) : '—'}</td><td style="white-space:nowrap;text-align:right">${podeSep() ? `<button class="btn sm ${m[i.e.epiId] === 'ok' ? 'primary' : 'ghost'}" data-sep="${esc(x.id)}|${esc(i.e.epiId)}|ok" type="button">Separado</button> <button class="btn sm ${m[i.e.epiId] === 'falta' ? 'danger' : 'ghost'}" data-sep="${esc(x.id)}|${esc(i.e.epiId)}|falta" type="button">Falta</button>` : esc(m[i.e.epiId] === 'ok' ? 'Separado' : m[i.e.epiId] === 'falta' ? 'Falta' : '')}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
+      ${it.length ? `<div style="overflow-x:auto"><table class="tb" style="margin-top:6px"><thead><tr><th>EPI</th><th>CA</th><th>Tamanho</th><th class="n">Qtd</th><th class="n">Estoque</th><th></th></tr></thead><tbody>${it.map(i => `<tr><td>${esc(i.p.nome || 'EPI removido do cadastro')}</td><td>${esc(i.p.ca || '')}</td><td>${sepTamHtml(i.p, x)}</td><td class="n">${num(i.e.qtd) || 1}</td><td class="n">${i.p.id ? totalEpi(i.p) : '—'}</td><td style="white-space:nowrap;text-align:right">${podeSep() ? `<button class="btn sm ${m[i.e.epiId] === 'ok' ? 'primary' : 'ghost'}" data-sep="${esc(x.id)}|${esc(i.e.epiId)}|ok" type="button">Separado</button> <button class="btn sm ${m[i.e.epiId] === 'falta' ? 'danger' : 'ghost'}" data-sep="${esc(x.id)}|${esc(i.e.epiId)}|falta" type="button">Falta</button>` : esc(m[i.e.epiId] === 'ok' ? 'Separado' : m[i.e.epiId] === 'falta' ? 'Falta' : '')}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
   }).join('');
   sepListas();
   $$('#p-sep [data-sepdl]').forEach(b => b.onclick = () => sepBaixar(b.dataset.sepdl));
@@ -3281,9 +3281,9 @@ show(); renderEpiItens();
   /* coleções grandes pela foto do dia + mudanças de hoje (DB.cached); sem a foto, o fb.js lê a coleção inteira como antes */
   const vivo = i => { if (i.pronto && !(i.fromCache)) { clearTimeout(slow); setConn(S.canWrite === false ? 'Somente leitura' : 'Online', S.canWrite === false ? 'warn' : 'ok'); } };
   /* o Balcão abre esta tela numa aba (?sub=kits) ou na ficha de um item (?epi=código) */
-  const QS = new URLSearchParams(location.search); let qEpi = QS.get('epi'); if (QS.get('sub') || qEpi) { setSub(qEpi ? 'epis' : QS.get('sub')); renderCad(); }
+  const QS = new URLSearchParams(location.search); let qEpi = QS.get('epi'), qFun = QS.get('func'); if (qFun) { setSub('funcionarios'); renderCad(); } if (QS.get('sub') || qEpi) { setSub(qEpi ? 'epis' : QS.get('sub')); renderCad(); }
   [['ferr', 'ferramentas'], ['func', 'funcionarios'], ['epis', 'epis'], ['kits', 'kits'], ['caut', 'cautelas'], ['ent', 'entregas']].forEach(([k, c]) => {
-    db.cached(c, (L, i) => { S[k] = L; if (k === 'epis' && qEpi && L.some(x => x.id === qEpi)) { const q = qEpi; qEpi = ''; setTimeout(() => openEpi(q), 300); } if (k === 'ent' || k === 'caut') { S[k + 'T'] = L.filter(e => e.teste === true); if (S[k + 'T'].length) S[k] = L.filter(e => e.teste !== true); } S.ready[k] = true; vivo(i); sched(); }, onErr);
+    db.cached(c, (L, i) => { S[k] = L; if (k === 'epis' && qEpi && L.some(x => x.id === qEpi)) { const q = qEpi; qEpi = ''; setTimeout(() => openEpi(q), 300); } if (k === 'func' && qFun && L.some(x => x.id === qFun)) { const q = qFun; qFun = ''; setTimeout(() => openFunc(q), 600); } if (k === 'ent' || k === 'caut') { S[k + 'T'] = L.filter(e => e.teste === true); if (S[k + 'T'].length) S[k] = L.filter(e => e.teste !== true); } S.ready[k] = true; vivo(i); sched(); }, onErr);
   });
 })();
 
