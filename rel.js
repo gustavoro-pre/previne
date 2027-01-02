@@ -9,7 +9,7 @@
     rel_funcionarios: ['Relação de funcionários', 'REL-RH-001'], rel_folha: ['Folha: horas e remuneração', 'REL-RH-002'], rel_absenteismo: ['Absenteísmo', 'REL-RH-003'],
     rel_cautelas: ['Relatório de cautelas de ferramentas', 'REL-ALM-001'], rel_ocorrencias: ['Ocorrências com ferramentas', 'REL-ALM-002'], rel_entregas_epi: ['Entregas de EPI', 'REL-SST-001'],
     rel_ficha_epi: ['Histórico de EPI do funcionário', 'REL-SST-002'], rel_matriz_trein: ['Matriz de treinamentos', 'REL-SST-003'], rel_deacordo: ['Registro de de acordo', 'REL-SST-004'],
-    rel_lista_mestra: ['Lista mestra de documentos', 'REL-SGI-001'], rel_deslocamentos: ['Deslocamentos (alocação em OM)', 'REL-OPE-001'], rel_alocacao: ['Alocação em OM', 'REL-OPE-002'], rel_medicao: ['Medição de HH × presença', 'REL-OPE-003'], rel_ocorrencias_sst: ['Ocorrências e ações corretivas', 'REL-SGI-002'],
+    rel_lista_mestra: ['Lista mestra de documentos', 'REL-SGI-001'], rel_deslocamentos: ['Deslocamentos (alocação em OM)', 'REL-OPE-001'], rel_alocacao: ['Alocação em OM', 'REL-OPE-002'], rel_medicao: ['Medição de HH × presença', 'REL-OPE-003'], rel_ocorrencias_sst: ['Ocorrências e ações corretivas', 'REL-SGI-002'], rel_auditoria: ['Relatório de auditoria', 'REL-SGI-003'],
     rel_indicador: ['Base de indicador', 'REL-GER-001'], rel_painel: ['Painel de indicadores', 'REL-GER-002'], relatorio: ['Relatório', 'REL-GER-000']
   };
   const AZUL = '1F3A8A', AZUL_RGB = [31, 58, 138], CINZA = 'D9DEE8';
@@ -81,6 +81,8 @@
       doc.setFontSize(7); [['Documento', M.codigo + (M.prov ? ' (provisório)' : '')], ['Revisão', M.rev + ' · ' + M.data], ['Elaborado', M.elab], ['Aprovado', M.aprov]].forEach(([k, v], i) => { doc.setFont('helvetica', 'bold'); doc.text(k + ':', bx + 2, 12.5 + i * 4.6); doc.setFont('helvetica', 'normal'); doc.text(doc.splitTextToSize(s(v), 40)[0], bx + 18, 12.5 + i * 4.6); });
       if (o.filtros) { doc.setFont('helvetica', 'italic'); doc.setFontSize(7); doc.setTextColor(90); doc.text(doc.splitTextToSize('Filtros: ' + o.filtros, R - Lm)[0], Lm, 34); }
     };
+    /* blocos de texto antes da tabela: [{ t: título, x: [linhas] }] */
+    let yIni = o.filtros ? 37 : 34; if (o.blocos) { cab(); let y = yIni + 1; o.blocos.forEach(b => { doc.setFont('helvetica', 'bold'); doc.setFontSize(9); const L = b.x.flatMap(x => { doc.setFont('helvetica', 'normal'); return doc.splitTextToSize(s(x), R - Lm - 2); }); if (y + 6 + L.length * 4.3 > H - 14) { doc.addPage(); cab(); y = yIni + 1; } doc.setFont('helvetica', 'bold'); doc.setTextColor(...AZUL_RGB); doc.text(s(b.t), Lm, y + 3); doc.setFont('helvetica', 'normal'); doc.setTextColor(30); doc.text(L, Lm, y + 7.6); y += 7.6 + L.length * 4.3; }); yIni = y + 1; }
     const fs = cols.length > 14 ? 6 : cols.length > 10 ? 6.8 : 7.8;
     const body = o.linhas.map(ln => cols.map((c, i) => txtPDF(valor(ln[i], c.tipo), c.tipo)));
     if (o.totais && o.linhas.length) body.push(cols.map((c, i) => i === 0 ? 'Total' : SOMA.includes(c.tipo) ? txtPDF(o.linhas.reduce((a, l) => a + (typeof valor(l[i], c.tipo) === 'number' ? valor(l[i], c.tipo) : 0), 0), c.tipo) : ''));
@@ -92,10 +94,10 @@
           columnStyles: { 0: { fontStyle: 'bold', cellWidth: lw * 0.42, textColor: [70, 70, 70] }, 1: { cellWidth: lw * 0.58 }, 2: { fontStyle: 'bold', cellWidth: lw * 0.42, textColor: [70, 70, 70] }, 3: { cellWidth: lw * 0.58 }, 4: { fontStyle: 'bold', cellWidth: lw * 0.42, textColor: [70, 70, 70] }, 5: { cellWidth: lw * 0.58 } },
           didDrawPage: () => cab() }); y = doc.lastAutoTable.finalY + 4; });
     } else
-    doc.autoTable({ head: [cols.map(c => c.t)], body, startY: o.filtros ? 37 : 34, margin: { top: 37, left: Lm, right: 10, bottom: 14 }, theme: 'grid',
+    doc.autoTable({ head: [cols.map(c => c.t)], body, startY: yIni, margin: { top: 37, left: Lm, right: 10, bottom: 14 }, theme: 'grid',
       styles: { font: 'helvetica', fontSize: fs, cellPadding: 1.3, overflow: 'linebreak', valign: 'top', lineColor: [217, 222, 232], lineWidth: 0.1 },
       headStyles: { fillColor: AZUL_RGB, textColor: 255, fontStyle: 'bold', valign: 'middle' }, alternateRowStyles: { fillColor: [244, 246, 250] },
-      columnStyles: Object.fromEntries(cols.map((c, i) => [i, { halign: SOMA.concat('pct').includes(c.tipo) ? 'right' : c.tipo === 'data' ? 'center' : 'left' }])),
+      columnStyles: Object.fromEntries(cols.map((c, i) => [i, { halign: SOMA.concat('pct').includes(c.tipo) ? 'right' : c.tipo === 'data' ? 'center' : 'left', ...(o.larg ? { cellWidth: o.larg[i] } : {}) }])),
       didParseCell: d => { if (o.totais && d.section === 'body' && d.row.index === body.length - 1) d.cell.styles.fontStyle = 'bold'; },
       didDrawPage: () => cab() });
     const n = doc.internal.getNumberOfPages();

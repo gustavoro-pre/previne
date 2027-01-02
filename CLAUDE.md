@@ -293,3 +293,11 @@ Pedidos novos de 27/11 22h10:
 - `roleta-drive.mjs` com `BUSCAR=sim` procura a roleta fora da pasta oficial. Desligado até o ok do Gustavo, porque acrescenta dias à lista de descontos do RH.
 - Roleta automática (28/12, Gustavo: "Importar e segurar"): `roleta-drive.yml` com `BUSCAR: 'sim'` lê também a roleta que o RH salva na pasta dele (.xlsx e .slk). Antes de gravar, guarda na pasta restrita a cópia do mês (`copia-medicao-AAAA-MM-…`) e o registro do que troca ou apaga (`roleta-trocas-…`); arquivo que apagaria mais de 5% das passagens do período fica segurado; depois de gravar, lê de volta. `simular=sim` só conta.
 - Descontos por saída da usina de 01/12/2026 em diante ficam segurados até o Gustavo conferir: `med_cfg/desc_rh` { segura: 'AAAA-MM-DD', ok: { 'pn|data': true } }; sem o documento, segura desde 01/12. Vale na aba Descontos e no e-mail semanal ao RH. Liberar só com a aprovação dele.
+
+### Subir documentos (papeis/) · rascunho, 02/01/2027
+Um botão para todo papel assinado à mão. `papeis/leitura.js` lê no aparelho (QR, Tesseract, texto do PDF; grátis, nada sai do app), separa as folhas e propõe tipo, data, pessoas e destino. Letra de mão não é lida. **Nada entra no histórico de ninguém sem uma pessoa confirmar**; o que tem dúvida vai para a fila.
+- `papeis/{id}`: status conferir, guardado ou descartado; `destino.refs` diz onde foi gravado (serve para desfazer). Regra nova em `firestore.rules`, junto com `pdocfiles.fila`.
+- O arquivo fica uma vez só em `pdocfiles`. Registros de treinamento apontam com `arquivoId: 'pd:<id>'` (ver `lerArquivo` em trein.js); `campo` aponta com `arqPapel`.
+- Ficha de EPI antiga: linhas marcadas viram `entregas/hist_<arquivo>_<n>` (origem 'historico', custo 0, sem troca, SEM mexer no estoque).
+- Auditoria: `campo/aud.js` tem os checklists, a análise (conta, não IA), as sugestões e o relatório (REL-SGI-003, provisório). Só grava depois de aprovada; achado vira ocorrência com responsável e prazo.
+- Testes: `node tools/papeis-leitura-teste.mjs`.

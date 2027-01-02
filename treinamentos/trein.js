@@ -256,10 +256,12 @@ async function salvarArquivo(file, ref) {
   await r.set({ nome: str(file.name) || 'arquivo', tipo, tam: Math.round(b64.length * 0.75), partes, ref: ref || '', criadoEm: new Date().toISOString(), por: S.uid || '' });
   return id;
 }
-async function lerArquivo(id) {
-  const m = await db.doc('arquivos/' + id).get(); if (!m.exists) throw { userMsg: 'Arquivo não encontrado.' };
+/* 'pd:<id>' = papel enviado em Subir documentos: o arquivo fica uma vez só, no lugar dos documentos do funcionário */
+async function lerArquivo(ref) {
+  const pd = str(ref).startsWith('pd:'), id = pd ? ref.slice(3) : ref, col = pd ? 'pdocfiles' : 'arquivos';
+  const m = await db.doc(col + '/' + id).get(); if (!m.exists) throw { userMsg: 'Arquivo não encontrado.' };
   const meta = m.data(); let b64 = '';
-  for (let i = 0; i < num(meta.partes); i++) { const p = await db.doc(`arquivos/${id}/p/${i}`).get(); if (!p.exists) throw { userMsg: 'Arquivo incompleto (ainda enviando?). Tente de novo em instantes.' }; b64 += p.data().d; }
+  for (let i = 0; i < num(meta.partes); i++) { const p = await db.doc(`${col}/${id}/p/${i}`).get(); if (!p.exists) throw { userMsg: 'Arquivo incompleto (ainda enviando?). Tente de novo em instantes.' }; b64 += p.data().d; }
   const bin = atob(b64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   return { blob: new Blob([u8], { type: meta.tipo || 'application/octet-stream' }), meta };
 }

@@ -241,6 +241,7 @@ const MODS = [
   { id: 'propostas', icone: '📄', nome: 'Propostas', desc: 'Orçamentos: proposta técnica e comercial no modelo Previne, HH ou preço global, custos internos, anexos do cliente e cotações recebidas.', href: 'propostas/', pronto: true }
 ];
 const GRUPOS = [
+  { id: 'sub', icone: '📤', nome: 'Subir documentos', desc: 'Fotografe ou envie qualquer papel assinado. O app diz o que é e para onde vai, e você confere.', hrefs: ['papeis/'] },
   { id: 'rh', icone: '👥', nome: 'RH', desc: 'Admissão, vagas fixas, desligamento, avaliação de desempenho e indicadores de pessoas (folha, salários, horas, contracheques, turnover).', hrefs: ['admissao/', 'pasta/', 'vagas/', 'desligamento/', 'avaliacao/', 'indicadores/', 'ranking/', 'cadastro/'] },
   { id: 'sst', icone: '🦺', nome: 'Segurança do Trabalho', desc: 'Ferramentas e EPI, treinamentos, matriz por função, DDS e inspeções, apadrinhamento, ocorrências, carteirinhas e compra de EPI.', hrefs: ['balcao/', 'ferramentas/', 'treinamentos/', 'pasta/', 'matriz/', 'campo/', 'apadrinhamento/', 'ocorrencias/', 'carteirinhas/', 'compras/'] },
   { id: 'op', icone: '🗓️', nome: 'Operações', desc: 'Alocação em OM e medição × roleta × ponto do contrato de HH.', hrefs: ['alocacao/'] },
@@ -251,6 +252,7 @@ const GRUPOS = [
   { id: 'aluno', icone: '👷', nome: 'Portal do Aluno', desc: 'Onde o funcionário entra com a matrícula para fazer os cursos on-line e assinar padrões e documentos.', hrefs: ['aluno/'] }
 ];
 const EXTRA = [
+  { cond: d => d.papel && d.papel !== 'funcionario', icone: '📤', nome: 'Subir documentos', desc: 'Um botão para todo papel assinado: DDS, listas, certificados, fichas de EPI, ASO, auditorias. O app diz o que é e para onde vai, e você confere.', href: 'papeis/' },
   { cond: d => ['admin', 'gerente', 'gestao', 'almox', 'tst'].includes(d.papel), icone: '📦', nome: 'Balcão de EPI', desc: 'Entregar EPI em três passos, desfazer, contar o estoque e ver o que falta.', href: 'balcao/' },
   { cond: d => ['admin', 'gestao', 'gerente'].includes(d.papel), icone: '💵', nome: 'Resumo financeiro', desc: 'O que a rotina diária do Conta Azul fez, contas que vencem, vencidas, alertas e o que precisa do seu OK.', href: 'financeiro/' },
   { cond: d => ['admin', 'gestao', 'gerente'].includes(d.papel), icone: '⛽', nome: 'Frota e combustível', desc: 'Gasto com posto por mês, consumo (km/L) de cada veículo pelas notas fiscais e notas sem placa para classificar.', href: 'frota/' },

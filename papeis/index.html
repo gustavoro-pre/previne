@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Subir documentos · PREVINE</title>
+<meta name="theme-color" content="#14213d">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../icon-192.png">
+<link rel="apple-touch-icon" href="../icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../ui.css?v=1">
+<style>
+.solta{border:2px dashed #b9c2d2;border-radius:var(--r);background:#fff;padding:20px 16px;text-align:center}.solta.on{border-color:var(--azul);background:var(--azul2)}.solta p{color:var(--mut);margin:6px auto 16px;max-width:46ch}
+.doisb{display:grid;gap:10px}label.b{cursor:pointer}label.b:focus-within{outline:3px solid var(--amb);outline-offset:2px}.esc{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.mini{width:58px;height:76px;flex:none;border-radius:8px;border:1px solid var(--line);object-fit:cover;object-position:top;background:#fff}.minis{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.papel{display:grid;gap:16px}.folha{border:1px solid var(--line);border-radius:var(--r);background:#e6e9f0;overflow:hidden;text-align:center}.folha button{display:block;width:100%;border:0;background:none;padding:0}.folha img{display:block;width:100%;max-height:300px;object-fit:contain;object-position:top}
+.camp textarea{min-height:96px;border:1px solid #b9c2d2;border-radius:11px;background:#fff;padding:10px 12px;font:inherit;font-weight:400;width:100%;resize:vertical}.camp .dica{font-weight:400;font-size:14px;color:var(--mut)}.camp.duv input,.camp.duv select{border:2px solid var(--amb);background:#fffaf0}.camp.duv .dica{color:var(--warn);font-weight:600}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.g2 .cheio{grid-column:1/-1}
+.pes{display:flex;align-items:center;gap:12px;flex:1;min-height:48px;border:0;background:none;text-align:left;padding:0}.dias{display:flex;gap:6px;padding-left:42px;flex-basis:100%;flex-wrap:wrap}.dias button{min-width:44px;min-height:44px;border-radius:10px;border:1px solid #c6cddb;background:#fff;font-weight:650}.dias button.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.item{padding:14px;border-bottom:1px solid var(--line)}.item:last-child{border-bottom:0}.item .seg{margin-top:10px}.item .seg .nc.on{background:var(--bad);color:#fff}.item .seg .c.on{background:var(--ok);color:#fff}.item .pl{background:#f7f8fb;border-radius:12px;padding:2px 12px 12px;margin-top:10px}
+.lin-epi{display:grid;grid-template-columns:44px 62px minmax(0,1fr);gap:8px;padding:12px 14px;border-bottom:1px solid var(--line);align-items:center}.lin-epi input,.lin-epi select{min-height:46px;border:1px solid #b9c2d2;border-radius:10px;background:#fff;padding:0 10px;width:100%;font-size:16px}.lin-epi .l2{grid-column:2/-1;display:grid;grid-template-columns:minmax(0,1fr) 96px;gap:8px}.lin-epi .ck{width:40px;height:40px}.lin-epi:not(.sel) .ck{background:#fff}
+.vai{border-left:5px solid var(--ok)}.vai.nao{border-left-color:var(--amb)}.vai ul{margin:6px 0 0;padding-left:20px}.frase{margin:0;padding-left:20px}.frase li{margin:4px 0}.conf{font-size:40px;font-weight:700;line-height:1;color:var(--ink)}
+#jan .cx.larga{max-width:1100px}.ampl{overflow:auto;max-height:78vh;background:#e6e9f0;border-radius:12px}.ampl img{display:block;width:100%}@media(max-width:699px){.ampl img{width:190%;max-width:none}}
+.pe.col{flex-wrap:wrap}.pe .b{flex:1 1 auto}.linkb.bl{display:block}.pe.col .m:not(:empty){flex-basis:100%}.pe.col .m:empty{display:none}
+@media(min-width:700px){.doisb{grid-template-columns:repeat(2,minmax(0,1fr))}.folha img{max-height:none}}
+@media(min-width:1000px){.papel{grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start}.papel .esq{position:sticky;top:84px;max-height:calc(100vh - 100px);overflow:auto}}
+</style>
+</head>
+<body>
+<div id="app">
+  <nav id="lado" aria-label="Menu"></nav>
+  <div>
+    <header id="topo"><span class="logo" hidden></span><button id="volta" type="button" aria-label="Voltar" hidden></button><h1 id="tit">Subir documentos</h1><span class="conn" id="conn">Conectando…</span><button id="usermenu" hidden type="button"><b></b><span>Sair</span></button></header>
+    <main id="tela"><div class="vazio">Carregando…</div></main>
+  </div>
+</div>
+<nav id="baixo" aria-label="Menu"></nav>
+<datalist id="dl-pes"></datalist><datalist id="dl-pad"></datalist>
+<div id="jan" hidden></div>
+<div id="aviso" role="status"><span></span><button type="button" hidden>Desfazer</button></div>
+<div id="gate"></div>
+<script src="../logo.js"></script>
+<script src="../termo.js?v=1"></script>
+<script src="../ui.js?v=1"></script>
+<script src="../campo/aud.js?v=1"></script>
+<script src="leitura.js?v=1"></script>
+<script>
+window.__FBMODE = true; window.__MODULO = 'ferramentas';
+window.claude = { use: n => new Promise(r => { const go = () => window.__fbUse ? r(window.__fbUse(n)) : setTimeout(go, 50); go(); }) };
+</script>
+<script type="module" src="../fb.js"></script>
+<script src="../rel.js?v=5" defer></script>
+<script type="module" src="papeis.js?v=1"></script>
+</body>
+</html>

@@ -30,6 +30,7 @@ export const TIPOS = [
   ['atestado', 'Atestado', 'saude', /\b(atestados?|afastamento|laudo medico|inss|licenca (medica|maternidade))\b/],
   // segurança
   ['epi', 'Ficha ou termo de EPI', 'sst', /\b(ficha|termo|entrega|recibo)( e termo)? (de |do )?epi\b|\bficha epi\b/],
+  ['cautela', 'Cautela de ferramenta', 'sst', /\bcautela\b/], ['apadrinhamento', 'Papel de apadrinhamento', 'sst', /\b(apadrinhamento|padrinho)\b/],
   ['os_seg', 'OS de segurança', 'sst', /\bordem de servico\b|\bos (de )?seguranca\b|^os\b/],
   ['integracao', 'Integração', 'sst', /\bintegracao\b/],
   ['takecare', 'Take Care', 'sst', /\btake ?care\b/],

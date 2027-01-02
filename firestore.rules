@@ -346,16 +346,35 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /pdocfiles/{id} {
-      allow read: if veClasse(resource.data.classe);
-      allow create: if veClasse(request.resource.data.classe) && request.resource.data.uid == request.auth.uid && request.resource.data.completo == false;
-      allow update: if veClasse(resource.data.classe) && veClasse(request.resource.data.classe) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['completo', 'classe']);
+      // fila = papel enviado em Subir documentos e ainda não conferido: quem enviou pode mandar qualquer classe e rever o próprio papel enquanto espera
+      function naFila(d) { return d.get('fila', false) == true; }
+      function meuNaFila() { return equipe() && resource.data.uid == request.auth.uid && naFila(resource.data); }
+      function classeOk() { return request.resource.data.classe in ['sal', 'saude', 'rh', 'sst']; }
+      function mudou(ks) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(ks); }
+      allow read: if veClasse(resource.data.classe) || meuNaFila();
+      allow create: if (veClasse(request.resource.data.classe) || (equipe() && naFila(request.resource.data) && classeOk())) && request.resource.data.uid == request.auth.uid && request.resource.data.completo == false;
+      allow update: if (veClasse(resource.data.classe) && veClasse(request.resource.data.classe) && mudou(['completo', 'classe', 'fila']) && (!naFila(request.resource.data) || naFila(resource.data)))
+        || (meuNaFila() && resource.data.completo == false && mudou(['completo']))
+        || (veClasse(resource.data.classe) && naFila(resource.data) && classeOk() && request.resource.data.classe != 'sst' && mudou(['classe']));
       allow delete: if false;
       match /p/{n} {
         function dono() { return get(/databases/$(database)/documents/pdocfiles/$(id)).data; }
-        allow read: if veClasse(dono().classe);
+        allow read: if veClasse(dono().classe) || (equipe() && dono().uid == request.auth.uid && dono().get('fila', false) == true);
         allow create: if equipe() && dono().uid == request.auth.uid && dono().completo == false && request.resource.data.d is string && request.resource.data.d.size() < 760000;
         allow update, delete: if false;
       }
+    }
+    // Subir documentos: um registro por papel. 'conferir' = na fila; 'guardado' = uma pessoa confirmou (destino diz onde ficou); 'descartado' = não entrou.
+    // Quem não vê a classe só enxerga os próprios papéis, enquanto esperam. Ninguém apaga, e quem enviou, quando e o arquivo não mudam
+    match /papeis/{id} {
+      function d() { return request.resource.data; }
+      function classeOk() { return d().classe in ['sal', 'saude', 'rh', 'sst'] && d().status in ['conferir', 'guardado', 'descartado']; }
+      allow read: if veClasse(resource.data.classe) || (equipe() && resource.data.uid == request.auth.uid && resource.data.status == 'conferir');
+      allow create: if equipe() && classeOk() && d().uid == request.auth.uid && d().reg == request.time && (d().status == 'conferir' || (d().status == 'guardado' && veClasse(d().classe)));
+      allow update: if veClasse(resource.data.classe) && classeOk() && d().dec.uid == request.auth.uid && d().dec.reg == request.time
+        && !d().diff(resource.data).affectedKeys().hasAny(['uid', 'por', 'em', 'reg', 'arq', 'chave'])
+        && (veClasse(d().classe) || (d().status == 'conferir' && resource.data.status == 'conferir' && d().classe != 'sst'));
+      allow delete: if false;
     }
     // quem fez o quê em cada documento: só inclusão, junto com a mudança
     match /pdoc_log/{id} {
