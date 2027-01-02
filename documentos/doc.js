@@ -38,7 +38,9 @@ const tipos = () => (D.cfg.tipos && D.cfg.tipos.length ? D.cfg.tipos : TIPOS_PAD
 const prefixoEmp = () => str(D.cfg.prefixo || '');
 const procs = () => (D.cfg.procs && D.cfg.procs.length ? D.cfg.procs : PROCS_PADRAO.map(([sigla, nome]) => ({ sigla, nome })));
 const eu = n => norm(n) && norm(n) === norm(MEU);
-const podeAprovar = d => !!(d && d.pend) && (eu(d.pend.aprovador) || ADMIN);
+/* padrão: quem elaborou não revisa nem aprova, nem sendo administrador. Revisar é só de quem foi indicado; aprovar, do indicado ou de um administrador que também esteja na lista de quem aprova */
+const podeAprovar = d => { if (!(d && d.pend)) return false; const p = d.pend, dele = eu(p.aprovador); if (!d.padrao) return dele || ADMIN; if (Compara.mesmoNome(MEU, p.elaborador)) return false; return p.etapa === 'verificacao' ? dele : (dele || ADMIN) && Compara.naLista(Compara.papeis(D.cfg).aprova, MEU); };
+const elab = p => (p && p.elaborador) || (p && p.por) || ''; const podeDevolver = d => podeAprovar(d) || !!(d && d.padrao && d.pend && ADMIN);
 const areaNome = id => (D.areas.find(a => a.id === id) || {}).nome || '';
 const docBy = id => D.docs.find(d => d.id === id);
 /* vínculos opcionais do documento (áreas, subáreas e funções): só para achar e organizar; não cria treinamento */
@@ -49,7 +51,9 @@ const vincOk = d => { if (!V.vinc) return true; const v = vincDe(d); if (V.vinc 
   const k = V.vinc.slice(2); return V.vinc[0] === 'a' ? v.areaIds.includes(k) || D.areas.some(a => a.id === k && (a.subs || []).some(s => v.subIds.includes(s.id))) : V.vinc[0] === 's' ? v.subIds.includes(k) : v.funcoes.some(f => norm(f) === norm(k)); };
 const sitVal = d => !d.validade ? '' : d.validade < hoje() ? 'vencido' : d.validade <= addDias(30) ? 'vence' : 'ok';
 const vencBadge = d => { const s = sitVal(d); return d.status === 'obsoleto' || !s ? '' : s === 'vencido' ? '<span class="badge b-bad">Revisão vencida</span>' : s === 'vence' ? '<span class="badge b-warn">Revisar em breve</span>' : ''; };
-const stBadge = d => { const s = STATUS[d.status] || STATUS.vigente; return `<span class="badge ${s[1]}">${s[0]}</span>` + (d.pend && d.status !== 'aprovacao' ? `<span class="badge b-warn">${revTxt(d.pend.rev)} aguardando aprovação</span>` : '') + (d.pend && d.pend.recusa ? '<span class="badge b-bad">Recusada: corrigir</span>' : ''); };
+/* padrão enviado em Subir padrão (padrao.html): enquanto o robô monta a máscara, e as duas etapas do de acordo (quem revisa, depois quem aprova) */
+const naMascara = d => ['fila', 'rodando'].includes((d.mascara || {}).st), mascBadge = d => naMascara(d) ? `<span class="badge b-info">${revTxt(d.mascara.rev)} passando para a máscara</span>` : (d.mascara || {}).st === 'erro' ? '<span class="badge b-bad">Não passou para a máscara</span>' : '', etapaV = p => !!p && p.etapa === 'verificacao';
+const stBadge = d => { const s = STATUS[d.status] || STATUS.vigente; return mascBadge(d) + (d.padrao && d.rev == null && !d.pend && mascBadge(d) ? '' : `<span class="badge ${s[1]}">${s[0]}</span>`) + (d.pend && d.status !== 'aprovacao' ? `<span class="badge b-warn">${revTxt(d.pend.rev)} aguardando aprovação</span>` : '') + (d.pend && d.pend.recusa ? '<span class="badge b-bad">Recusada: corrigir</span>' : ''); };
 const clientes = () => [...new Set(D.docs.map(d => str(d.cliente).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt'));
 const sugerirCodigo = (tipo, proc) => { const t = tipos().find(x => x.nome === tipo) || {}; const base = (prefixoEmp() ? prefixoEmp() + '-' : '') + (t.pref || 'DOC') + '-' + (proc || 'SGI') + '-';
   const n = D.docs.map(d => str(d.codigo)).filter(c => c.startsWith(base)).map(c => parseInt(c.slice(base.length), 10) || 0); return base + String(Math.max(0, ...n) + 1).padStart(3, '0'); };
@@ -94,7 +98,7 @@ function ouvir() {
   const q = EDITA ? db.collection('docs') : db.collection('docs').where('restrito', '==', false);
   q.onSnapshot(s => { D.docs = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })); if (ESPERA && docBy(ESPERA)) { const i = ESPERA; ESPERA = ''; detalhe(i); } else if (EMDET && docBy(EMDET)) detalhe(EMDET); render(); }, () => toast('Sem permissão para ler os documentos.', 'bad'));
   db.collection('areas').onSnapshot(s => { D.areas = s.docs.map(d => Object.assign({}, d.data(), { id: d.id })).sort((a, b) => str(a.nome).localeCompare(str(b.nome), 'pt')); }, () => {});
-  db.doc('config/documentos').onSnapshot(s => { D.cfg = s.exists ? s.data() : {}; render(); }, () => {});
+  db.doc('config/documentos').onSnapshot(s => { D.cfg = s.exists ? s.data() : {}; if (EMDET && (docBy(EMDET) || {}).padrao) detalhe(EMDET); render(); }, () => {});
   /* funções para os vínculos: as da matriz por função e as das vagas fixas */
   const FN = {}; const juntaFn = () => { const m = new Map(); Object.values(FN).flat().forEach(f => { f = str(f).trim(); if (f && !m.has(norm(f))) m.set(norm(f), f); }); D.funcoes = [...m.values()].sort((a, b) => a.localeCompare(b, 'pt')); };
   ['matriz_funcao', 'vagas'].forEach(c => db.collection(c).onSnapshot(s => { FN[c] = s.docs.map(x => x.data().funcao); juntaFn(); }, () => {}));
@@ -113,7 +117,7 @@ function filtrados() {
 const linha = d => `<div class="drow" data-open="${esc(d.id)}"><div class="ext ${esc(extDe((d.arquivo || {}).nome))}">${esc(extDe((d.arquivo || {}).nome).toUpperCase() || '—')}</div>
   <div class="main"><div><span class="dcod">${esc(d.codigo)}</span> · <b>${esc(d.titulo)}</b></div>
   <div class="note">${esc([d.tipo, areaNome(d.areaId), d.cliente].filter(Boolean).join(' · '))}</div>
-  <div class="note">${d.rev == null && d.pend ? revTxt(d.pend.rev) + ' (em aprovação)' : revTxt(d.rev) + ' de ' + fmtD(d.dataRev)}${d.procSigla ? ' · ' + esc(d.procSigla) : ''}${d.validade ? ' · revisar até ' + fmtD(d.validade) : ''}${d.responsavel ? ' · resp.: ' + esc(d.responsavel) : ''}</div>
+  <div class="note">${d.rev == null && (d.pend || d.mascara) ? revTxt((d.pend || d.mascara).rev) + (d.pend ? ' (em aprovação)' : ' (ainda sem aprovação)') : revTxt(d.rev) + ' de ' + fmtD(d.dataRev)}${d.procSigla ? ' · ' + esc(d.procSigla) : ''}${d.validade ? ' · revisar até ' + fmtD(d.validade) : ''}${d.responsavel ? ' · resp.: ' + esc(d.responsavel) : ''}</div>
   <div class="tags">${stBadge(d)}${vencBadge(d)}${d.restrito ? '<span class="badge b-mut">🔒 Restrito</span>' : ''}${(d.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('')}${(L => L.length ? `<span class="tag" style="background:var(--info-bg);color:var(--info)" title="${esc(L.join(' · '))}">🔗 ${esc(L.slice(0, 3).join(' · '))}${L.length > 3 ? ' +' + (L.length - 3) : ''}</span>` : '')(vincTxt(d))}</div></div>
   ${(d.arquivo || {}).id ? `<button class="btn sm ghost" data-dl="${esc(d.id)}" title="Baixar a revisão atual">⬇</button>` : ''}</div>`;
 
@@ -122,7 +126,7 @@ function tDocs() {
   const venc = A.filter(d => sitVal(d) === 'vencido').length, breve = A.filter(d => sitVal(d) === 'vence').length;
   const opt = (arr, sel, todos) => `<option value="">${todos}</option>` + arr.map(([v, t]) => `<option value="${esc(v)}" ${sel === v ? 'selected' : ''}>${esc(t)}</option>`).join('');
   $('#body').innerHTML = `<div class="kpis" style="margin-bottom:12px">${kpi('Vigentes', A.filter(d => d.status === 'vigente').length, 'ok')}${kpi('Aguardando aprovação', A.filter(d => d.pend).length, A.some(d => d.pend) ? 'warn' : '', 'aprovacao')}${kpi('Em revisão', A.filter(d => d.status === 'revisao').length, 'warn', 'revisao')}${kpi('Revisão vencida', venc, venc ? 'bad' : '', 'vencido')}${kpi('Revisar em 30 dias', breve, breve ? 'warn' : '', 'vence')}${kpi('Rascunhos', A.filter(d => d.status === 'rascunho').length, '', 'rascunho')}${kpi('Obsoletos', D.docs.length - A.length, '', 'obsoleto')}</div>
-    <div class="top2"><input type="search" id="f-b" placeholder="Buscar por código, título, cliente, palavra-chave…" value="${esc(V.busca)}">${ADMIN ? '<button class="btn ghost" id="lote" title="Vários documentos já aprovados de uma vez (um arquivo = um documento)">Importar já aprovados</button>' : ''}${EDITA ? '<button class="btn primary" id="novo">+ Novo documento</button>' : ''}</div>
+    <div class="top2"><input type="search" id="f-b" placeholder="Buscar por código, título, cliente, palavra-chave…" value="${esc(V.busca)}">${ADMIN ? '<button class="btn ghost" id="lote" title="Vários documentos já aprovados de uma vez (um arquivo = um documento)">Importar já aprovados</button>' : ''}${EDITA ? '<a class="btn accent" style="text-decoration:none" href="padrao.html">Subir padrão</a>' : ''}${EDITA ? '<button class="btn primary" id="novo">+ Novo documento</button>' : ''}</div>
     <div class="top2"><select id="f-t">${opt(tipos().map(t => [t.nome, t.nome]), V.tipo, 'Todos os tipos')}</select><select id="f-a">${opt(D.areas.map(a => [a.id, a.nome]), V.area, 'Todas as áreas')}</select>
       <select id="f-c">${opt(clientes().map(c => [c, c]), V.cliente, 'Todos os clientes')}</select>
       <select id="f-vi" title="Vínculo com área, subárea ou função">${opt([['sem', 'Sem vínculo']].concat(D.areas.flatMap(a => [['a:' + a.id, 'Área: ' + a.nome]].concat((a.subs || []).map(s => ['s:' + s.id, 'Subárea: ' + a.nome + ' → ' + s.nome]))), D.funcoes.map(f => ['f:' + f, 'Função: ' + f])), V.vinc, 'Qualquer vínculo')}</select>
@@ -152,10 +156,10 @@ function tRev() {
 }
 function tAprov() {
   const P = D.docs.filter(d => d.pend), meus = P.filter(d => eu(d.pend.aprovador)), outros = P.filter(d => !eu(d.pend.aprovador));
-  const lin = (d, ck) => `<div class="drow" data-open="${esc(d.id)}">${ck && !d.pend.recusa ? `<input type="checkbox" class="lote" data-id="${esc(d.id)}" checked style="width:22px;height:22px;flex:none;margin-right:4px">` : ''}<div class="ext ${esc(extDe(((d.pend || {}).arquivo || {}).nome))}">${esc(extDe(((d.pend || {}).arquivo || {}).nome).toUpperCase() || '—')}</div>
+  const lin = (d, ck) => `<div class="drow" data-open="${esc(d.id)}">${ck && !d.pend.recusa ? `<input type="checkbox" class="lote" data-id="${esc(d.id)}" ${((d.pend.conferencia || {}).avisos || []).length ? '' : 'checked'} style="width:22px;height:22px;flex:none;margin-right:4px">` : ''}<div class="ext ${esc(extDe(((d.pend || {}).arquivo || {}).nome))}">${esc(extDe(((d.pend || {}).arquivo || {}).nome).toUpperCase() || '—')}</div>
     <div class="main"><div><span class="dcod">${esc(d.codigo)}</span> · <b>${esc(d.titulo)}</b></div>
-    <div class="note">${revTxt(d.pend.rev)} · enviada por ${esc(d.pend.por || '—')} em ${fmtD(d.pend.data)} · aprovador: <b>${esc(d.pend.aprovador || '—')}</b></div>
-    <div class="note">${esc(d.pend.motivo || '')}</div>${d.pend.recusa ? `<div class="note" style="color:var(--bad)">Recusada por ${esc(d.pend.recusa.por)}: ${esc(d.pend.recusa.motivo)}</div>` : ''}</div></div>`;
+    <div class="note">${revTxt(d.pend.rev)} · enviada por ${esc(d.pend.por || '—')} em ${fmtD(d.pend.data)} · ${etapaV(d.pend) ? 'revisa' : 'aprovador'}: <b>${esc(d.pend.aprovador || '—')}</b>${etapaV(d.pend) ? ', depois ' + esc(d.pend.final) + ' aprova' : ''}</div>
+    <div class="note">${esc(d.pend.motivo || '')}</div>${((d.pend.conferencia || {}).avisos || []).length ? '<div class="note" style="color:var(--warn)">Tem aviso da máscara para conferir: abra antes.</div>' : ''}${d.pend.recusa ? `<div class="note" style="color:var(--bad)">Recusada por ${esc(d.pend.recusa.por)}: ${esc(d.pend.recusa.motivo)}</div>` : ''}</div></div>`;
   $('#body').innerHTML = `<p class="note">Todo documento novo e toda nova revisão só valem depois de aprovados por quem foi indicado como aprovador. Enquanto isso, a revisão anterior continua vigente.</p>
     <h3>Aguardando a sua aprovação (${meus.length})</h3>${meus.some(d => !d.pend.recusa) ? `<div class="top2" style="align-items:center"><label style="display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="lote-all" checked style="width:20px;height:20px"> Marcar todos</label><button class="btn primary" id="lote-go">Aprovar selecionados</button></div><p class="note">Confira os arquivos antes (toque no documento e em Ver). Os desmarcados continuam aguardando.</p>` : ''}<div class="card" style="padding:2px 14px">${meus.map(d => lin(d, true)).join('') || '<p class="note">Nada aguardando você.</p>'}</div>
     <h3>Aguardando outros aprovadores (${outros.length})</h3><div class="card" style="padding:2px 14px">${outros.map(d => lin(d, ADMIN)).join('') || '<p class="note">Nenhum.</p>'}</div>`;
@@ -163,13 +167,24 @@ function tAprov() {
   const all = $('#lote-all'); if (all) all.onchange = () => $$('#body .lote').forEach(c => c.checked = all.checked);
   const go = $('#lote-go'); if (go) go.onclick = async () => {
     const ids = $$('#body .lote').filter(c => c.checked).map(c => c.dataset.id); if (!ids.length) return toast('Marque pelo menos um documento.', 'bad');
-    if (!confirm(`Aprovar ${ids.length} documento(s)? Cada um passa a ser a revisão vigente e recebe o carimbo de aprovação.`)) return;
+    const nv = ids.filter(i => etapaV((docBy(i) || {}).pend)).length, na = ids.length - nv; if (!confirm([na && `Aprovar ${na} documento(s)? Cada um passa a ser a revisão vigente e recebe o carimbo de aprovação.`, nv && `Dar o de acordo em ${nv} padrão(ões) que você revisa? Eles seguem para quem aprova.`].filter(Boolean).join('\n\n'))) return;
     go.disabled = true; let ok = 0, falhas = [];
     for (const id of ids) { const d = docBy(id); go.textContent = `Aprovando ${ok + falhas.length + 1} de ${ids.length}…`; try { if (d && await aprovar(d, true)) ok++; } catch (e) { falhas.push(d ? d.codigo : id); } }
-    toast(`${ok} aprovado(s).` + (falhas.length ? ' Não foi possível: ' + falhas.join(', ') : ''), falhas.length ? 'bad' : 'ok'); render();
+    toast(nv ? `${ok} com o seu de acordo.` : `${ok} aprovado(s).` + (falhas.length ? ' Não foi possível: ' + falhas.join(', ') : ''), falhas.length ? 'bad' : 'ok'); render();
   };
 }
+/* quem elabora e quem aprova padrão: um nome por linha, igual ao do cadastro. Técnico de segurança entra sozinho, pelo cargo */
+const linhasDe = id => [...new Map(($(id) ? $(id).value : '').split('\n').map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean).map(x => [norm(x), x])).values()];
+const lerPapeis = () => $('#c-ela') && !$('#c-ela').readOnly ? { elabora: linhasDe('#c-ela'), revisa: ((D.cfg || {}).papeis || {}).revisa || [], aprova: linhasDe('#c-apr') } : (D.cfg || {}).papeis || {};
+function cfgPapeis() {
+  const P = Compara.papeis(D.cfg, D.func || [], D.usu || []), c = (D.cfg || {}).papeis || {}, ro = ['admin', 'gestao'].includes((window.__FB || {}).papel) ? '' : 'readonly', st = x => `<div class="note" style="display:flex;justify-content:space-between;gap:10px"><span>${esc(x.n)}</span><span style="color:var(${x.acesso ? '--ok' : '--warn'})">${x.acesso ? 'pode assinar' : x.usuario ? 'sem acesso à Documentação' : 'sem usuário no app'}</span></div>`;
+  return `<p class="ct">Quem elabora, revisa e aprova padrão</p><p class="cs">Técnico de segurança entra sozinho, pelo cargo, em elaborar e revisar. Quem elaborou não revisa nem aprova o mesmo padrão.</p>
+    <div class="grid2"><div><label for="c-ela">Elabora, além dos técnicos (um nome por linha)</label><textarea id="c-ela" rows="6" ${ro}>${esc((c.elabora || []).join('\n'))}</textarea></div><div><label for="c-apr">Aprova (um nome por linha)</label><textarea id="c-apr" rows="6" ${ro}>${esc((c.aprova || []).join('\n'))}</textarea></div></div>
+    ${D.func ? `<label>Revisa: técnicos de segurança ativos</label>${P.revisa.map(st).join('') || '<p class="note">Nenhum técnico de segurança ativo no cadastro.</p>'}<label>Aprova</label>${P.aprova.map(st).join('') || '<p class="note">Ninguém definido.</p>'}` : '<p class="note">Lendo o cadastro…</p>'}`;
+}
+let lendoF = false; function lerFunc() { if (D.func || lendoF) return; lendoF = true; db.collection('funcionarios').get().then(s => { D.func = s.docs.map(x => x.data()); const el = $('#c-pap'); if (el) { const P = lerPapeis(); D.cfg = Object.assign({}, D.cfg, { papeis: P }); el.innerHTML = cfgPapeis(); } }).catch(() => { lendoF = false; }); }
 function tCfg() {
+  lerFunc();
   if (!EDITA) { V.tab = 'docs'; return render(); }
   const T = tipos();
   $('#body').innerHTML = `<div class="card"><p class="ct">Código dos documentos</p><p class="cs">O código segue a norma: TIPO-PROCESSO-NÚMERO, por exemplo PG-SGI-001 (procedimento de gestão), IT-MNT-005 (instrução de trabalho) ou FOR-SST-010 (formulário). O número é sequencial dentro de cada tipo e processo.</p>
@@ -179,15 +194,16 @@ function tCfg() {
     <button class="btn sm ghost" id="c-add" style="margin-top:8px">+ Tipo</button></div>
     <div class="card"><p class="ct">Processos do SGI e siglas</p><div id="c-procs">${procs().map((p, i) => `<div class="grid2" data-pi="${i}"><div><input class="c-pn" value="${esc(p.nome)}" placeholder="Processo"></div><div style="display:flex;gap:6px"><input class="c-ps" value="${esc(p.sigla)}" placeholder="Sigla" maxlength="5"><button class="btn sm danger" data-rmp="${i}">×</button></div></div>`).join('')}</div>
     <button class="btn sm ghost" id="c-addp" style="margin-top:8px">+ Processo</button></div>
+    <div class="card" id="c-pap">${cfgPapeis()}</div>
     <div class="actions"><button class="btn primary" id="c-sv">Salvar configurações</button></div>`;
   const lerP = () => $$('#c-procs [data-pi]').map(r => ({ nome: r.querySelector('.c-pn').value.trim(), sigla: r.querySelector('.c-ps').value.trim().toUpperCase() })).filter(p => p.nome && p.sigla);
   const ler = () => $$('#c-tipos [data-ti]').map(r => ({ nome: r.querySelector('.c-tn').value.trim(), pref: r.querySelector('.c-tp').value.trim().toUpperCase() })).filter(t => t.nome);
-  $('#c-add').onclick = () => { D.cfg = Object.assign({}, D.cfg, { tipos: ler().concat([{ nome: '', pref: '' }]), procs: lerP() }); tCfg(); };
-  $('#c-addp').onclick = () => { D.cfg = Object.assign({}, D.cfg, { tipos: ler(), procs: lerP().concat([{ nome: 'Novo processo', sigla: 'NOV' }]) }); tCfg(); };
-  $$('[data-rmp]').forEach(b => b.onclick = () => { const L = lerP(); L.splice(+b.dataset.rmp, 1); D.cfg = Object.assign({}, D.cfg, { tipos: ler(), procs: L }); tCfg(); });
-  $$('[data-rmt]').forEach(b => b.onclick = () => { const L = ler(); L.splice(+b.dataset.rmt, 1); D.cfg = Object.assign({}, D.cfg, { tipos: L }); tCfg(); });
+  $('#c-add').onclick = () => { D.cfg = Object.assign({}, D.cfg, { papeis: lerPapeis(), tipos: ler().concat([{ nome: '', pref: '' }]), procs: lerP() }); tCfg(); };
+  $('#c-addp').onclick = () => { D.cfg = Object.assign({}, D.cfg, { papeis: lerPapeis(), tipos: ler(), procs: lerP().concat([{ nome: 'Novo processo', sigla: 'NOV' }]) }); tCfg(); };
+  $$('[data-rmp]').forEach(b => b.onclick = () => { const L = lerP(); L.splice(+b.dataset.rmp, 1); D.cfg = Object.assign({}, D.cfg, { papeis: lerPapeis(), tipos: ler(), procs: L }); tCfg(); });
+  $$('[data-rmt]').forEach(b => b.onclick = () => { const L = ler(); L.splice(+b.dataset.rmt, 1); D.cfg = Object.assign({}, D.cfg, { papeis: lerPapeis(), tipos: L }); tCfg(); });
   $('#c-sv').onclick = async () => { const L = ler(); if (!L.length) return toast('Cadastre pelo menos um tipo.', 'bad');
-    try { await db.doc('config/documentos').set({ prefixo: $('#c-pre').value.trim().toUpperCase(), periodo: +$('#c-per').value || 0, tipos: L, procs: lerP() }); toast('Configurações salvas.', 'ok'); } catch (e) { toast('Não foi possível salvar.', 'bad'); } };
+    try { await db.doc('config/documentos').set({ prefixo: $('#c-pre').value.trim().toUpperCase(), periodo: +$('#c-per').value || 0, tipos: L, procs: lerP(), papeis: lerPapeis() }); toast('Configurações salvas.', 'ok'); } catch (e) { toast('Não foi possível salvar.', 'bad'); } };
 }
 function render() {
   if (ABERTO) return;
@@ -208,23 +224,26 @@ function detalhe(id) {
       <div><b>Cliente / contrato</b>${esc(d.cliente || '—')}</div><div><b>Responsável</b>${esc(d.responsavel || '—')}</div><div><b>Elaborado por</b>${esc(d.elaborador || '—')}</div>${d.verificador ? `<div><b>Verificado por</b>${esc(d.verificador)}</div>` : ''}<div><b>Aprovado por</b>${esc(d.aprovador || '—')}${d.aprovadoEm ? ' em ' + fmtD(d.aprovadoEm) : ''}</div>${d.modeloPortal ? `<div><b>Modelo do portal</b>${esc((MODELOS_PORTAL.find(m => m[0] === d.modeloPortal) || [])[1] || '')}</div>` : ''}</div>
     ${d.descricao ? `<p style="margin:6px 0 10px">${esc(d.descricao)}</p>` : ''}${(d.tags || []).length ? `<div class="tags" style="margin-bottom:10px">${d.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
     ${(v => (v.areaIds.length || v.subIds.length || v.funcoes.length) ? `<div class="meta" style="margin-bottom:10px">${v.areaIds.length ? `<div><b>Áreas vinculadas</b>${esc(v.areaIds.map(areaNome).filter(Boolean).join(', ') || '—')}</div>` : ''}${v.subIds.length ? `<div><b>Subáreas vinculadas</b>${esc(v.subIds.map(subNomeDoc).filter(Boolean).join(', ') || '—')}</div>` : ''}${v.funcoes.length ? `<div><b>Funções vinculadas</b>${esc(v.funcoes.join(', '))}</div>` : ''}</div>` : EDITA ? '<p class="note">Sem vínculo com área, subárea ou função (opcional; dá para ligar em "Editar dados").</p>' : '')(vincDe(d))}
-    ${d.pend ? `<div class="card" style="border-color:var(--warn)"><p class="ct">${d.rev == null ? 'Emissão' : 'Nova revisão'} aguardando aprovação · ${revTxt(d.pend.rev)}</p>
-      <div class="note">Enviada por <b>${esc(d.pend.por || '—')}</b> em ${fmtD(d.pend.data)} · aprovador indicado: <b>${esc(d.pend.aprovador || '—')}</b></div><div class="note">${esc(d.pend.motivo || '')}</div>
-      ${d.pend.recusa ? `<div class="note" style="color:var(--bad)">Recusada por ${esc(d.pend.recusa.por)} em ${fmtD(d.pend.recusa.em)}: ${esc(d.pend.recusa.motivo)}. Corrija e envie de novo em "Nova revisão".</div>` : ''}
-      ${(d.pend.arquivo || {}).id ? `<div class="hrow"><div class="ext ${esc(extDe(d.pend.arquivo.nome))}">${esc(extDe(d.pend.arquivo.nome).toUpperCase())}</div><div class="main"><b>${esc(d.pend.arquivo.nome)}</b></div><button class="btn sm ghost" data-dlp="1">Ver</button></div>` : ''}
-      ${podeAprovar(d) && !d.pend.recusa ? '<div class="actions"><button class="btn ghost" id="recusar">Recusar</button><button class="btn primary" id="aprovar">Aprovar</button></div>' : !d.pend.recusa ? `<p class="note">Só ${esc(d.pend.aprovador)} (ou um administrador) pode aprovar.</p>` : ''}</div>` : ''}
+    ${naMascara(d) ? `<div class="card"><p class="ct">${revTxt(d.mascara.rev)} passando para a máscara da Previne</p><div class="note">Enviada por <b>${esc(d.mascara.por || '—')}</b> em ${fmtD(d.mascara.data)}. O robô monta em até 1 hora, das 5h às 23h, e manda para ${esc(d.mascara.verificador || d.mascara.aprovador || '—')}.${d.rev == null ? '' : ' A revisão atual continua valendo.'}</div></div>` : (d.mascara || {}).st === 'erro' ? `<div class="card" style="border-color:var(--bad)"><p class="ct">A máscara não saiu</p><div class="note">${esc(d.mascara.erro || '')}</div>${EDITA ? '<div class="actions"><a class="btn primary" style="text-decoration:none;text-align:center" href="padrao.html">Subir de novo</a></div>' : ''}</div>` : ''}
+    ${d.pend ? `<div class="card" style="border-color:var(--warn)"><p class="ct">${d.rev == null ? 'Emissão' : 'Nova revisão'} aguardando ${etapaV(d.pend) ? 'quem revisa' : 'aprovação'} · ${revTxt(d.pend.rev)}</p>
+      <div class="note">Enviada por <b>${esc(d.pend.por || '—')}</b> em ${fmtD(d.pend.data)}${d.pend.elaborador && d.pend.elaborador !== d.pend.por ? ` · elaborada por <b>${esc(d.pend.elaborador)}</b>` : ''} · ${etapaV(d.pend) ? `quem revisa: <b>${esc(d.pend.aprovador || '—')}</b>, depois aprova: <b>${esc(d.pend.final || '—')}</b>` : `aprovador indicado: <b>${esc(d.pend.aprovador || '—')}</b>`}</div>${d.pend.verificadoPor ? `<div class="note">Verificado por <b>${esc(d.pend.verificadoPor)}</b> em ${fmtD(d.pend.verificadoEm)}</div>` : ''}<div class="note">${esc(d.pend.motivo || '')}</div>
+      ${(c => c ? `${c.texto != null ? `<div class="note">Conferência do robô: ${String(c.texto).replace('.', ',')}% do texto do original${c.figuras ? ` e ${c.figuras.mascara} de ${c.figuras.original} figuras` : ''} · ${c.paginas} páginas</div>` : ''}${(c.avisos || []).map(t => `<div class="note" style="color:var(--warn)">⚠ ${esc(t)}</div>`).join('')}` : '')(d.pend.conferencia)}
+      ${d.pend.recusa ? `<div class="note" style="color:var(--bad)">Recusada por ${esc(d.pend.recusa.por)} em ${fmtD(d.pend.recusa.em)}: ${esc(d.pend.recusa.motivo)}. Corrija e envie de novo em "${d.padrao ? 'Subir padrão' : 'Nova revisão'}".</div>` : ''}
+      ${(d.pend.arquivo || {}).id ? `<div class="hrow"><div class="ext ${esc(extDe(d.pend.arquivo.nome))}">${esc(extDe(d.pend.arquivo.nome).toUpperCase())}</div><div class="main"><b>${esc(d.pend.arquivo.nome)}</b></div><button class="btn sm ghost" data-dlp="arquivo">Ver</button></div>` : ''}${[['word', 'Word na máscara'], ['original', 'Arquivo original enviado']].filter(x => (d.pend[x[0]] || {}).id && EDITA).map(x => `<div class="hrow"><div class="ext ${esc(extDe(d.pend[x[0]].nome))}">${esc(extDe(d.pend[x[0]].nome).toUpperCase())}</div><div class="main"><b>${x[1]}</b><div class="note">${esc(d.pend[x[0]].nome)}</div></div><button class="btn sm ghost" data-dlp="${x[0]}">Baixar</button></div>`).join('')}
+      ${!d.pend.recusa && podeDevolver(d) ? '<div class="actions"><button class="btn ghost" id="recusar">Recusar</button>' + (podeAprovar(d) ? '<button class="btn primary" id="aprovar">' + (etapaV(d.pend) ? 'Dar o de acordo' : 'Aprovar') + '</button>' : '') + '</div>' : ''}${!d.pend.recusa && !podeAprovar(d) ? `<p class="note">${d.padrao && Compara.mesmoNome(MEU, d.pend.elaborador) ? `Você elaborou este padrão, então não pode ${etapaV(d.pend) ? 'revisar' : 'aprovar'}. ` : ''}Esperando ${esc(d.pend.aprovador)} ${etapaV(d.pend) ? 'revisar' : 'aprovar'}${d.padrao ? (D.usu && Compara.semAcesso(d.pend.aprovador, D.usu) ? ', que ' + Compara.semAcesso(d.pend.aprovador, D.usu) + '. Libere o acesso em Gestão › Usuários, ou recuse para escolher outra pessoa' : '') : ' (ou um administrador)'}.</p>` : ''}</div>` : ''}
     <div class="card"><p class="ct">Arquivo da revisão atual</p>${a.id ? `<div class="hrow"><div class="ext ${esc(extDe(a.nome))}">${esc(extDe(a.nome).toUpperCase())}</div><div class="main"><b>${esc(a.nome)}</b><div class="note">${fmtTam(a.tam || 0)}${a.sha ? ' · código de integridade ' + esc(a.sha.slice(0, 12)) : ''}</div></div><button class="btn sm primary" data-dla="atual">Baixar</button></div>` : '<p class="note">Nenhum arquivo anexado.</p>'}</div>
-    <div class="card"><p class="ct">Histórico de revisões</p>${H.map((h, i) => `<div class="hrow"><div class="main"><b>${revTxt(h.rev)}</b> · ${fmtD(h.data)}${h.rev === d.rev && i === 0 && !h.obsoletaEm ? ' <span class="badge b-ok">atual</span>' : ''}<div class="note">${esc(h.motivo || '')}</div><div class="note">${esc([h.por && 'por ' + h.por, h.aprovador && 'aprovado por ' + h.aprovador].filter(Boolean).join(' · '))}</div></div>${EDITA && h.arquivo && h.arquivo.id ? `<button class="btn sm ghost" data-dlh="${i}">⬇</button>` : ''}</div>`).join('') || '<p class="note">Sem histórico.</p>'}</div>
+    <div class="card"><p class="ct">Histórico de revisões</p>${H.map((h, i) => `<div class="hrow"><div class="main"><b>${revTxt(h.rev)}</b> · ${fmtD(h.data)}${h.rev === d.rev && i === 0 && !h.obsoletaEm ? ' <span class="badge b-ok">atual</span>' : ''}<div class="note">${esc(h.motivo || '')}</div><div class="note">${esc([h.por && 'por ' + h.por, h.verificador && 'verificado por ' + h.verificador, h.aprovador && 'aprovado por ' + h.aprovador].filter(Boolean).join(' · '))}</div></div>${EDITA && h.arquivo && h.arquivo.id ? `<button class="btn sm ghost" data-dlh="${i}">⬇</button>${h.word && h.word.id ? `<button class="btn sm ghost" data-dlw="${i}" title="Word desta revisão, para editar">Word</button>` : ''}` : ''}</div>`).join('') || '<p class="note">Sem histórico.</p>'}</div>
     ${EDITA ? `<div class="actions"><button class="btn accent" id="nrev">Nova revisão</button><button class="btn ghost" id="ed">Editar dados</button>
       ${d.status === 'vigente' ? '<button class="btn ghost" id="emrev">Marcar em revisão</button>' : ''}
       ${d.status !== 'obsoleto' ? '<button class="btn danger" id="obs">Tornar obsoleto</button>' : '<button class="btn ghost" id="reat">Reativar</button>'}</div>` : ''}`);
   $('#x').onclick = fechar;
   $$('[data-dla]').forEach(b => b.onclick = () => baixar(a));
   $$('[data-dlh]').forEach(b => b.onclick = () => baixar(H[+b.dataset.dlh].arquivo));
-  $$('[data-dlp]').forEach(b => b.onclick = () => baixar(d.pend.arquivo));
+  $$('[data-dlw]').forEach(b => b.onclick = () => baixar(H[+b.dataset.dlw].word));
+  $$('[data-dlp]').forEach(b => b.onclick = () => baixar(d.pend[b.dataset.dlp]));
   if ($('#aprovar')) $('#aprovar').onclick = () => aprovar(d);
   if (!EDITA) return;
-  $('#nrev').onclick = () => form(d, true);
+  $('#nrev').onclick = () => d.padrao ? location.href = 'padrao.html' : form(d, true);
   $('#ed').onclick = () => form(d, false);
   const mud = async (st, txt) => { try { await gravarDoc(d, { status: st, atualizadoEm: new Date().toISOString() }); toast(txt, 'ok'); } catch (e) { falhou(e, 'Não foi possível alterar.'); } };
   if ($('#emrev')) $('#emrev').onclick = () => mud('revisao', 'Documento marcado como em revisão.');
@@ -247,19 +266,22 @@ async function carimbar(u8, d, p, quando) {
   const { PDFDocument, StandardFonts, rgb } = await pdfLib();
   const pdf = await PDFDocument.load(u8, { ignoreEncryption: true }); const f = await pdf.embedFont(StandardFonts.Helvetica), fb = await pdf.embedFont(StandardFonts.HelveticaBold);
   const lim = t => String(t == null ? '' : t).normalize('NFC').replace(/[–—]/g, '-').replace(/[^\u0000-ÿ]/g, '');
-  const lin = lim(`${d.codigo} · ${revTxt(p.rev)} de ${fmtD(p.data)} · Elaborado: ${p.por} · Aprovado: ${MEU} em ${fmtD(quando)} · Cópia controlada: confira a revisão vigente no portal`);
+  const lin = lim(`${d.codigo} · ${revTxt(p.rev)} de ${fmtD(p.data)} · Elaborado: ${elab(p)}${p.verificadoPor ? ' · Verificado: ' + p.verificadoPor : ''} · Aprovado: ${MEU} em ${fmtD(quando)} · Cópia controlada: confira a revisão vigente no portal`);
   pdf.getPages().forEach(pg => { const w = pg.getWidth(); pg.drawRectangle({ x: 20, y: 5, width: w - 40, height: 11, color: rgb(1, 1, 1), opacity: 0.85 }); pg.drawText(lin, { x: 24, y: 8, size: 6.2, font: f, color: rgb(0.08, 0.13, 0.24), maxWidth: w - 48 }); });
   const pg = pdf.addPage([595.28, 841.89]); let y = 780; const T = (t, x, s, b, c) => pg.drawText(lim(t), { x, y, size: s || 10, font: b ? fb : f, color: c || rgb(0.1, 0.1, 0.1), maxWidth: 520 - (x - 40) });
   T('PREVINE INSTALAÇÃO E MANUTENÇÃO ELÉTRICA LTDA · CNPJ 03.052.261/0001-43', 40, 9, true, rgb(0.08, 0.13, 0.24)); y -= 22;
   T('FOLHA DE CONTROLE DO DOCUMENTO', 40, 15, true, rgb(0.12, 0.31, 0.61)); y -= 30;
-  [['Código', d.codigo], ['Título', d.titulo], ['Tipo / processo', [d.tipo, d.procSigla].filter(Boolean).join(' · ')], ['Revisão', revTxt(p.rev) + ' de ' + fmtD(p.data)], ['O que mudou', p.motivo || '-'], ['Elaborado por', p.por + ' em ' + fmtD(p.em)], ['Aprovado por', MEU + ' em ' + fmtD(quando) + ' (aprovação eletrônica no portal)'], ['Próxima revisão até', d.validade ? fmtD(d.validade) : '-']]
+  [['Código', d.codigo], ['Título', d.titulo], ['Tipo / processo', [d.tipo, d.procSigla].filter(Boolean).join(' · ')], ['Revisão', revTxt(p.rev) + ' de ' + fmtD(p.data)], ['O que mudou', p.motivo || '-'], ['Elaborado por', elab(p) + ' em ' + fmtD(p.enviadoEm || p.em)], ...(p.verificadoPor ? [['Verificado por', p.verificadoPor + ' em ' + fmtD(p.verificadoEm) + ' (de acordo no portal)']] : []), ['Aprovado por', MEU + ' em ' + fmtD(quando) + ' (aprovação eletrônica no portal)'], ['Próxima revisão até', d.validade ? fmtD(d.validade) : '-']]
     .forEach(([k, v]) => { T(k, 40, 10, true); T(v, 170, 10); y -= 22; });
   y -= 8; T('Histórico de revisões', 40, 11, true); y -= 18;
-  (d.hist || []).slice().sort((a, b) => (+a.rev || 0) - (+b.rev || 0)).concat([{ rev: p.rev, data: p.data, motivo: p.motivo, por: p.por, aprovador: MEU }]).forEach(h => { if (y < 60) return; T(`${revTxt(h.rev)} · ${fmtD(h.data)} · ${h.motivo || ''} · elab.: ${h.por || '-'} · aprov.: ${h.aprovador || '-'}`, 40, 8.5); y -= 14; });
+  (d.hist || []).slice().sort((a, b) => (+a.rev || 0) - (+b.rev || 0)).concat([{ rev: p.rev, data: p.data, motivo: p.motivo, por: elab(p), aprovador: MEU }]).forEach(h => { if (y < 60) return; T(`${revTxt(h.rev)} · ${fmtD(h.data)} · ${h.motivo || ''} · elab.: ${h.por || '-'} · aprov.: ${h.aprovador || '-'}`, 40, 8.5); y -= 14; });
   return await pdf.save();
 }
 async function aprovar(d, lote) {
-  const p = d.pend; if (!p) return; if (!podeAprovar(d)) return toast('Só o aprovador indicado pode aprovar.', 'bad');
+  const p = d.pend; if (!p) return; if (!podeAprovar(d)) return toast(d.padrao && Compara.mesmoNome(MEU, p.elaborador) ? 'Quem elaborou não pode revisar nem aprovar.' : 'Só quem foi indicado pode fazer isso.', 'bad');
+  if (etapaV(p)) { /* primeiro de acordo: quem verifica libera para quem aprova; nada passa a valer ainda */
+    if (!lote && !confirm(`Dar o de acordo no ${d.codigo} ${revTxt(p.rev)}? Ele segue para ${p.final} aprovar.`)) return; const bv = $('#aprovar'); if (bv) bv.disabled = true; const em = new Date().toISOString();
+    try { await gravarDoc(d, { pend: Object.assign({}, p, { etapa: 'aprovacao', aprovador: p.final, verificadoPor: MEU, verificadoEm: em, em }), atualizadoEm: em }); if (!lote) toast(`De acordo dado. Agora falta ${p.final} aprovar.`, 'ok'); return true; } catch (e) { if (lote) throw e; falhou(e, 'Não foi possível gravar. Tente de novo.'); if (bv) bv.disabled = false; return; } }
   if (!lote && !confirm(`Aprovar ${d.codigo} ${revTxt(p.rev)}? Ela passa a ser a revisão vigente${d.rev != null ? ' e a ' + revTxt(d.rev) + ' fica obsoleta' : ''}.`)) return;
   const b = $('#aprovar'); if (b) { b.disabled = true; b.textContent = 'Aprovando…'; }
   const agora = new Date().toISOString();
@@ -272,8 +294,8 @@ async function aprovar(d, lote) {
       catch (e) { console.warn('carimbo', e); }
     }
     const H = (d.hist || []).map(h => !h.obsoletaEm ? Object.assign({}, h, { obsoletaEm: p.data }) : h);
-    H.push({ rev: p.rev, data: p.data, motivo: p.motivo, por: p.por, aprovador: MEU, aprovadoEm: agora, arquivo: arq, em: p.em });
-    await gravarDoc(d, { rev: p.rev, dataRev: p.data, arquivo: arq, hist: H, status: 'vigente', elaborador: p.por, aprovador: MEU, aprovadoEm: agora, atualizadoEm: agora, pend: null });
+    H.push({ rev: p.rev, data: p.data, motivo: p.motivo, por: elab(p), ...(elab(p) !== p.por ? { enviadoPor: p.por } : {}), aprovador: MEU, aprovadoEm: agora, arquivo: arq, em: p.enviadoEm || p.em, ...(p.verificadoPor ? { verificador: p.verificadoPor } : {}), ...(p.word ? { word: p.word } : {}), ...(p.original ? { fonte: p.original } : {}) });
+    await gravarDoc(d, { rev: p.rev, dataRev: p.data, arquivo: arq, hist: H, status: 'vigente', ...(p.dados || {}), ...(p.verificadoPor ? { verificador: p.verificadoPor } : {}), elaborador: elab(p), aprovador: MEU, aprovadoEm: agora, atualizadoEm: agora, pend: null });
     if (d.modeloPortal) await db.doc('config/modelos').set({ [d.modeloPortal]: { codigo: d.codigo, rev: p.rev, data: p.data, aprovador: MEU, elaborador: p.por } }, { merge: true }).catch(e => console.warn(e));
     if (!lote) toast(`${d.codigo} ${revTxt(p.rev)} aprovada e vigente.`, 'ok'); return true;
   } catch (e) { console.error(e); if (lote) throw e; falhou(e, 'Não foi possível aprovar. Tente de novo.'); if (b) { b.disabled = false; b.textContent = 'Aprovar'; } }
@@ -469,8 +491,8 @@ document.addEventListener('click', e => {
 (async () => {
   db = await claude.use('db');
   const F = window.__FB || {}; EDITA = ['admin', 'gestao', 'editor'].includes(F.papel); ADMIN = ((F.perfil || {}).papel || F.papel) === 'admin'; MEU = F.nome || '';
-  if (/aprov/.test(location.hash)) V.tab = 'aprov';
-  db.collection('usuarios').where('papel', 'in', ['admin', 'gestao', 'gerente', 'tst', 'rh', 'almox']).onSnapshot(s => { APROVS = [...new Set(s.docs.map(x => x.data()).filter(u => u.ativo !== false && (['admin', 'gestao', 'gerente'].includes(u.papel) || ((u.modulos || {}).documentos === 'editor'))).map(u => str(u.nome).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt')); }, () => {});
+  if (/aprov/.test(location.hash)) V.tab = 'aprov'; const qd = /^#doc=([\w-]+)$/.exec(location.hash); if (qd) ESPERA = qd[1]; /* vem de Subir padrão */
+  db.collection('usuarios').where('papel', 'in', ['admin', 'gestao', 'gerente', 'tst', 'rh', 'almox']).onSnapshot(s => { D.usu = s.docs.map(x => x.data()); APROVS = [...new Set(s.docs.map(x => x.data()).filter(u => u.ativo !== false && (['admin', 'gestao', 'gerente'].includes(u.papel) || ((u.modulos || {}).documentos === 'editor'))).map(u => str(u.nome).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt')); }, () => {});
   db.doc('config/empresa').onSnapshot(s => { const e = s.exists ? s.data() : {}; if (/^data:image\/(png|jpeg);base64,/.test(str(e.logo))) { const l = $('header .logo'); l.classList.add('img'); l.innerHTML = `<img src="${e.logo}" alt="Logo">`; } }, () => {});
   const c = $('#conn'); c.textContent = 'Online'; c.className = 'conn ok';
   ouvir(); render();

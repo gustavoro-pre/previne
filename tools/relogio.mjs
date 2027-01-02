@@ -10,6 +10,7 @@ export const ROTINAS = [
   { w: 'roleta-drive.yml', min: 50, de: 5, ate: 23 },               // roleta nova no Drive
   { w: 'medicao-drive.yml', min: 50, de: 5, ate: 23 },              // relatório novo do Portal RDO no Drive
   { w: 'bm-drive.yml', min: 230, de: 6, ate: 20 },                  // boletins de medição no Drive
+  { w: 'padroes.yml', min: 12, de: 5, ate: 23 },                    // padrão enviado → máscara da Previne e fila de aprovação
   { w: 'cache.yml', diaria: 1, de: 5 },                             // foto do dia (economia de leituras)
   { w: 'caepi.yml', diaria: 1, de: 6 }                              // validade dos CAs
 ];

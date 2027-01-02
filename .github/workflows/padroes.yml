@@ -1,0 +1,47 @@
+name: "Padrões operacionais: máscara, Treinamentos e conferência"
+# Padrão enviado pelo botão "Subir padrão" → máscara da Previne (Word e PDF) → fila de aprovação. Aprovado → Treinamentos > Padrões. Ver tools/padroes/robo.mjs.
+# Não aprova nem apaga nada. Repositório público: o log só mostra contagens. Disparado pelo tools/relogio.mjs; a agenda abaixo é reserva.
+on:
+  schedule:
+    - cron: '23 8-23 * * *'
+  workflow_dispatch:
+    inputs:
+      papeis:
+        description: "Só conferir quem pode elaborar, revisar e aprovar (sim/não)"
+        default: 'não'
+permissions:
+  contents: read
+concurrency:
+  group: padroes
+  cancel-in-progress: false
+jobs:
+  padroes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Ver a fila
+        id: fila
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: cd tools && npm init -y >/dev/null && npm install firebase-admin@12 googleapis@144 --no-audit --no-fund >/dev/null && node padroes/robo.mjs fila >> "$GITHUB_OUTPUT"
+      - name: Preparar
+        if: ${{ steps.fila.outputs.tem == 'sim' }}
+        run: |
+          sudo apt-get update -qq; P=poppler-utils; [ "${{ steps.fila.outputs.mascara }}" = sim ] && P="$P libreoffice-writer-nogui fonts-liberation"
+          sudo apt-get install -y -qq --no-install-recommends $P >/dev/null
+          python3 -m pip install -q --break-system-packages lxml pillow pypdf
+      - name: Máscara, Treinamentos e índice
+        if: ${{ steps.fila.outputs.tem == 'sim' }}
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          DRIVE_DOC: 0ACuRCZbhwVvDUk9PVA
+        run: node tools/padroes/robo.mjs
+      - name: Quem está em cada papel
+        if: ${{ inputs.papeis == 'sim' }}
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+        run: node tools/padroes/robo.mjs papeis
